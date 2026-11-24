@@ -38,6 +38,7 @@ function Frame:UnlockHighlight() self.highlighted = false end
 function Frame:SetText(value) self.text = value end
 function Frame:GetText() return self.text end
 function Frame:SetTexture(value) self.textureID = value end
+function Frame:EnableMouse(value) self.mouseEnabled = value end
 function Frame:SetScrollChild(child) self.child = child end
 function Frame:SetVerticalScroll(value) self.verticalScroll = value end
 function Frame:GetVerticalScroll() return self.verticalScroll or 0 end
@@ -69,7 +70,7 @@ function Frame:CreateFontString()
     return font
 end
 local function noop() end
-for _, name in ipairs({ "EnableMouse", "RegisterForDrag", "SetBackdropColor",
+for _, name in ipairs({ "RegisterForDrag", "SetBackdropColor",
     "SetBackdropBorderColor", "SetTextColor", "SetAllPoints", "ClearAllPoints",
     "SetMultiLine", "SetAutoFocus", "SetFontObject", "ClearFocus", "SetFrameStrata",
     "RegisterForClicks", "SetHighlightTexture", "SetFrameLevel" }) do
@@ -742,17 +743,24 @@ assert(not m_utils:GetModule("Example").enabled)
 frames = {}
 SlashCmdList = {}
 UISpecialFrames = {}
+local perCharacterVariables, accountVariables = false, false
 for line in io.lines("m_utils.toc") do
+    if line:match("^## SavedVariablesPerCharacter:%s*m_utilsDB%s*$") then perCharacterVariables = true end
+    if line:match("^## SavedVariables:") then accountVariables = true end
     local path = line:match("^%s*(.-%.lua)%s*$")
     if path then load(path) end
 end
-assert(#m_utils:GetModules() == 2 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon"))
+assert(perCharacterVariables and not accountVariables, "Settings are not declared per-character")
+assert(#m_utils:GetModules() == 3 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
+    and m_utils:GetModule("m_aggro"))
 assert(not m_utils:GetModule("Example"), "Example template loaded in production")
 fire("ADDON_LOADED", "m_utils")
 fire("PLAYER_LOGIN")
 assert(m_utilsConfigTab1.text == "m_buffs")
 assert(m_utilsConfigCheck1:GetChecked() == m_utils:GetModule("m_buffs").enabled)
 assert(m_utilsConfigTab2.text == "m_map_icon")
+assert(m_utilsConfigTab3.text == "m_aggro")
+assert(loadfile("tests/aggro.lua"))({ mod = m_utils:GetModule("m_aggro"), addon = m_utils, fire = fire })
 local mapIcon = m_utils:GetModule("m_map_icon")
 assert(mapIcon.enabled and mapIcon.db.enabled, "Map icon was not enabled by default")
 assert(mapIcon.button == m_utilsMinimapButton and mapIcon.button.parent == Minimap)
@@ -783,6 +791,7 @@ frames = {}
 load("Core.lua")
 load("Config.lua")
 load("Modules/m_map_icon.lua")
+load("Modules/m_aggro.lua")
 fire("ADDON_LOADED", "m_utils")
 fire("PLAYER_LOGIN")
 assert(not m_utils:GetModule("m_map_icon").enabled and not m_utils:GetModule("m_map_icon").button)
@@ -792,6 +801,45 @@ assert(m_utils:GetModule("m_map_icon").button:IsShown())
 assert(m_utils:GetModule("m_map_icon").db.angle == mapIcon.db.angle, "Reload lost the saved minimap angle")
 assert(math.abs(m_utils:GetModule("m_map_icon").button.point[4] - originalMapButton.point[4]) < 0.00001)
 assert(math.abs(m_utils:GetModule("m_map_icon").button.point[5] - originalMapButton.point[5]) < 0.00001)
+assert(m_utils:GetModule("m_aggro").enabled and not m_utils:GetModule("m_aggro").display:IsShown())
+assert(m_utils:GetModule("m_aggro").db.includeSelf == false and not m_utilsAggroIncludeSelf:GetChecked())
+assert(m_utils:GetModule("m_aggro").db.showPortraits == false and not m_utilsAggroShowPortraits:GetChecked())
+assert(m_utils:GetModule("m_aggro").db.highlightOthers == false and not m_utilsAggroHighlightOthers:GetChecked())
+m_utilsAggroShowPortraits:SetChecked(true)
+m_utilsAggroShowPortraits.scripts.OnClick(m_utilsAggroShowPortraits)
+m_utilsAggroIncludeSelf:SetChecked(true)
+m_utilsAggroIncludeSelf.scripts.OnClick(m_utilsAggroIncludeSelf)
+assert(m_utils:GetModule("m_aggro").display:IsShown())
+assert(m_utils:GetModule("m_aggro").db.position.x == 140 and m_utils:GetModule("m_aggro").db.position.y == 160)
+assert(m_utils:GetModule("m_aggro").display.point[4] == 140 and m_utils:GetModule("m_aggro").display.point[5] == 160)
+
+-- Simulate WoW loading a different character's SavedVariables, then returning.
+do
+    local firstCharacterDB = m_utilsDB
+    local firstAngle = firstCharacterDB.modules.m_map_icon.angle
+    frames, m_utilsDB = {}, nil
+    load("Core.lua")
+    load("Modules/m_map_icon.lua")
+    load("Modules/m_aggro.lua")
+    fire("ADDON_LOADED", "m_utils")
+    fire("PLAYER_LOGIN")
+    assert(m_utilsDB ~= firstCharacterDB)
+    assert(m_utils:GetModule("m_map_icon").db.angle == nil, "New character inherited another character's position")
+    assert(not m_utils:GetModule("m_aggro").enabled, "New character inherited module state")
+    assert(m_utils:GetModule("m_aggro").db.showPortraits == nil and m_utils:GetModule("m_aggro").db.highlightOthers == nil)
+    m_utils:GetModule("m_map_icon").db.angle = 123
+    m_utils:GetModule("m_aggro").db.includeSelf = false
+    assert(firstCharacterDB.modules.m_map_icon.angle == firstAngle)
+    assert(firstCharacterDB.modules.m_aggro.includeSelf == true)
+    frames, m_utilsDB = {}, firstCharacterDB
+    load("Core.lua")
+    load("Modules/m_map_icon.lua")
+    load("Modules/m_aggro.lua")
+    fire("ADDON_LOADED", "m_utils")
+    fire("PLAYER_LOGIN")
+    assert(m_utils:GetModule("m_map_icon").db.angle == firstAngle)
+    assert(m_utils:GetModule("m_aggro").enabled and m_utils:GetModule("m_aggro").db.includeSelf == true)
+end
 
 print = output
-print("PASS: persistence, lifecycle, callbacks, commands, config isolation, module tabs, missing buffs, and conditions")
+print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, conditions, minimap icon, and party aggro")

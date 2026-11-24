@@ -3,10 +3,11 @@
 ## Notes: Personal utility addon with toggleable modules.
 ## Author: marcus
 ## Version: 0.2.0
-## SavedVariables: m_utilsDB
+## SavedVariablesPerCharacter: m_utilsDB
 
 Core.lua
 Config.lua
 Modules/BuffConditions.lua
 Modules/m_buffs.lua
 Modules/m_map_icon.lua
+Modules/m_aggro.lua

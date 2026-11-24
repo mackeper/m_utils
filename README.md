@@ -15,6 +15,7 @@ m_utils/
     BuffConditions.lua     <- restricted condition expression evaluator
     m_buffs.lua            <- configurable missing-buff icons
     m_map_icon.lua         <- minimap shortcut to settings
+    m_aggro.lua            <- enemies targeting party members
 ```
 
 ## Using it
@@ -27,7 +28,11 @@ m_utils/
 | `/mutils disable NAME` | Disable a module |
 | `/mutils toggle NAME` | Toggle a module |
 
-Module names are case-insensitive. Settings persist in `m_utilsDB` (SavedVariables).
+Module names are case-insensitive. All settings persist per character in
+`m_utilsDB` (`SavedVariablesPerCharacter`), including module states, tracked buffs,
+groups, conditions, and positions. Each character has independent settings.
+Existing account-wide settings from older versions are not automatically migrated;
+each character starts with defaults when switching to this version.
 The options window has a separate tab for each module. Select a tab on the left
 to access that module's enable checkbox and settings.
 
@@ -38,6 +43,40 @@ border. Left-click it to open or close settings, just like `/mutils`. Drag with
 the left mouse button to slide it around the border; its position saves across
 reloads. Disable **m_map_icon** in its module tab to hide the button; this setting
 also persists across reloads.
+
+### m_aggro
+
+Enable **m_aggro** in `/mutils` to show a **Party aggro** panel with a compact grid
+of mob portraits. Hover a portrait to see the mob's name and current target.
+It includes your character and up to four party members.
+
+**Highlight enemies targeting other party members** defaults to enabled. A red
+**! Attacking NAME** marker appears above each visible enemy nameplate when that
+mob is in combat targeting another living party member. It clears when the mob
+targets you, leaves combat, dies, or its nameplate disappears. This shows the
+current target—not historical threat—and can also flag mobs you never held aggro
+on. The marker does not intercept normal nameplate clicks.
+
+Uncheck **Show portrait panel** for nameplate-only tracking. Markers continue to
+update while the panel is hidden. Both display options persist per character.
+
+Uncheck **Include yourself** in the module settings to show only enemies targeting
+other party members. This defaults to checked, updates immediately, and persists
+across reloads; it can also be configured while the module is disabled.
+Only attackable enemies in combat whose current target is a living party member
+are listed. Duplicate unit references are merged by enemy GUID; different mobs
+with the same name remain separate portraits.
+
+Turn on enemy nameplates (**V**) for the best coverage. The module observes
+nameplates, your target/focus/mouseover and their targets, party members' targets,
+and available boss units. **WoW cannot enumerate all nearby mobs**: enemies without
+an accessible unit token/current target are not shown. Raid-wide tracking and pets
+are not included.
+
+The panel updates on target, nameplate, party, and combat events, with a
+quarter-second refresh while enabled. It hides when empty and scrolls when more
+than eighteen enemies are shown (six portraits per row). Drag the title to
+reposition it; the position and enabled state persist across reloads.
 
 ### m_buffs
 
