@@ -1,0 +1,187 @@
+# m_utils
+
+Personal utility addon for WoW Classic Era (`_forever_`, Interface 16001).
+Features are **modules**: separate files that can be enabled/disabled independently.
+
+## Layout
+
+```
+m_utils/
+  m_utils.toc              <- load order (add new module files here)
+  Core.lua                 <- registry, saved state, lifecycle, slash commands
+  Config.lua               <- tabbed module options window
+  Modules/
+    ExampleFeature.lua     <- template only (not loaded) - copy to add a feature
+    BuffConditions.lua     <- restricted condition expression evaluator
+    m_buffs.lua            <- configurable missing-buff icons
+```
+
+## Using it
+
+| Command | Action |
+| --- | --- |
+| `/mutils` or `/mutils config` | Open the options frame |
+| `/mutils list` | List modules and their state |
+| `/mutils enable NAME` | Enable a module |
+| `/mutils disable NAME` | Disable a module |
+| `/mutils toggle NAME` | Toggle a module |
+
+Module names are case-insensitive. Settings persist in `m_utilsDB` (SavedVariables).
+The options window has a separate tab for each module. Select a tab on the left
+to access that module's enable checkbox and settings.
+
+### m_buffs
+
+Open `/mutils` and select the **m_buffs** tab. Your active buffs appear in a
+scrollable list with names, icons, and checkboxes. Check buffs to track them;
+selections save immediately, even with the module disabled. Tracked buffs stay
+in the list marked **(missing)** after they expire, so you can uncheck them.
+Enable **m_buffs** to show icons below the center of the screen whenever tracked
+buffs are absent. Hover a checkbox or reminder icon for its spell tooltip.
+Drag any reminder icon with the left mouse button to move the entire group.
+Use **Lock position** in the **m_buffs** tab to prevent dragging, or **Unlock
+position** to move the group again. The lock state persists across reloads;
+tooltips and the size slider remain available while locked.
+Use the **Reminder icon size** slider in the **m_buffs** tab to resize all reminders
+(16–96 pixels). Changes apply immediately, and the slider also works while the
+module is disabled.
+Position and size save automatically and persist across reloads.
+Use **Edit groups** to create, rename, or delete buff groups. Each group has a
+**Track this group** checkbox. Use **Find spells** to search by name (partial,
+case-insensitive matches) and click results to add members. Search includes your
+spellbook, active buffs, and default/saved groups, not every spell in the game.
+An exact name or ID may also resolve through the client's spell lookup.
+Each search result and group member represents **all ranks** of that spell.
+Group members appear in a scrollable icon grid:
+hover for the spell tooltip and ID, or click an icon to remove it. Unknown spells
+use a question-mark icon. Additions and removals are drafts until you save the
+group. Buff tooltips in the main list also show their spell IDs. Select groups
+from the scrollable tabs on the left; the selected group's editor appears on the
+right. Use **New** to create a group and **Save** to apply edits.
+Save before switching groups or closing the editor; **Delete** applies immediately.
+
+Groups show one reminder only when none of their members are active, using the
+first member with available spell information as the icon and spell tooltip.
+Any rank with the same localized spell name satisfies a member. Greater versions
+with different names (such as Greater Blessing of Might) remain separate members.
+Existing rank duplicates are collapsed in the editor and removed when saved.
+Group names also appear
+in reminder tooltips. Groups can share members and are evaluated independently.
+
+Editable defaults are provided for paladin blessings, paladin auras, and warlock
+armor (Demon Skin/Demon Armor). Defaults and new groups start untracked. Existing
+selections belonging to the old automatic groups migrate to tracked default
+groups; other selections stay individual. Deleted defaults are not recreated.
+Group edits, membership, and tracking persist across reloads and can be changed
+while the module is disabled.
+
+Tracked groups also appear alongside individual buffs on the main page, marked
+**[Group]**, with an icon and **(missing)** when no member is active. Hover to see
+members, or uncheck a group to stop tracking it. Use **Edit groups** to re-enable it.
+Group saves, renames, and deletions update this list immediately.
+
+Checkboxes in the main buff list track individual spells independently of groups,
+with ranks tracked separately. Tracking a group does not select its individual members.
+
+#### Conditions
+
+Each buff/group row has a second checkbox beside a **cog**. The checkbox enables
+its conditions; the cog opens an editor with preset buttons, a Lua-style
+expression field, and **Test**, **Save**, and **Close** buttons.
+
+Conditions default to enabled with `KnowsTrackedSpell()`. This hides reminders for
+buffs you cannot cast yourself. Disable the condition checkbox to track buffs
+provided by other players without requiring knowledge of their spells.
+
+| Helper | Matches when |
+| --- | --- |
+| `KnowsTrackedSpell()` | You know the tracked spell; for a group, knowing any member at any rank qualifies |
+| `HasBuff("Blessing of Kings")` | That named buff is active on you, at any rank |
+| `HasBuff(20217)` | That exact aura spell ID is active on you |
+| `InCombat()` | Your character is in combat |
+| `not InCombat()` | Your character is out of combat |
+| `InParty()` | You are in a party or raid |
+| `WeaponEquipped("Quel'Serrar")` | A main-hand, off-hand, or ranged weapon has that exact name (case-insensitive) |
+| `ActiveSpec(1)` / `ActiveSpec(2)` | That dual-spec slot is active, using the client's talent-group API |
+
+**Active spec** means the dual-spec slot, not a talent tree. If the client exposes
+neither `GetActiveTalentGroup()` nor `GetActiveSpecGroup()`, neither slot matches.
+Buff names use the client's locale and match case-insensitively.
+
+Preset buttons append **AND** clauses, so all added conditions must match.
+For **Has buff** and **Weapon name**, first fill in the preset argument field.
+For example:
+
+```lua
+KnowsTrackedSpell()
+and ActiveSpec(2)
+and InParty()
+and not InCombat()
+and HasBuff("Blessing of Kings")
+```
+
+Advanced expressions can use `and`, `or`, `not`, parentheses, `true`, and `false`.
+This is a restricted Lua-style expression language, **not arbitrary Lua**: globals,
+assignments, loops, user functions, and arbitrary API calls are unavailable.
+Expression size and complexity are bounded so conditions cannot run infinite loops.
+
+**Test** evaluates the draft without saving it. **Save** applies valid edits
+immediately, even while the module is disabled. Syntax errors reject the save;
+invalid enabled conditions already in saved settings suppress the reminder and
+show a configuration error. Turning conditions off bypasses them entirely.
+Group membership/name edits preserve conditions. Both individual and group
+conditions persist across reloads and reevaluate on relevant aura, combat, party,
+equipment, spellbook, and active-spec events.
+
+## Adding a new feature
+
+1. Copy `Modules/ExampleFeature.lua` to `Modules/YourFeature.lua`.
+2. Change the `name`, `description`, and `defaultEnabled` fields.
+3. Add `Modules/YourFeature.lua` to `m_utils.toc` after `Core.lua`.
+4. Implement `OnEnable` and (if needed) `OnDisable`.
+
+```lua
+local addon = _G.m_utils
+local mod = addon:RegisterModule({
+    name = "MyFeature",
+    description = "What it does",
+    defaultEnabled = false,
+})
+
+function mod:OnEnable()
+    -- set up events and frames here; set frame visibility on every enable
+end
+
+function mod:OnDisable()
+    -- optional: clean up anything not handled by the helpers
+end
+```
+
+## Module API
+
+Available as `self:` inside `OnEnable`/`OnDisable` and event callbacks:
+
+- `self.db` — this module's saved table (`m_utilsDB.modules["Name"]`), available after the addon's `ADDON_LOADED` event and in lifecycle callbacks, not during file loading.
+- `self:RegisterEvent(event, handler)` — handler signature is `(self, event, ...)`.
+- `self:TrackFrame(frame)` — frame is hidden on disable; set its visibility in `OnEnable`.
+- `self:RegisterSlashCommand(command, handler)` — handler receives `(self, msg)`; supports multiple commands per module and no-ops while disabled.
+- `self:Print(msg)` — prefixed chat message.
+- `self:IsEnabled()`.
+
+Anything registered through those helpers is automatically cleaned up on disable, so
+toggling a module off/on does not require `/reload`. Avoid registering events directly
+on your own frames unless you unregister them in `OnDisable`.
+
+## Notes
+
+- If `OnEnable` throws, the module is rolled back and left disabled with the error in chat.
+- One broken module cannot take down the others; callbacks are wrapped in `pcall`.
+- `m_utilsDB.version` mismatch resets stored settings (bump carefully).
+
+## Tests
+
+From the addon directory, run `lua tests/run.lua`. These mocked WoW API tests cover
+saved-variable loading, toggles, callbacks, commands, frame cleanup and UI setup.
+They also cover condition parsing, restricted execution, helper functions, condition
+editor controls, live reminder updates, and condition persistence.
+Check appearance and behavior in-game as well; mocks do not replace client testing.

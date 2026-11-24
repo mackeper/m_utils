@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: m_utils
+## Notes: Personal utility addon with toggleable modules.
+## Author: marcus
+## Version: 0.2.0
+## SavedVariables: m_utilsDB
+
+Core.lua
+Config.lua
+Modules/BuffConditions.lua
+Modules/m_buffs.lua

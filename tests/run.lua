@@ -1,0 +1,753 @@
+-- Run from the addon directory: lua tests/run.lua
+local output = print
+local messages, frames = {}, {}
+print = function(message) messages[#messages + 1] = tostring(message) end
+SlashCmdList = {}
+UISpecialFrames = {}
+UIParent = { GetCenter = function() return 960, 540 end }
+
+local Frame = {}
+Frame.__index = Frame
+function Frame:RegisterEvent(event) self.events[event] = true end
+function Frame:UnregisterEvent(event) self.events[event] = nil end
+function Frame:UnregisterAllEvents() self.events = {} end
+function Frame:SetScript(script, fn) self.scripts[script] = fn end
+local function SetShown(frame, shown)
+    if frame.shown == shown then return end
+    local visibility = {}
+    for _, existing in ipairs(frames) do visibility[existing] = existing:IsVisible() end
+    frame.shown = shown
+    for _, existing in ipairs(frames) do
+        local visible = existing:IsVisible()
+        if visible ~= visibility[existing] then
+            local callback = existing.scripts[visible and "OnShow" or "OnHide"]
+            if callback then callback(existing) end
+        end
+    end
+end
+function Frame:Show() SetShown(self, true) end
+function Frame:Hide() SetShown(self, false) end
+function Frame:IsShown() return self.shown end
+function Frame:IsVisible()
+    return self.shown and (not self.parent or not self.parent.IsVisible or self.parent:IsVisible())
+end
+function Frame:SetChecked(value) self.checked = value end
+function Frame:GetChecked() return self.checked end
+function Frame:LockHighlight() self.highlighted = true end
+function Frame:UnlockHighlight() self.highlighted = false end
+function Frame:SetText(value) self.text = value end
+function Frame:GetText() return self.text end
+function Frame:SetTexture(value) self.textureID = value end
+function Frame:SetScrollChild(child) self.child = child end
+function Frame:SetVerticalScroll(value) self.verticalScroll = value end
+function Frame:GetVerticalScroll() return self.verticalScroll or 0 end
+function Frame:CreateTexture()
+    return setmetatable({}, Frame)
+end
+function Frame:SetPoint(...) self.point = { ... } end
+function Frame:SetSize(w, h) self.width, self.height = w, h end
+function Frame:SetWidth(w) self.width = w end
+function Frame:GetCenter() return self.centerX or 960, self.centerY or 420 end
+function Frame:StartMoving() self.moving = true end
+function Frame:StopMovingOrSizing() self.moving = false end
+function Frame:SetMovable(value) self.movable = value end
+function Frame:SetClampedToScreen(value) self.clamped = value end
+function Frame:SetMinMaxValues(min, max) self.min, self.max = min, max end
+function Frame:SetValueStep(value) self.step = value end
+function Frame:SetObeyStepOnDrag(value) self.obeyStep = value end
+function Frame:SetValue(value)
+    self.value = math.max(self.min, math.min(self.max, value))
+    if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, self.value) end
+end
+function Frame:SetJustifyH(value) self.justify = value end
+function Frame:CreateFontString()
+    local font = setmetatable({}, Frame)
+    self.fonts[#self.fonts + 1] = font
+    return font
+end
+local function noop() end
+for _, name in ipairs({ "EnableMouse", "RegisterForDrag", "SetBackdropColor",
+    "SetBackdropBorderColor", "SetTextColor", "SetAllPoints", "ClearAllPoints",
+    "SetMultiLine", "SetAutoFocus", "SetFontObject", "ClearFocus", "SetFrameStrata" }) do
+    Frame[name] = noop
+end
+
+function CreateFrame(kind, name, parent, template)
+    local frame = setmetatable({
+        events = {}, scripts = {}, fonts = {}, shown = true,
+        template = template, parent = parent,
+    }, Frame)
+    if template == "BackdropTemplate" then frame.SetBackdrop = noop end
+    if name then _G[name] = frame end
+    if template == "UICheckButtonTemplate" and name then
+        _G[name .. "Text"] = setmetatable({}, Frame)
+    end
+    if template == "OptionsSliderTemplate" and name then
+        for _, suffix in ipairs({ "Low", "High", "Text" }) do
+            _G[name .. suffix] = setmetatable({}, Frame)
+        end
+    end
+    frames[#frames + 1] = frame
+    return frame
+end
+
+local function fire(event, ...)
+    for _, frame in ipairs(frames) do
+        if frame.events[event] then frame.scripts.OnEvent(frame, event, ...) end
+    end
+end
+
+local spells = {
+    [1459] = { name = "Arcane Intellect", iconID = 135932 },
+    [21562] = { name = "Prayer of Fortitude", iconID = 135941 },
+}
+local buffs = {}
+local knownSpells = true
+IsSpellKnown = function(id) return knownSpells == true or (type(knownSpells) == "table" and knownSpells[id] == true) end
+C_Spell = { GetSpellInfo = function(id) return spells[id] end }
+C_UnitAuras = {
+    GetBuffDataByIndex = function(unit, index)
+        assert(unit == "player")
+        return buffs[index]
+    end,
+}
+GameTooltip = {
+    SetOwner = noop, SetSpellByID = noop, SetText = noop, AddLine = noop, Show = noop, Hide = noop,
+}
+
+local function load(path) assert(loadfile(path))("m_utils") end
+local function lastMessageContains(text)
+    assert(messages[#messages]:find(text, 1, true), messages[#messages])
+end
+local function commandKey(command)
+    for key in pairs(SlashCmdList) do
+        if _G["SLASH_" .. key .. "1"] == "/" .. command then return key end
+    end
+    error("Command not registered: " .. command)
+end
+
+load("Core.lua")
+load("Config.lua")
+load("Modules/ExampleFeature.lua")
+load("Modules/BuffConditions.lua")
+load("Modules/m_buffs.lua")
+local addon = m_utils
+assert(loadfile("tests/conditions.lua"))(addon.BuffConditions)
+local example = addon:GetModule("Example")
+local defaults = addon:RegisterModule({ name = "Default", defaultEnabled = true })
+local brokenConfig = addon:RegisterModule({ name = "BrokenConfig" })
+function brokenConfig:BuildConfigUI()
+    error("Expected config failure")
+end
+local healthyConfigBuilt = false
+local healthyConfig = addon:RegisterModule({ name = "HealthyConfig" })
+function healthyConfig:BuildConfigUI()
+    healthyConfigBuilt = true
+end
+assert(m_utilsDB == nil and example.db == nil, "DB initialized before SavedVariables")
+assert(not addon:EnableModule("Example"), "Enabled before settings loaded")
+
+-- Simulate the client loading SavedVariables after all addon files execute.
+m_utilsDB = { version = 1, modules = { Example = { enabled = true, custom = 42 } } }
+fire("ADDON_LOADED", "OtherAddon")
+assert(example.db == nil)
+fire("ADDON_LOADED", "m_utils")
+assert(example.db == m_utilsDB.modules.Example)
+assert(example.db.custom == 42 and defaults.db.enabled)
+fire("PLAYER_LOGIN")
+assert(example.enabled and defaults.enabled)
+assert(m_utilsConfigFrame.template == "BackdropTemplate")
+assert(not m_utilsConfigFrame:IsShown())
+assert(healthyConfigBuilt, "Broken config prevented later module settings from building")
+assert(m_utilsConfigPage4.fonts[4].text == "Unable to build module settings. See chat for details.")
+local configErrorReported = false
+for _, message in ipairs(messages) do
+    if message:find("Expected config failure", 1, true) then configErrorReported = true end
+end
+assert(configErrorReported, "Config failure was not reported")
+assert(addon:BuildConfigUI() == m_utilsConfigFrame)
+assert(m_utilsConfigFrame.width == 760 and m_utilsConfigFrame.height == 520)
+local desc = m_utilsConfigPage1.fonts[2]
+assert(desc.point[1] == "TOPLEFT" and desc.point[3] == "BOTTOMLEFT")
+assert(desc.point[2] == m_utilsConfigPage1.fonts[1], "Description is not directly below the module title")
+assert(m_utilsConfigCheck1.point[2] == desc, "Enable checkbox is not below the description")
+assert(desc.width == 500 and desc.justify == "LEFT")
+assert(m_utilsConfigPage2.fonts[2].text == addon:GetModule("m_buffs").description)
+assert(m_utilsConfigPage1:IsShown() and m_utilsConfigTab1.highlighted)
+assert(not m_utilsConfigPage2:IsShown() and not m_utilsConfigPage3:IsShown())
+assert(m_utilsConfigCheck1.parent == m_utilsConfigPage1)
+assert(m_utilsConfigTab2.text == "m_buffs")
+m_utilsConfigTab2.scripts.OnClick()
+assert(not m_utilsConfigPage1:IsShown() and m_utilsConfigPage2:IsShown())
+assert(not m_utilsConfigTab1.highlighted and m_utilsConfigTab2.highlighted)
+m_utilsConfigTab3.scripts.OnClick()
+assert(m_utilsConfigPage3:IsShown() and not m_utilsConfigPage2:IsShown())
+m_utilsConfigTab1.scripts.OnClick()
+
+fire("PLAYER_LEVEL_UP", 12)
+lastMessageContains("You reached level 12!")
+local exampleKey = commandKey("example")
+SlashCmdList[exampleKey]("hello")
+lastMessageContains("You said: hello")
+
+example:RegisterSlashCommand("second", function(self, msg)
+    assert(self == example and msg == "test")
+    self:Print("Second command")
+end)
+local secondKey = commandKey("second")
+assert(secondKey ~= exampleKey)
+SlashCmdList[secondKey]("test")
+lastMessageContains("Second command")
+
+local tracked = example:TrackFrame(CreateFrame("Frame"))
+SlashCmdList.MUTILS("disable eXaMpLe")
+assert(not example.enabled and not m_utilsDB.modules.Example.enabled)
+assert(next(example._handlers) == nil)
+assert(not tracked:IsShown())
+local count = #messages
+fire("PLAYER_LEVEL_UP", 13)
+assert(#messages == count, "Disabled module still receives events")
+SlashCmdList[exampleKey]("ignored")
+lastMessageContains("is disabled")
+
+SlashCmdList.MUTILS("toggle Example")
+assert(example.enabled and m_utilsDB.modules.Example.enabled)
+assert(not tracked:IsShown(), "Core restored a frame without the module requesting it")
+assert(commandKey("example") == exampleKey, "Re-enable allocated a new slash key")
+SlashCmdList.MUTILS("toggle DoesNotExist")
+lastMessageContains("Unknown module: DoesNotExist")
+
+local visibility = addon:RegisterModule({ name = "Visibility" })
+function visibility:OnEnable()
+    if not self.display then
+        self.display = self:TrackFrame(CreateFrame("Frame"))
+    elseif self.shouldShow then
+        self.display:Show()
+    else
+        self.display:Hide()
+    end
+end
+assert(addon:EnableModule(visibility, true))
+assert(visibility.display:IsShown())
+assert(addon:DisableModule(visibility, true))
+assert(not visibility.display:IsShown())
+assert(addon:EnableModule(visibility, true))
+assert(not visibility.display:IsShown(), "Core overrode OnEnable visibility")
+assert(addon:DisableModule(visibility, true))
+visibility.shouldShow = true
+assert(addon:EnableModule(visibility, true))
+assert(visibility.display:IsShown(), "Module could not show its frame on re-enable")
+
+-- Modules registered after DB initialization must bind to the loaded DB too.
+local brokenFrame
+local broken = addon:RegisterModule({
+    name = "Broken",
+    OnEnable = function(self)
+        brokenFrame = self:TrackFrame(CreateFrame("Frame"))
+        self:RegisterEvent("TEST", function() end)
+        error("Expected failure")
+    end,
+})
+SlashCmdList.MUTILS("enable Broken")
+lastMessageContains("OnEnable failed")
+assert(not broken.enabled and not broken.db.enabled)
+assert(not brokenFrame:IsShown() and next(broken._handlers) == nil)
+
+SlashCmdList.MUTILS("")
+assert(m_utilsConfigFrame:IsShown())
+local check = m_utilsConfigCheck1
+check:SetChecked(false)
+check.scripts.OnClick(check)
+assert(not example.enabled and not check:GetChecked())
+check:SetChecked(true)
+check.scripts.OnClick(check)
+assert(example.enabled and check:GetChecked())
+
+local missing = addon:GetModule("m_buffs")
+assert(not missing.enabled)
+local sizeSlider = m_utilsBuffSizeSlider
+local lockButton = m_utilsBuffLockButton
+assert(lockButton.parent == m_utilsConfigPage2 and lockButton.text == "Lock position")
+lockButton.scripts.OnClick()
+assert(missing.db.positionLocked and lockButton.text == "Unlock position")
+assert(not missing.enabled and not missing.display, "Locking enabled the reminder module")
+lockButton.scripts.OnClick()
+assert(not missing.db.positionLocked and lockButton.text == "Lock position")
+assert(sizeSlider.parent == m_utilsConfigPage2 and sizeSlider.min == 16 and sizeSlider.max == 96)
+assert(sizeSlider.step == 1 and sizeSlider.obeyStep)
+sizeSlider:SetValue(48)
+assert(missing.db.iconSize == 48 and not missing.enabled and not missing.display)
+sizeSlider:SetValue(36)
+local function buffCheck(id)
+    for _, frame in ipairs(frames) do
+        if frame.template == "UICheckButtonTemplate" and frame.spellID == id and frame:IsShown() then
+            return frame
+        end
+    end
+end
+local function selectBuff(id, checked)
+    local row = assert(buffCheck(id), "Buff checkbox missing: " .. id)
+    row:SetChecked(checked)
+    row.scripts.OnClick(row)
+end
+local function groupCheck(index)
+    for _, frame in ipairs(frames) do
+        if frame.template == "UICheckButtonTemplate" and frame.groupIndex == index and frame:IsShown() then
+            return frame
+        end
+    end
+end
+m_utilsConfigTab2.scripts.OnClick()
+buffs = {
+    { name = "Arcane Intellect", icon = 135932, spellId = 1459 },
+    { name = "Prayer of Fortitude", icon = 135941, spellId = 21562 },
+    { name = "Arcane Intellect", icon = 135932, spellId = 1459 },
+}
+fire("UNIT_AURA", "target")
+assert(not buffCheck(1459), "Another unit refreshed the buff list")
+fire("UNIT_AURA", "player")
+assert(buffCheck(1459).label.text == "Arcane Intellect")
+assert(buffCheck(1459).icon.textureID == 135932)
+assert(buffCheck(1459).parent.parent.parent == m_utilsConfigPage2)
+assert(not buffCheck(1459):GetChecked())
+selectBuff(1459, true)
+selectBuff(21562, true)
+selectBuff(1459, true)
+assert(#missing.db.buffs == 2, "Duplicate spell IDs were not removed")
+assert(buffCheck(1459):GetChecked() and buffCheck(21562):GetChecked())
+assert(not missing.enabled, "Selecting buffs enabled the reminder module")
+m_utilsConfigTab1.scripts.OnClick()
+m_utilsConfigTab2.scripts.OnClick()
+assert(buffCheck(1459):GetChecked(), "Tab switching discarded selections")
+m_utilsConfigTab1.scripts.OnClick()
+buffs = {}
+fire("UNIT_AURA", "player")
+assert(buffCheck(1459).label.text == "Arcane Intellect", "Hidden settings refreshed unexpectedly")
+m_utilsConfigTab2.scripts.OnClick()
+assert(buffCheck(1459).label.text == "Arcane Intellect (missing)", "Showing settings did not refresh buffs")
+buffs = {}
+fire("UNIT_AURA", "player")
+assert(buffCheck(1459).label.text == "Arcane Intellect (missing)")
+assert(buffCheck(1459):GetChecked(), "An expired buff lost its selection")
+assert(addon:EnableModule("m_buffs"))
+assert(missing.display:IsShown() and #missing.icons == 2)
+assert(missing.icons[1].spellID == 1459)
+assert(missing.icons[1].texture.textureID == 135932)
+assert(missing.display.movable and missing.display.clamped)
+local firstIcon = missing.icons[1]
+firstIcon.scripts.OnDragStart(firstIcon)
+assert(missing.display.moving and missing.dragging)
+missing.display.centerX, missing.display.centerY = 1100, 620
+firstIcon.scripts.OnDragStop(firstIcon)
+assert(not missing.display.moving and not missing.dragging)
+assert(missing.db.position.x == 140 and missing.db.position.y == 80)
+assert(missing.display.point[4] == 140 and missing.display.point[5] == 80)
+firstIcon.scripts.OnDragStart(firstIcon)
+lockButton.scripts.OnClick()
+assert(missing.db.positionLocked and not missing.display.movable)
+assert(not missing.dragging and not missing.display.moving, "Locking did not stop an active drag")
+firstIcon.scripts.OnDragStart(firstIcon)
+assert(not missing.dragging and not missing.display.moving, "Locked reminders could be dragged")
+firstIcon.scripts.OnDragStop(firstIcon)
+assert(missing.db.position.x == 140 and missing.db.position.y == 80)
+sizeSlider:SetValue(38)
+assert(missing.db.iconSize == 38)
+assert(firstIcon.width == 38 and missing.icons[2].width == 38)
+assert(missing.icons[2].point[2] == 42 and missing.display.width == 80)
+sizeSlider:SetValue(200)
+assert(missing.db.iconSize == 96 and firstIcon.width == 96)
+sizeSlider:SetValue(0)
+assert(missing.db.iconSize == 16 and firstIcon.width == 16)
+sizeSlider:SetValue(36)
+assert(missing.db.iconSize == 36)
+lockButton.scripts.OnClick()
+assert(not missing.db.positionLocked and missing.display.movable)
+buffs = { { name = "Arcane Intellect", spellId = 1459 } }
+fire("UNIT_AURA", "target")
+assert(missing.icons[1].spellID == 1459, "Another unit triggered an update")
+fire("UNIT_AURA", "player")
+assert(missing.icons[1].spellID == 21562 and not missing.icons[2]:IsShown())
+buffs[2] = { name = "Prayer of Fortitude", spellId = 21562 }
+firstIcon.scripts.OnDragStart(firstIcon)
+fire("UNIT_AURA", "player")
+assert(not missing.display:IsShown())
+assert(not missing.dragging and not missing.display.moving, "Hidden reminders kept moving")
+assert(addon:DisableModule("m_buffs"))
+buffs = {}
+fire("UNIT_AURA", "player")
+assert(not missing.display:IsShown())
+assert(addon:EnableModule("m_buffs"))
+assert(missing.display:IsShown() and missing.icons[2]:IsShown())
+assert(missing.display.point[4] == 140 and missing.display.point[5] == 80)
+assert(missing.icons[2].width == 36, "Re-enable lost the saved size")
+assert(addon:DisableModule("m_buffs"))
+assert(not missing.display:IsShown())
+assert(addon:EnableModule("m_buffs"))
+assert(missing.display:IsShown(), "Re-enable did not show missing buffs")
+
+-- Defaults are independent, editable tracking rules.
+local originalSelections = missing.db.buffs
+local groupedSpells = {
+    { 19740, "Blessing of Might" }, { 19742, "Blessing of Wisdom" },
+    { 25916, "Greater Blessing of Might" }, { 465, "Devotion Aura" },
+    { 7294, "Retribution Aura" }, { 10293, "Devotion Aura" },
+    { 687, "Demon Skin" }, { 706, "Demon Armor" }, { 11735, "Demon Armor" },
+}
+for _, spell in ipairs(groupedSpells) do
+    spells[spell[1]] = { name = spell[2], iconID = spell[1] }
+end
+missing.db.buffs = {}
+buffs = {
+    { name = "Blessing of Might", spellId = 19740 },
+    { name = "Demon Skin", spellId = 687 },
+}
+fire("UNIT_AURA", "player")
+assert(buffCheck(19740).label.text == "Blessing of Might")
+assert(#missing:GetGroups() == 3 and not missing:GetGroups()[1].tracked)
+for _, group in ipairs(missing:GetGroups()) do group.tracked = true end
+missing:UpdateBuffs()
+assert(missing.icons[1].spellID == 465 and not missing.icons[2]:IsShown())
+missing:GetGroups()[2].tracked = false
+missing:UpdateBuffs()
+assert(not missing.display:IsShown(), "Active grouped buffs were reported missing")
+missing:GetGroups()[2].tracked = true
+buffs = {}
+fire("UNIT_AURA", "player")
+assert(missing.icons[1].spellID == 19740 and missing.icons[2].spellID == 465)
+assert(missing.icons[3].spellID == 687 and #missing.icons == 3)
+assert(missing.icons[1].groupName == "Paladin blessings")
+buffs = {
+    { name = "Greater Blessing of Might", spellId = 25916 },
+    { name = "Demon Armor", spellId = 11735 },
+    { name = "Devotion Aura", spellId = 10293 },
+}
+fire("UNIT_AURA", "player")
+assert(not missing.display:IsShown(), "Unselected ranks or greater blessings did not satisfy groups")
+local rankGroup = assert(missing:SaveGroup(nil, "Armor ranks", "706, 11735", true))
+assert(#missing:GetGroups()[rankGroup].ids == 1, "Saving retained duplicate ranks")
+assert(missing:GetGroups()[rankGroup].ids[1] == 706)
+assert(not missing.display:IsShown(), "A different rank did not satisfy a single-member group")
+missing:SetBuffTracked(706, true)
+assert(missing.display:IsShown() and missing.icons[1].spellID == 706,
+    "Rank-independent groups changed individual spell tracking")
+missing:SetBuffTracked(706, false)
+missing:DeleteGroup(rankGroup)
+assert(not missing.display:IsShown())
+table.remove(buffs, 1)
+fire("UNIT_AURA", "player")
+assert(missing.display:IsShown() and missing.icons[1].spellID == 19740)
+assert(not missing.icons[2]:IsShown(), "One missing group affected other groups")
+assert(missing:SaveGroup(1, "My blessings", "19742, 19742 25916", true) == 1)
+assert(#missing:GetGroups()[1].ids == 2, "Duplicate group members were retained")
+assert(missing.icons[1].spellID == 19742, "Editing did not update the group immediately")
+assert(not missing:SaveGroup(1, " ", "19740", true))
+assert(not missing:SaveGroup(1, "Bad", "19740, nope", true))
+assert(not missing:SaveGroup(1, "Bad", "0", true))
+assert(not missing:SaveGroup(1, "Bad", "1.5", true))
+assert(not missing:SaveGroup(1, "Bad", "", true))
+assert(missing:GetGroups()[1].name == "My blessings", "Invalid edits changed saved data")
+-- Individual tracking is exact even when that spell belongs to a group.
+missing:SetBuffTracked(687, true)
+assert(missing.icons[1].spellID == 687 and missing.icons[2].spellID == 19742)
+missing:SetBuffTracked(687, false)
+assert(addon:DisableModule("m_buffs"))
+assert(missing:SaveGroup(1, "My blessings", "19742 25916", false))
+assert(addon:EnableModule("m_buffs"))
+assert(not missing.display:IsShown(), "Removed group remained tracked after re-enable")
+for _, group in ipairs(missing:GetGroups()) do group.tracked = false end
+-- The editor supports creation, navigation, edits, deletion, and validation.
+assert(#missing:SearchSpells("") == 0)
+assert(#missing:SearchSpells("  bLeSsInG  ") == 3)
+assert(#missing:SearchSpells("blessing.*") == 0, "Search interpreted patterns")
+assert(missing:SearchSpells("25916")[1].id == 25916)
+assert(#missing:SearchSpells("Demon Armor") == 1, "Search returned one result per rank")
+spells[999] = { name = "Test Ward", iconID = 999 }
+GetNumSpellTabs = function() return 1 end
+GetSpellTabInfo = function() return "General", nil, 5, 2 end
+GetSpellBookItemInfo = function(slot, bank)
+    assert(bank == "spell" and (slot == 6 or slot == 7))
+    return slot == 6 and "SPELL" or "FUTURESPELL", 999
+end
+assert(#missing:SearchSpells("ward") == 1, "Spellbook search failed or returned duplicates")
+GetNumSpellTabs, GetSpellTabInfo, GetSpellBookItemInfo = nil, nil, nil
+Enum = { SpellBookSpellBank = { Player = 0 } }
+C_SpellBook = {
+    GetNumSpellBookSkillLines = function() return 1 end,
+    GetSpellBookSkillLineInfo = function() return { itemIndexOffset = 2, numSpellBookItems = 1 } end,
+    GetSpellBookItemInfo = function(slot, bank)
+        assert(slot == 3 and bank == 0)
+        return { spellID = 999 }
+    end,
+}
+assert(missing:SearchSpells("ward")[1].id == 999)
+C_SpellBook = nil
+local spellLookup = C_Spell.GetSpellInfo
+C_Spell.GetSpellInfo = function(id)
+    if id == "Test Ward" then return { name = "Test Ward", iconID = 999, spellID = 999 } end
+    return spellLookup(id)
+end
+assert(missing:SearchSpells("Test Ward")[1].id == 999, "Exact name lookup failed")
+C_Spell.GetSpellInfo = spellLookup
+local modernSpells = C_Spell
+C_Spell = nil
+GetSpellInfo = function(value)
+    if value == "Test Ward" then return "Test Ward", "", 999, 0, 0, 0, 999 end
+    local spell = spells[value]
+    if spell then return spell.name, "", spell.iconID, 0, 0, 0, value end
+end
+assert(missing:SearchSpells("Test Ward")[1].id == 999, "Legacy exact name lookup failed")
+C_Spell, GetSpellInfo = modernSpells, nil
+local searchBuffs = buffs
+buffs = { { spellId = 1001, name = "Borrowed Ward", icon = 1001 } }
+assert(missing:SearchSpells("borrowed")[1].id == 1001, "Active buff search required a known spell")
+buffs = searchBuffs
+m_utilsBuffGroupsButton.scripts.OnClick()
+assert(m_utilsBuffGroupEditor:IsVisible())
+assert(m_utilsBuffGroupName:GetText() == "My blessings")
+assert(m_utilsBuffGroupEditor.width == 740)
+assert(m_utilsBuffGroupTabsScroll.child == m_utilsBuffGroupTabs)
+assert(m_utilsBuffGroupTab1.text == "My blessings" and m_utilsBuffGroupTab1.highlighted)
+assert(m_utilsBuffGroupTab2:IsShown() and not m_utilsBuffGroupTab2.highlighted)
+local function memberIcons()
+    local result = {}
+    for _, frame in ipairs(frames) do
+        if frame.parent == m_utilsBuffGroupMembers and frame.memberIndex and frame:IsShown() then
+            result[frame.memberIndex] = frame
+        end
+    end
+    return result
+end
+assert(#memberIcons() == 2 and memberIcons()[1].spellID == 19742)
+assert(memberIcons()[1].texture.textureID == 19742)
+m_utilsBuffGroupNew.scripts.OnClick()
+assert(#memberIcons() == 0, "New group retained old icons")
+assert(not m_utilsBuffGroupTab1.highlighted, "New group left an existing tab selected")
+m_utilsBuffGroupName:SetText("Custom")
+GetNumSpellTabs = function() return 1 end
+GetSpellTabInfo = function() return "Spells", nil, 0, 2 end
+GetSpellBookItemInfo = function(slot) return "SPELL", slot == 1 and 1459 or 21562 end
+m_utilsBuffGroupFindSpells.scripts.OnClick()
+assert(m_utilsBuffSpellSearch:IsVisible())
+local function searchSpell(query, id)
+    m_utilsBuffSpellQuery:SetText(query)
+    m_utilsBuffSpellQuery.scripts.OnTextChanged()
+    for _, frame in ipairs(frames) do
+        if frame.spellID == id and frame.spellName and frame:IsVisible() then return frame end
+    end
+    error("Search result missing: " .. id)
+end
+local intellectResult = searchSpell("intellect", 1459)
+intellectResult.scripts.OnClick(intellectResult)
+intellectResult.scripts.OnClick(intellectResult)
+assert(#memberIcons() == 1 and memberIcons()[1].spellID == 1459, "Search added a duplicate")
+local fortitudeResult = searchSpell("fortitude", 21562)
+fortitudeResult.scripts.OnClick(fortitudeResult)
+assert(#memberIcons() == 2 and memberIcons()[2].spellID == 21562)
+assert(#missing:GetGroups() == 3, "Search saved a group before Save was clicked")
+m_utilsBuffSpellSearchClose.scripts.OnClick()
+assert(not m_utilsBuffSpellSearch:IsShown())
+m_utilsBuffGroupTracked:SetChecked(true)
+m_utilsBuffGroupSave.scripts.OnClick()
+assert(#missing:GetGroups() == 4 and missing:GetGroups()[4].tracked)
+assert(missing:GetGroups()[4].name == "Custom")
+assert(groupCheck(4) and groupCheck(4):GetChecked())
+assert(groupCheck(4).label.text == "Custom [Group] (missing)")
+assert(groupCheck(4).icon.textureID == 135932)
+groupCheck(4).scripts.OnEnter(groupCheck(4))
+groupCheck(4).scripts.OnLeave()
+assert(m_utilsBuffGroupTab4.text == "Custom" and m_utilsBuffGroupTab4.highlighted)
+local firstMember = memberIcons()[1]
+firstMember.scripts.OnClick(firstMember)
+assert(#memberIcons() == 1 and memberIcons()[1].spellID == 21562)
+assert(#missing:GetGroups()[4].ids == 2, "Removing an icon saved before Save was clicked")
+m_utilsBuffGroupSave.scripts.OnClick()
+assert(#missing:GetGroups()[4].ids == 1 and missing:GetGroups()[4].ids[1] == 21562)
+-- Add the removed alternative back through search.
+m_utilsBuffGroupFindSpells.scripts.OnClick()
+local restored = searchSpell("1459", 1459)
+restored.scripts.OnClick(restored)
+m_utilsBuffSpellSearchClose.scripts.OnClick()
+GetNumSpellTabs, GetSpellTabInfo, GetSpellBookItemInfo = nil, nil, nil
+m_utilsBuffGroupSave.scripts.OnClick()
+assert(missing.icons[1].groupName == "Custom")
+buffs = { { name = "Arcane Intellect", spellId = 1459 } }
+fire("UNIT_AURA", "player")
+assert(not missing.display:IsShown(), "Custom group ignored its alternative")
+assert(groupCheck(4).label.text == "Custom [Group]", "Active alternative left group marked missing")
+m_utilsBuffGroupName:SetText("Renamed")
+m_utilsBuffGroupSave.scripts.OnClick()
+assert(missing:GetGroups()[4].name == "Renamed")
+assert(groupCheck(4).label.text == "Renamed [Group]", "Rename did not refresh the main list")
+local mainGroup = groupCheck(4)
+mainGroup:SetChecked(false)
+mainGroup.scripts.OnClick(mainGroup)
+assert(not missing:GetGroups()[4].tracked and not groupCheck(4),
+    "Main-page checkbox did not stop group tracking")
+m_utilsBuffGroupSave.scripts.OnClick()
+assert(missing:GetGroups()[4].tracked and groupCheck(4), "Re-enabled group did not return to main list")
+assert(m_utilsBuffGroupTab4.text == "Renamed")
+m_utilsBuffGroupTab3.scripts.OnClick(m_utilsBuffGroupTab3)
+assert(m_utilsBuffGroupName:GetText() == "Warlock armor")
+assert(m_utilsBuffGroupTab3.highlighted and not m_utilsBuffGroupTab4.highlighted)
+assert(#memberIcons() == 6, "Switching groups did not collapse duplicate ranks")
+assert(memberIcons()[2].texture.textureID == 134400, "Unknown spell did not use a fallback icon")
+memberIcons()[2].scripts.OnEnter(memberIcons()[2])
+memberIcons()[2].scripts.OnLeave()
+m_utilsBuffGroupFindSpells.scripts.OnClick()
+local armorRank = searchSpell("11735", 11735)
+armorRank.scripts.OnClick(armorRank)
+m_utilsBuffSpellSearchClose.scripts.OnClick()
+assert(#memberIcons() == 6, "Adding another rank duplicated a member icon")
+m_utilsBuffGroupTab4.scripts.OnClick(m_utilsBuffGroupTab4)
+assert(m_utilsBuffGroupName:GetText() == "Renamed")
+assert(#memberIcons() == 2, "Switching to a smaller group left stale icons")
+m_utilsBuffGroupDelete.scripts.OnClick()
+assert(#missing:GetGroups() == 3)
+assert(not groupCheck(4), "Deleted group remained on the main page")
+assert(not m_utilsBuffGroupTab4:IsShown() and m_utilsBuffGroupTab3.highlighted)
+-- The sidebar scrolls to distant selections and reindexes after middle deletion.
+local groupsBeforeSidebarTest = missing.db.groups
+local manyGroups = {}
+for i, group in ipairs(groupsBeforeSidebarTest) do manyGroups[i] = group end
+for i = 1, 10 do
+    manyGroups[#manyGroups + 1] = { name = "Extra " .. i, ids = { 1459 }, tracked = false }
+end
+missing.db.groups = manyGroups
+m_utilsBuffGroupNew.scripts.OnClick()
+assert(m_utilsBuffGroupTabs.height > m_utilsBuffGroupTabsScroll.height)
+m_utilsBuffGroupTab13.scripts.OnClick(m_utilsBuffGroupTab13)
+assert(m_utilsBuffGroupName:GetText() == "Extra 10" and m_utilsBuffGroupTab13.highlighted)
+assert(m_utilsBuffGroupTabsScroll:GetVerticalScroll() > 0, "Distant selection was not scrolled into view")
+m_utilsBuffGroupTab1.scripts.OnClick(m_utilsBuffGroupTab1)
+assert(m_utilsBuffGroupTabsScroll:GetVerticalScroll() == 0)
+m_utilsBuffGroupTab2.scripts.OnClick(m_utilsBuffGroupTab2)
+m_utilsBuffGroupDelete.scripts.OnClick()
+assert(m_utilsBuffGroupTab2.text == "Warlock armor" and m_utilsBuffGroupTab2.highlighted)
+assert(not m_utilsBuffGroupTab13:IsShown())
+missing.db.groups = groupsBeforeSidebarTest
+m_utilsBuffGroupNew.scripts.OnClick()
+assert(not m_utilsBuffGroupTab4:IsShown())
+m_utilsBuffGroupTab3.scripts.OnClick(m_utilsBuffGroupTab3)
+m_utilsBuffGroupClose.scripts.OnClick()
+assert(not m_utilsBuffGroupEditor:IsShown())
+missing:DeleteGroup(3)
+assert(#missing:GetGroups() == 2, "Deleted default group was restored")
+local savedGroups = missing.db.groups
+missing.db.groups = {}
+assert(#missing:GetGroups() == 0, "Deleting every group reseeded defaults")
+missing.db.groups = savedGroups
+-- Old selections migrate once; presets are copied rather than shared.
+local migration = { db = { buffs = { 19740, 19742, 1459 } } }
+local migrated = missing.GetGroups(migration)
+assert(migrated[1].tracked and not migrated[2].tracked)
+assert(#migration.db.buffs == 1 and migration.db.buffs[1] == 1459)
+assert(migrated[1].name == "Paladin blessings" and #migrated == 3)
+migrated[1].name = "Changed"
+assert(missing.GetGroups({ db = {} })[1].name == "Paladin blessings")
+missing.db.buffs = originalSelections
+
+-- The legacy Classic API returns the aura spell ID as the tenth result.
+C_UnitAuras = nil
+UnitBuff = function(unit, index)
+    if index == 1 then
+        return "Arcane Intellect", 135932, 0, nil, 1800, 1800, "player", false, false, 1459
+    end
+end
+fire("PLAYER_ENTERING_WORLD")
+assert(missing.icons[1].spellID == 21562 and not missing.icons[2]:IsShown())
+
+-- Missing selections stay editable, and unchecking updates reminders immediately.
+assert(buffCheck(21562).label.text == "Prayer of Fortitude (missing)")
+selectBuff(21562, false)
+assert(#missing.db.buffs == 1 and not missing.display:IsShown())
+assert(not buffCheck(21562), "Untracked missing buff remained in the list")
+selectBuff(1459, false)
+assert(#missing.db.buffs == 0 and not missing.display:IsShown())
+assert(buffCheck(1459) and not buffCheck(1459):GetChecked(), "Active buff disappeared when unchecked")
+
+-- Newly gained buffs appear automatically with the legacy API too.
+UnitBuff = function(unit, index)
+    if index == 1 then
+        return "Prayer of Fortitude", 135941, 0, nil, 1800, 1800, "player", false, false, 21562
+    end
+end
+fire("UNIT_AURA", "player")
+assert(buffCheck(21562).icon.textureID == 135941)
+selectBuff(21562, true)
+assert(missing.db.buffs[1] == 21562)
+sizeSlider:SetValue(48)
+lockButton.scripts.OnClick()
+assert(missing.db.positionLocked)
+assert(addon:DisableModule("m_buffs"))
+assert(missing:SaveGroup(2, "Either caster buff", "1459 21562", true))
+assert(not missing.enabled and not missing.display:IsShown(),
+    "Editing a group while disabled enabled reminders")
+assert(groupCheck(2) and groupCheck(2).label.text == "Either caster buff [Group]")
+local disabledGroup = groupCheck(2)
+disabledGroup:SetChecked(false)
+disabledGroup.scripts.OnClick(disabledGroup)
+assert(not groupCheck(2) and not missing.enabled, "Untracking a group enabled the disabled module")
+missing:SetGroupTracked(2, true)
+assert(loadfile("tests/buff_conditions.lua"))({
+    mod = missing, addon = addon, fire = fire, buffCheck = buffCheck, groupCheck = groupCheck,
+    setKnown = function(value) knownSpells = value end,
+})
+
+-- Simulate a reload while preserving the SavedVariables table.
+frames = {}
+load("Core.lua")
+load("Modules/ExampleFeature.lua")
+load("Modules/BuffConditions.lua")
+load("Modules/m_buffs.lua")
+fire("ADDON_LOADED", "m_utils")
+fire("PLAYER_LOGIN")
+assert(m_utils:GetModule("Example").enabled)
+assert(m_utils:GetModule("Example").db.custom == 42)
+assert(m_utils:GetModule("m_buffs").db.buffs[1] == 21562)
+local reloadedBuffs = m_utils:GetModule("m_buffs")
+assert(#reloadedBuffs:GetGroups() == 2, "Reload restored a deleted default")
+assert(reloadedBuffs:GetGroups()[1].name == "My blessings")
+assert(#reloadedBuffs:GetGroups()[1].ids == 2 and not reloadedBuffs:GetGroups()[1].tracked)
+assert(reloadedBuffs:GetGroups()[2].name == "Either caster buff" and reloadedBuffs:GetGroups()[2].tracked)
+assert(reloadedBuffs:GetGroups()[2].conditions.expression == "ActiveSpec(1)")
+assert(reloadedBuffs:GetConditionSettings(21562).expression:find("ActiveSpec(1)", 1, true))
+assert(reloadedBuffs.db.position.x == 140 and reloadedBuffs.db.position.y == 80)
+assert(reloadedBuffs.db.iconSize == 48)
+assert(reloadedBuffs.db.positionLocked)
+assert(m_utils:EnableModule("m_buffs"))
+assert(not reloadedBuffs.display.movable, "Reload lost the position lock")
+assert(reloadedBuffs.display.point[4] == 140 and reloadedBuffs.display.point[5] == 80)
+UnitBuff = function() end
+fire("UNIT_AURA", "player")
+assert(reloadedBuffs.icons[1].width == 48)
+assert(reloadedBuffs.icons[2].groupName == "Either caster buff" and reloadedBuffs.icons[2]:IsShown())
+reloadedBuffs.icons[1].scripts.OnDragStart(reloadedBuffs.icons[1])
+assert(not reloadedBuffs.dragging and not reloadedBuffs.display.moving)
+assert(m_utils:DisableModule("Example"))
+frames = {}
+load("Core.lua")
+load("Modules/ExampleFeature.lua")
+fire("ADDON_LOADED", "m_utils")
+fire("PLAYER_LOGIN")
+assert(not m_utils:GetModule("Example").enabled)
+
+-- The production manifest loads only real features, not the example template.
+frames = {}
+SlashCmdList = {}
+UISpecialFrames = {}
+for line in io.lines("m_utils.toc") do
+    local path = line:match("^%s*(.-%.lua)%s*$")
+    if path then load(path) end
+end
+assert(#m_utils:GetModules() == 1 and m_utils:GetModule("m_buffs"))
+assert(not m_utils:GetModule("Example"), "Example template loaded in production")
+fire("ADDON_LOADED", "m_utils")
+fire("PLAYER_LOGIN")
+assert(m_utilsConfigTab1.text == "m_buffs")
+assert(m_utilsConfigCheck1:GetChecked() == m_utils:GetModule("m_buffs").enabled)
+for key in pairs(SlashCmdList) do
+    assert(_G["SLASH_" .. key .. "1"] ~= "/example", "Example command registered in production")
+end
+
+print = output
+print("PASS: persistence, lifecycle, callbacks, commands, config isolation, module tabs, missing buffs, and conditions")
