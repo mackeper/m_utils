@@ -28,6 +28,10 @@ end
 
 local function GetModuleDB(name)
     local db = InitDB()
+    if name == "m_map_icon" and db.modules[name] == nil and type(db.modules["Map icon"]) == "table" then
+        db.modules[name] = db.modules["Map icon"]
+        db.modules["Map icon"] = nil
+    end
     if type(db.modules[name]) ~= "table" then
         db.modules[name] = {}
     end

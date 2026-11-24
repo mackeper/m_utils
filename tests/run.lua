@@ -47,6 +47,9 @@ end
 function Frame:SetPoint(...) self.point = { ... } end
 function Frame:SetSize(w, h) self.width, self.height = w, h end
 function Frame:SetWidth(w) self.width = w end
+function Frame:GetWidth() return self.width or 0 end
+function Frame:GetHeight() return self.height or 0 end
+function Frame:GetEffectiveScale() return self.scale or 1 end
 function Frame:GetCenter() return self.centerX or 960, self.centerY or 420 end
 function Frame:StartMoving() self.moving = true end
 function Frame:StopMovingOrSizing() self.moving = false end
@@ -68,7 +71,8 @@ end
 local function noop() end
 for _, name in ipairs({ "EnableMouse", "RegisterForDrag", "SetBackdropColor",
     "SetBackdropBorderColor", "SetTextColor", "SetAllPoints", "ClearAllPoints",
-    "SetMultiLine", "SetAutoFocus", "SetFontObject", "ClearFocus", "SetFrameStrata" }) do
+    "SetMultiLine", "SetAutoFocus", "SetFontObject", "ClearFocus", "SetFrameStrata",
+    "RegisterForClicks", "SetHighlightTexture", "SetFrameLevel" }) do
     Frame[name] = noop
 end
 
@@ -90,6 +94,9 @@ function CreateFrame(kind, name, parent, template)
     frames[#frames + 1] = frame
     return frame
 end
+
+Minimap = CreateFrame("Frame", "Minimap", UIParent)
+Minimap:SetSize(140, 140)
 
 local function fire(event, ...)
     for _, frame in ipairs(frames) do
@@ -739,15 +746,52 @@ for line in io.lines("m_utils.toc") do
     local path = line:match("^%s*(.-%.lua)%s*$")
     if path then load(path) end
 end
-assert(#m_utils:GetModules() == 1 and m_utils:GetModule("m_buffs"))
+assert(#m_utils:GetModules() == 2 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon"))
 assert(not m_utils:GetModule("Example"), "Example template loaded in production")
 fire("ADDON_LOADED", "m_utils")
 fire("PLAYER_LOGIN")
 assert(m_utilsConfigTab1.text == "m_buffs")
 assert(m_utilsConfigCheck1:GetChecked() == m_utils:GetModule("m_buffs").enabled)
+assert(m_utilsConfigTab2.text == "m_map_icon")
+local mapIcon = m_utils:GetModule("m_map_icon")
+assert(mapIcon.enabled and mapIcon.db.enabled, "Map icon was not enabled by default")
+assert(mapIcon.button == m_utilsMinimapButton and mapIcon.button.parent == Minimap)
+assert(mapIcon.button:IsShown())
+assert(not m_utilsConfigFrame:IsShown())
+mapIcon.button.scripts.OnClick()
+assert(m_utilsConfigFrame:IsShown(), "Map icon did not open settings")
+mapIcon.button.scripts.OnClick()
+assert(not m_utilsConfigFrame:IsShown(), "Map icon did not behave like /mutils")
+mapIcon.button.scripts.OnEnter(mapIcon.button)
+mapIcon.button.scripts.OnLeave()
+assert(loadfile("tests/map_icon.lua"))({ mod = mapIcon, addon = m_utils, fire = fire })
+assert(m_utils:DisableModule("m_map_icon"))
+assert(not mapIcon.button:IsShown())
+local originalMapButton = mapIcon.button
+assert(m_utils:EnableModule("m_map_icon"))
+assert(mapIcon.button == originalMapButton and mapIcon.button:IsShown(), "Re-enable did not reuse the map icon")
+assert(m_utils:DisableModule("m_map_icon"))
 for key in pairs(SlashCmdList) do
     assert(_G["SLASH_" .. key .. "1"] ~= "/example", "Example command registered in production")
 end
+
+-- The minimap module's disabled state persists across reloads.
+-- Saved settings from its previous name migrate without resetting the angle.
+m_utilsDB.modules["Map icon"] = m_utilsDB.modules.m_map_icon
+m_utilsDB.modules.m_map_icon = nil
+frames = {}
+load("Core.lua")
+load("Config.lua")
+load("Modules/m_map_icon.lua")
+fire("ADDON_LOADED", "m_utils")
+fire("PLAYER_LOGIN")
+assert(not m_utils:GetModule("m_map_icon").enabled and not m_utils:GetModule("m_map_icon").button)
+assert(m_utilsDB.modules["Map icon"] == nil)
+assert(m_utils:EnableModule("m_map_icon"))
+assert(m_utils:GetModule("m_map_icon").button:IsShown())
+assert(m_utils:GetModule("m_map_icon").db.angle == mapIcon.db.angle, "Reload lost the saved minimap angle")
+assert(math.abs(m_utils:GetModule("m_map_icon").button.point[4] - originalMapButton.point[4]) < 0.00001)
+assert(math.abs(m_utils:GetModule("m_map_icon").button.point[5] - originalMapButton.point[5]) < 0.00001)
 
 print = output
 print("PASS: persistence, lifecycle, callbacks, commands, config isolation, module tabs, missing buffs, and conditions")

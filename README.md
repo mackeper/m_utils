@@ -14,6 +14,7 @@ m_utils/
     ExampleFeature.lua     <- template only (not loaded) - copy to add a feature
     BuffConditions.lua     <- restricted condition expression evaluator
     m_buffs.lua            <- configurable missing-buff icons
+    m_map_icon.lua         <- minimap shortcut to settings
 ```
 
 ## Using it
@@ -29,6 +30,14 @@ m_utils/
 Module names are case-insensitive. Settings persist in `m_utilsDB` (SavedVariables).
 The options window has a separate tab for each module. Select a tab on the left
 to access that module's enable checkbox and settings.
+
+### m_map_icon
+
+Enabled by default. Adds a small gear button anchored to the minimap's circular
+border. Left-click it to open or close settings, just like `/mutils`. Drag with
+the left mouse button to slide it around the border; its position saves across
+reloads. Disable **m_map_icon** in its module tab to hide the button; this setting
+also persists across reloads.
 
 ### m_buffs
 

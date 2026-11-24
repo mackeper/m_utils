@@ -9,3 +9,4 @@ Core.lua
 Config.lua
 Modules/BuffConditions.lua
 Modules/m_buffs.lua
+Modules/m_map_icon.lua
