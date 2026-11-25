@@ -127,6 +127,10 @@ end
 
 local function ActiveBuffs()
     local active = {}
+    -- Restricted aura queries fail in addon code; unknown is not "no buffs".
+    if C_Secrets and C_Secrets.ShouldAurasBeSecret and C_Secrets.ShouldAurasBeSecret() then
+        return active, false
+    end
     for i = 1, 40 do
         local name, icon, spellID
         if C_UnitAuras and C_UnitAuras.GetBuffDataByIndex then
@@ -140,7 +144,7 @@ local function ActiveBuffs()
         if not name then break end
         if spellID then active[spellID] = { name = name, icon = icon } end
     end
-    return active
+    return active, true
 end
 
 local function SpellbookIDs()
@@ -170,7 +174,7 @@ end
 
 function mod:GetConditionSettings(id, group)
     local settings = group and group.conditions or (not group and self.db.buffConditions and self.db.buffConditions[id])
-    return settings or { enabled = true, expression = "KnowsTrackedSpell()" }
+    return settings or { enabled = false, expression = "" }
 end
 
 function mod:SaveConditionSettings(id, group, settings)
@@ -189,13 +193,17 @@ function mod:SaveConditionSettings(id, group, settings)
 end
 
 function mod:NewConditionContext(active)
-    return { active = active or ActiveBuffs() }
+    if active then return { active = active, readable = true } end
+    local readable
+    active, readable = ActiveBuffs()
+    return { active = active, readable = readable }
 end
 
 function mod:EvaluateConditions(id, group, context, settings)
     settings = settings or self:GetConditionSettings(id, group)
     if not settings.enabled then return true end
     context = context or self:NewConditionContext()
+    if context.readable == false then return false, "Buff data is restricted by WoW." end
     local function HasBuff(query)
         if type(query) == "number" then return context.active[query] ~= nil end
         for _, aura in pairs(context.active) do
@@ -377,8 +385,13 @@ local function CreateReminderIcon(self)
 end
 
 function mod:UpdateBuffs()
+    local active, readable = ActiveBuffs()
+    if not readable then
+        self.display:Hide()
+        return
+    end
     local groups = self:GetGroups()
-    local missing = MissingBuffs(self, self.db.buffs or {}, groups, ActiveBuffs())
+    local missing = MissingBuffs(self, self.db.buffs or {}, groups, active)
     local size = self.db.iconSize or 36
     local spacing = size + 4
 
@@ -521,8 +534,7 @@ function mod:BuildConditionEditor(parent)
     end)
     Button("m_utilsBuffConditionSave", "Save", 190, -416, function()
         local draft = Draft()
-        local ok, err = conditions.Validate(draft.expression)
-        if ok then ok, err = self:SaveConditionSettings(editor.targetID, editor.targetGroup, draft) end
+        local ok, err = self:SaveConditionSettings(editor.targetID, editor.targetGroup, draft)
         status:SetText(ok and "Conditions saved." or ("Error: " .. err))
     end)
     Button("m_utilsBuffConditionClose", "Close", 360, -416, function() editor:Hide() end)
@@ -857,7 +869,8 @@ function mod:BuildConfigUI(parent, offset)
 
     local rows = {}
     local function Refresh()
-        local active = ActiveBuffs()
+        local active, readable = ActiveBuffs()
+        if not readable then return end
         local context = self:NewConditionContext(active)
         local selected, entries = {}, {}
         for _, id in ipairs(self.db.buffs or {}) do selected[id] = true end

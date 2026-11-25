@@ -11,3 +11,4 @@ Modules/BuffConditions.lua
 Modules/m_buffs.lua
 Modules/m_map_icon.lua
 Modules/m_aggro.lua
+Modules/m_stats.lua

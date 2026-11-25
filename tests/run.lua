@@ -700,6 +700,9 @@ assert(loadfile("tests/buff_conditions.lua"))({
     mod = missing, addon = addon, fire = fire, buffCheck = buffCheck, groupCheck = groupCheck,
     setKnown = function(value) knownSpells = value end,
 })
+assert(loadfile("tests/buff_restrictions.lua"))({
+    mod = missing, addon = addon, fire = fire,
+})
 
 -- Simulate a reload while preserving the SavedVariables table.
 frames = {}
@@ -751,8 +754,8 @@ for line in io.lines("m_utils.toc") do
     if path then load(path) end
 end
 assert(perCharacterVariables and not accountVariables, "Settings are not declared per-character")
-assert(#m_utils:GetModules() == 3 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
-    and m_utils:GetModule("m_aggro"))
+assert(#m_utils:GetModules() == 4 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
+    and m_utils:GetModule("m_aggro") and m_utils:GetModule("m_stats"))
 assert(not m_utils:GetModule("Example"), "Example template loaded in production")
 fire("ADDON_LOADED", "m_utils")
 fire("PLAYER_LOGIN")
@@ -760,6 +763,7 @@ assert(m_utilsConfigTab1.text == "m_buffs")
 assert(m_utilsConfigCheck1:GetChecked() == m_utils:GetModule("m_buffs").enabled)
 assert(m_utilsConfigTab2.text == "m_map_icon")
 assert(m_utilsConfigTab3.text == "m_aggro")
+assert(m_utilsConfigTab4.text == "m_stats")
 assert(loadfile("tests/aggro.lua"))({ mod = m_utils:GetModule("m_aggro"), addon = m_utils, fire = fire })
 local mapIcon = m_utils:GetModule("m_map_icon")
 assert(mapIcon.enabled and mapIcon.db.enabled, "Map icon was not enabled by default")
@@ -819,8 +823,10 @@ do
     local firstAngle = firstCharacterDB.modules.m_map_icon.angle
     frames, m_utilsDB = {}, nil
     load("Core.lua")
+    load("Config.lua")
     load("Modules/m_map_icon.lua")
     load("Modules/m_aggro.lua")
+    load("Modules/m_stats.lua")
     fire("ADDON_LOADED", "m_utils")
     fire("PLAYER_LOGIN")
     assert(m_utilsDB ~= firstCharacterDB)
@@ -833,13 +839,17 @@ do
     assert(firstCharacterDB.modules.m_aggro.includeSelf == true)
     frames, m_utilsDB = {}, firstCharacterDB
     load("Core.lua")
+    load("Config.lua")
     load("Modules/m_map_icon.lua")
     load("Modules/m_aggro.lua")
+    load("Modules/m_stats.lua")
     fire("ADDON_LOADED", "m_utils")
     fire("PLAYER_LOGIN")
     assert(m_utils:GetModule("m_map_icon").db.angle == firstAngle)
     assert(m_utils:GetModule("m_aggro").enabled and m_utils:GetModule("m_aggro").db.includeSelf == true)
 end
 
+assert(loadfile("tests/stats.lua"))({ mod = m_utils:GetModule("m_stats"), addon = m_utils, fire = fire })
+
 print = output
-print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, conditions, minimap icon, and party aggro")
+print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, conditions, minimap icon, party aggro, and stats")

@@ -15,8 +15,9 @@ Allow named read-only helpers, literal arguments, boolean literals, parentheses,
 and `and`/`or`/`not`. Presets append an `and` clause.
 
 Store individual settings by spell ID and group settings on the group itself.
-Conditions default to enabled with `KnowsTrackedSpell()`. Invalid expressions
-fail closed and expose an error in configuration.
+Conditions default to disabled with an empty expression. Spell knowledge is an
+opt-in condition via `KnowsTrackedSpell()`. Invalid enabled expressions fail
+closed and expose an error in configuration.
 
 ## Alternatives
 

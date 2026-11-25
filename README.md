@@ -16,6 +16,7 @@ m_utils/
     m_buffs.lua            <- configurable missing-buff icons
     m_map_icon.lua         <- minimap shortcut to settings
     m_aggro.lua            <- enemies targeting party members
+    m_stats.lua            <- per-hour gold, XP, kill and event rates
 ```
 
 ## Using it
@@ -78,6 +79,40 @@ quarter-second refresh while enabled. It hides when empty and scrolls when more
 than eighteen enemies are shown (six portraits per row). Drag the title to
 reposition it; the position and enabled state persist across reloads.
 
+### m_stats
+
+Opt-in module. All counters, samples, active time, snapshots, and the selected
+window are stored per character. Enable **m_stats** in `/mutils` to start
+collecting datapoints; everything is displayed in its own tab, with no floating
+window. Rates are shown for net gold, gold earned and spent, XP, kills, deaths,
+honor gains, reputation gains, and quests. Gold earned is split into loot,
+vendors, mail, auction house, and quest rewards; gold spent includes a repairs
+line. XP is split into mob, quest, and other activity.
+
+Choose a rate window in the tab: **5 min**, **15 min**, **1 hour**, or **Login**
+(since the current login). Samples are stored every 2 minutes per character and
+kept for 14 days, so rates survive `/reload` and logouts. Rates use accumulated
+in-game time: logged-out time never counts, and history is not cleared on login.
+**Reset stats** clears rate history, counters, and active time but keeps the
+current gold balance and all long-term snapshots; window choices and saved data
+persist across reloads.
+
+The **Long-term snapshots** section stores one record every other real day.
+While the module is enabled, the first 2-minute sample after the interval has
+passed takes the snapshot, including shortly after a login or reload. Each
+record keeps the character level, gold balance, and every profession reported by
+the client (including fishing, cooking, and first aid where available) with its
+current and maximum skill. Snapshots are kept forever, displayed newest first,
+and can be browsed with **Prev** / **Next**. Reset stats does not delete them.
+
+Attribution uses recent game events: loot messages, merchant/mail/auction
+windows, quest turn-ins, and combat-log kills. Gold that cannot be attributed is
+counted as Other; XP without a recent kill or quest turn-in is counted as other
+activity. Honor and reputation count gain events rather than points because
+Classic Era does not expose those totals to addons. Gold changes made while no
+context is active (for example guild-bank or cross-character transfers) count as
+Other, so net gold includes them.
+
 ### m_buffs
 
 Open `/mutils` and select the **m_buffs** tab. Your active buffs appear in a
@@ -86,6 +121,9 @@ selections save immediately, even with the module disabled. Tracked buffs stay
 in the list marked **(missing)** after they expire, so you can uncheck them.
 Enable **m_buffs** to show icons below the center of the screen whenever tracked
 buffs are absent. Hover a checkbox or reminder icon for its spell tooltip.
+On clients that restrict aura access (for example, during combat), reminders hide
+and the buff list pauses until aura data becomes available again. Clients without
+these restrictions continue updating in combat.
 Drag any reminder icon with the left mouse button to move the entire group.
 Use **Lock position** in the **m_buffs** tab to prevent dragging, or **Unlock
 position** to move the group again. The lock state persists across reloads;
@@ -137,9 +175,9 @@ Each buff/group row has a second checkbox beside a **cog**. The checkbox enables
 its conditions; the cog opens an editor with preset buttons, a Lua-style
 expression field, and **Test**, **Save**, and **Close** buttons.
 
-Conditions default to enabled with `KnowsTrackedSpell()`. This hides reminders for
-buffs you cannot cast yourself. Disable the condition checkbox to track buffs
-provided by other players without requiring knowledge of their spells.
+Conditions default to disabled with an empty expression, so reminders do not
+require you to know the tracked spell. To require spell knowledge, enable
+conditions and use the **Has skill** preset (`KnowsTrackedSpell()`).
 
 | Helper | Matches when |
 | --- | --- |
@@ -231,5 +269,6 @@ on your own frames unless you unregister them in `OnDisable`.
 From the addon directory, run `lua tests/run.lua`. These mocked WoW API tests cover
 saved-variable loading, toggles, callbacks, commands, frame cleanup and UI setup.
 They also cover condition parsing, restricted execution, helper functions, condition
-editor controls, live reminder updates, and condition persistence.
+editor controls, live reminder updates, condition persistence, and stats sampling,
+attribution, rate windows, reset, long-term snapshots, and persistence.
 Check appearance and behavior in-game as well; mocks do not replace client testing.
