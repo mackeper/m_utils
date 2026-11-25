@@ -13,6 +13,21 @@ local conditionEvents = {
     "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "SPELLS_CHANGED",
 }
 
+-- Party reminders are configured in their own subtab and stored separately from
+-- the self-tracked buffs, groups, and conditions.
+local function IsPartyUnit(unit)
+    return type(unit) == "string" and unit:match("^party[1-4]$") ~= nil
+end
+
+local function PartyDB(self)
+    self.db.party = self.db.party or {}
+    return self.db.party
+end
+
+local function ScopeDB(self, party)
+    return party and PartyDB(self) or self.db
+end
+
 local function SpellInfo(id)
     if C_Spell and C_Spell.GetSpellInfo then
         local info = C_Spell.GetSpellInfo(id)
@@ -60,32 +75,43 @@ local defaultGroups = {
         706, 1086, 11733, 11734, 11735, -- Demon Armor
     } },
 }
-function mod:GetGroups()
-    if not self.db.groups then
-        self.db.groups = {}
+function mod:GetGroups(party)
+    local db = ScopeDB(self, party)
+    if not db.groups then
+        db.groups = {}
         local grouped = {}
         for _, preset in ipairs(defaultGroups) do
             local group = { name = preset.name, ids = UniqueMembers(preset.ids), tracked = false }
             for _, id in ipairs(preset.ids) do
                 grouped[id] = group
             end
-            self.db.groups[#self.db.groups + 1] = group
+            db.groups[#db.groups + 1] = group
         end
-        -- Preserve the meaning of selections made before groups were editable.
-        local individual = {}
-        for _, id in ipairs(self.db.buffs or {}) do
-            if grouped[id] then
-                grouped[id].tracked = true
-            else
-                individual[#individual + 1] = id
+        -- Party groups start untracked; this legacy migration only applies to self.
+        if not party then
+            local individual = {}
+            for _, id in ipairs(db.buffs or {}) do
+                if grouped[id] then
+                    grouped[id].tracked = true
+                else
+                    individual[#individual + 1] = id
+                end
             end
+            db.buffs = individual
         end
-        self.db.buffs = individual
     end
-    return self.db.groups
+    return db.groups
 end
 
-function mod:SaveGroup(index, name, text, tracked)
+function mod:UpdateScope(party)
+    if party then self:UpdatePartyBuffs() else self:UpdateBuffs() end
+end
+
+function mod:CurrentParty()
+    return self.configParty == true
+end
+
+function mod:SaveGroup(index, name, text, tracked, party)
     name = name:match("^%s*(.-)%s*$")
     if name == "" then return nil, "Enter a group name." end
     local ids, seen = {}, {}
@@ -100,32 +126,34 @@ function mod:SaveGroup(index, name, text, tracked)
         end
     end
     if #ids == 0 then return nil, "Add at least one spell ID." end
-    local groups = self:GetGroups()
+    local groups = self:GetGroups(party)
     index = index or (#groups + 1)
     local group = groups[index] or {}
     group.name, group.ids, group.tracked = name, UniqueMembers(ids), tracked == true
     groups[index] = group
-    if self.enabled then self:UpdateBuffs() end
+    if self.enabled then self:UpdateScope(party) end
     if self.RefreshConfigBuffs then self:RefreshConfigBuffs() end
     return index
 end
 
-function mod:DeleteGroup(index)
-    if self.conditionEditor and self.conditionEditor.targetGroup == self:GetGroups()[index] then
+function mod:DeleteGroup(index, party)
+    local groups = self:GetGroups(party)
+    if self.conditionEditor and self.conditionEditor.targetGroup == groups[index] then
         self.conditionEditor:Hide()
     end
-    table.remove(self:GetGroups(), index)
-    if self.enabled then self:UpdateBuffs() end
+    table.remove(groups, index)
+    if self.enabled then self:UpdateScope(party) end
     if self.RefreshConfigBuffs then self:RefreshConfigBuffs() end
 end
 
-function mod:SetGroupTracked(index, tracked)
-    self:GetGroups()[index].tracked = tracked == true
-    if self.enabled then self:UpdateBuffs() end
+function mod:SetGroupTracked(index, tracked, party)
+    self:GetGroups(party)[index].tracked = tracked == true
+    if self.enabled then self:UpdateScope(party) end
     if self.RefreshConfigBuffs then self:RefreshConfigBuffs() end
 end
 
-local function ActiveBuffs()
+local function ActiveBuffs(unit)
+    unit = unit or "player"
     local active = {}
     -- Restricted aura queries fail in addon code; unknown is not "no buffs".
     if C_Secrets and C_Secrets.ShouldAurasBeSecret and C_Secrets.ShouldAurasBeSecret() then
@@ -134,12 +162,12 @@ local function ActiveBuffs()
     for i = 1, 40 do
         local name, icon, spellID
         if C_UnitAuras and C_UnitAuras.GetBuffDataByIndex then
-            local aura = C_UnitAuras.GetBuffDataByIndex("player", i)
+            local aura = C_UnitAuras.GetBuffDataByIndex(unit, i)
             if not aura then break end
             name, icon, spellID = aura.name, aura.icon, aura.spellId
         else
             local count, debuffType, duration, expiration, source, stealable, personal
-            name, icon, count, debuffType, duration, expiration, source, stealable, personal, spellID = UnitBuff("player", i)
+            name, icon, count, debuffType, duration, expiration, source, stealable, personal, spellID = UnitBuff(unit, i)
         end
         if not name then break end
         if spellID then active[spellID] = { name = name, icon = icon } end
@@ -172,35 +200,37 @@ local function SpellbookIDs()
     return ids
 end
 
-function mod:GetConditionSettings(id, group)
-    local settings = group and group.conditions or (not group and self.db.buffConditions and self.db.buffConditions[id])
+function mod:GetConditionSettings(id, group, party)
+    local db = ScopeDB(self, party)
+    local settings = group and group.conditions or (not group and db.buffConditions and db.buffConditions[id])
     return settings or { enabled = false, expression = "" }
 end
 
-function mod:SaveConditionSettings(id, group, settings)
+function mod:SaveConditionSettings(id, group, settings, party)
     local valid, err = conditions.Validate(settings.expression)
     if not valid and settings.enabled then return false, err end
     local saved = { enabled = settings.enabled == true, expression = settings.expression }
+    local db = ScopeDB(self, party)
     if group then
         group.conditions = saved
     else
-        self.db.buffConditions = self.db.buffConditions or {}
-        self.db.buffConditions[id] = saved
+        db.buffConditions = db.buffConditions or {}
+        db.buffConditions[id] = saved
     end
-    if self.enabled then self:UpdateBuffs() end
+    if self.enabled then self:UpdateScope(party) end
     if self.RefreshConfigBuffs then self:RefreshConfigBuffs() end
     return true
 end
 
-function mod:NewConditionContext(active)
+function mod:NewConditionContext(active, unit)
     if active then return { active = active, readable = true } end
     local readable
-    active, readable = ActiveBuffs()
+    active, readable = ActiveBuffs(unit)
     return { active = active, readable = readable }
 end
 
-function mod:EvaluateConditions(id, group, context, settings)
-    settings = settings or self:GetConditionSettings(id, group)
+function mod:EvaluateConditions(id, group, context, settings, party)
+    settings = settings or self:GetConditionSettings(id, group, party)
     if not settings.enabled then return true end
     context = context or self:NewConditionContext()
     if context.readable == false then return false, "Buff data is restricted by WoW." end
@@ -263,18 +293,28 @@ function mod:EvaluateConditions(id, group, context, settings)
     return conditions.Evaluate(settings.expression, helpers)
 end
 
-function mod:SearchSpells(query)
+function mod:SearchSpells(query, party)
     query = query:match("^%s*(.-)%s*$")
     if query == "" then return {} end
     local candidates = {}
+    local db = ScopeDB(self, party)
     local function Add(id, name, icon)
         if type(id) ~= "number" or id < 1 then return end
         if not name then name, icon = SpellInfo(id) end
         if name then candidates[id] = { id = id, name = name, icon = icon } end
     end
-    for id, aura in pairs(ActiveBuffs()) do Add(id, aura.name, aura.icon) end
-    for _, id in ipairs(self.db.buffs or {}) do Add(id) end
-    for _, groups in ipairs({ defaultGroups, self:GetGroups() }) do
+    if party then
+        for i = 1, 4 do
+            local unit = "party" .. i
+            if not UnitExists or UnitExists(unit) then
+                for id, aura in pairs(ActiveBuffs(unit)) do Add(id, aura.name, aura.icon) end
+            end
+        end
+    else
+        for id, aura in pairs(ActiveBuffs("player")) do Add(id, aura.name, aura.icon) end
+    end
+    for _, id in ipairs(db.buffs or {}) do Add(id) end
+    for _, groups in ipairs({ defaultGroups, self:GetGroups(party) }) do
         for _, group in ipairs(groups) do
             for _, id in ipairs(group.ids) do Add(id) end
         end
@@ -309,17 +349,18 @@ function mod:SearchSpells(query)
     return unique
 end
 
-function mod:SetBuffTracked(id, tracked)
-    self.db.buffs = self.db.buffs or {}
-    for i, savedID in ipairs(self.db.buffs) do
+function mod:SetBuffTracked(id, tracked, party)
+    local db = ScopeDB(self, party)
+    db.buffs = db.buffs or {}
+    for i, savedID in ipairs(db.buffs) do
         if savedID == id then
-            if not tracked then table.remove(self.db.buffs, i) end
-            if self.enabled then self:UpdateBuffs() end
+            if not tracked then table.remove(db.buffs, i) end
+            if self.enabled then self:UpdateScope(party) end
             return
         end
     end
-    if tracked then self.db.buffs[#self.db.buffs + 1] = id end
-    if self.enabled then self:UpdateBuffs() end
+    if tracked then db.buffs[#db.buffs + 1] = id end
+    if self.enabled then self:UpdateScope(party) end
 end
 
 local function GroupPresent(group, active)
@@ -335,12 +376,12 @@ local function GroupPresent(group, active)
     return false
 end
 
-local function MissingBuffs(self, ids, groups, active)
+local function MissingBuffs(self, ids, groups, active, context, party)
     local missing = {}
-    local context = self:NewConditionContext(active)
+    context = context or self:NewConditionContext(active)
     for _, id in ipairs(ids) do
         local name, texture = SpellInfo(id)
-        if name and not active[id] and self:EvaluateConditions(id, nil, context) then
+        if name and not active[id] and self:EvaluateConditions(id, nil, context, nil, party) then
             missing[#missing + 1] = { id = id, icon = texture }
         end
     end
@@ -353,7 +394,8 @@ local function MissingBuffs(self, ids, groups, active)
                     reminder = { id = id, icon = texture, groupName = group.name }
                 end
             end
-            if reminder and not GroupPresent(group, active) and self:EvaluateConditions(nil, group, context) then
+            if reminder and not GroupPresent(group, active)
+                and self:EvaluateConditions(nil, group, context, nil, party) then
                 missing[#missing + 1] = reminder
             end
         end
@@ -361,23 +403,37 @@ local function MissingBuffs(self, ids, groups, active)
     return missing
 end
 
-local function CreateReminderIcon(self)
-    local icon = CreateFrame("Frame", nil, self.display)
-    icon.texture = icon:CreateTexture(nil, "ARTWORK")
-    icon.texture:SetAllPoints()
+local function AttachReminderDrag(self, icon, display, isParty)
     icon:EnableMouse(true)
     icon:RegisterForDrag("LeftButton")
     icon:SetScript("OnDragStart", function()
-        if self.db.positionLocked then return end
-        self.display:StartMoving()
-        self.dragging = true
+        local locked
+        if isParty then locked = self.db.partyPositionLocked else locked = self.db.positionLocked end
+        if locked then return end
+        display:StartMoving()
+        if isParty then self.partyDragging = true else self.dragging = true end
         GameTooltip:Hide()
     end)
-    icon:SetScript("OnDragStop", function() self:StopMoving() end)
+    icon:SetScript("OnDragStop", function()
+        if isParty then self:StopPartyMoving() else self:StopMoving() end
+    end)
+end
+
+local function CreateReminderIcon(self, isParty)
+    local display = isParty and self.partyDisplay or self.display
+    local icon = CreateFrame("Frame", nil, display)
+    icon.texture = icon:CreateTexture(nil, "ARTWORK")
+    icon.texture:SetAllPoints()
+    if isParty then
+        icon.label = icon:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        icon.label:SetJustifyH("CENTER")
+    end
+    AttachReminderDrag(self, icon, display, isParty)
     icon:SetScript("OnEnter", function(frame)
         GameTooltip:SetOwner(frame, "ANCHOR_RIGHT")
         GameTooltip:SetSpellByID(frame.spellID)
         if frame.groupName then GameTooltip:AddLine("Group: " .. frame.groupName) end
+        if isParty then GameTooltip:AddLine("Missing on: " .. frame.member) end
         GameTooltip:Show()
     end)
     icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -385,7 +441,7 @@ local function CreateReminderIcon(self)
 end
 
 function mod:UpdateBuffs()
-    local active, readable = ActiveBuffs()
+    local active, readable = ActiveBuffs("player")
     if not readable then
         self.display:Hide()
         return
@@ -426,6 +482,87 @@ function mod:StopMoving()
     self.display:SetPoint("CENTER", UIParent, "CENTER", self.db.position.x, self.db.position.y)
 end
 
+function mod:StopPartyMoving()
+    if not self.partyDragging then return end
+    self.partyDisplay:StopMovingOrSizing()
+    self.partyDragging = false
+    local x, y = self.partyDisplay:GetCenter()
+    local parentX, parentY = UIParent:GetCenter()
+    self.db.partyPosition = { x = x - parentX, y = y - parentY }
+    self.partyDisplay:ClearAllPoints()
+    self.partyDisplay:SetPoint("CENTER", UIParent, "CENTER", self.db.partyPosition.x, self.db.partyPosition.y)
+end
+
+local function PartyUnits()
+    local units = {}
+    for i = 1, 4 do
+        local unit = "party" .. i
+        if not UnitExists or UnitExists(unit) then
+            units[#units + 1] = {
+                unit = unit, index = i, name = UnitName and UnitName(unit) or unit,
+            }
+        end
+    end
+    return units
+end
+
+function mod:UpdatePartyBuffs()
+    if not self.partyDisplay then return end
+    local db = PartyDB(self)
+    local groups = self:GetGroups(true)
+    local hasRules = #(db.buffs or {}) > 0
+    if not hasRules then
+        for _, group in ipairs(groups) do
+            if group.tracked then hasRules = true break end
+        end
+    end
+    if not hasRules then
+        for i = 1, #self.partyIcons do self.partyIcons[i]:Hide() end
+        self.partyDisplay:Hide()
+        return
+    end
+    local missing = {}
+    for _, member in ipairs(PartyUnits()) do
+        local active, readable = ActiveBuffs(member.unit)
+        if readable then
+            local context = self:NewConditionContext(active, member.unit)
+            for _, buff in ipairs(MissingBuffs(self, db.buffs or {}, groups, active, context, true)) do
+                buff.unit, buff.unitIndex, buff.member = member.unit, member.index, member.name
+                missing[#missing + 1] = buff
+            end
+        end
+    end
+    table.sort(missing, function(a, b)
+        if a.unitIndex ~= b.unitIndex then return a.unitIndex < b.unitIndex end
+        local nameA, nameB = SpellInfo(a.id) or "", SpellInfo(b.id) or ""
+        if nameA ~= nameB then return nameA < nameB end
+        if a.groupName ~= b.groupName then return (a.groupName or "") < (b.groupName or "") end
+        return a.id < b.id
+    end)
+    local size = self.db.iconSize or 36
+    local spacingX, spacingY = size + 4, size + 22
+    for i, buff in ipairs(missing) do
+        local icon = self.partyIcons[i]
+        if not icon then
+            icon = CreateReminderIcon(self, true)
+            self.partyIcons[i] = icon
+        end
+        icon.spellID, icon.groupName = buff.id, buff.groupName
+        icon.unit, icon.member = buff.unit, buff.member
+        icon:SetSize(size, size)
+        icon.texture:SetTexture(buff.icon)
+        icon.label:SetText(buff.member)
+        icon.label:SetPoint("TOP", icon, "BOTTOM", 0, -2)
+        icon:ClearAllPoints()
+        icon:SetPoint("TOPLEFT", (i - 1) % 10 * spacingX, -math.floor((i - 1) / 10) * spacingY)
+        icon:Show()
+    end
+    for i = #missing + 1, #self.partyIcons do self.partyIcons[i]:Hide() end
+    self.partyDisplay:SetSize(math.max(1, math.min(#missing, 10) * spacingX - 4),
+        math.max(1, math.ceil(#missing / 10) * spacingY - 8))
+    if #missing > 0 then self.partyDisplay:Show() else self.partyDisplay:Hide() end
+end
+
 function mod:OnEnable()
     if not self.display then
         self.display = self:TrackFrame(CreateFrame("Frame", nil, UIParent))
@@ -433,24 +570,43 @@ function mod:OnEnable()
         self.display:SetScript("OnHide", function() self:StopMoving() end)
         self.icons = {}
     end
+    if not self.partyDisplay then
+        self.partyDisplay = self:TrackFrame(CreateFrame("Frame", nil, UIParent))
+        self.partyDisplay:SetClampedToScreen(true)
+        self.partyDisplay:SetScript("OnHide", function() self:StopPartyMoving() end)
+        self.partyIcons = {}
+    end
     self.display:SetMovable(not self.db.positionLocked)
     local position = self.db.position or { x = 0, y = -120 }
     self.display:ClearAllPoints()
     self.display:SetPoint("CENTER", UIParent, "CENTER", position.x, position.y)
+    self.partyDisplay:SetMovable(not self.db.partyPositionLocked)
+    local partyPosition = self.db.partyPosition or { x = 0, y = -180 }
+    self.partyDisplay:ClearAllPoints()
+    self.partyDisplay:SetPoint("CENTER", UIParent, "CENTER", partyPosition.x, partyPosition.y)
     self:RegisterEvent("UNIT_AURA", function(self, _, unit)
         if unit == "player" then self:UpdateBuffs() end
+        if IsPartyUnit(unit) then self:UpdatePartyBuffs() end
     end)
-    self:RegisterEvent("PLAYER_ENTERING_WORLD", self.UpdateBuffs)
+    self:RegisterEvent("PLAYER_ENTERING_WORLD", function(self)
+        self:UpdateBuffs()
+        self:UpdatePartyBuffs()
+    end)
     for _, event in ipairs(conditionEvents) do
         self:RegisterEvent(event, function(self, event, unit)
-            if event ~= "UNIT_INVENTORY_CHANGED" or unit == "player" then self:UpdateBuffs() end
+            if event ~= "UNIT_INVENTORY_CHANGED" or unit == "player" then
+                self:UpdateBuffs()
+                self:UpdatePartyBuffs()
+            end
         end)
     end
     self:UpdateBuffs()
+    self:UpdatePartyBuffs()
 end
 
 function mod:OnDisable()
     self.display:Hide()
+    if self.partyDisplay then self.partyDisplay:Hide() end
     GameTooltip:Hide()
 end
 
@@ -529,18 +685,42 @@ function mod:BuildConditionEditor(parent)
         return { enabled = enabled:GetChecked(), expression = expression:GetText() }
     end
     Button("m_utilsBuffConditionTest", "Test", 20, -416, function()
-        local matches, err = self:EvaluateConditions(editor.targetID, editor.targetGroup, nil, Draft())
-        status:SetText(err and ("Error: " .. err) or (matches and "Matches now." or "Does not match now."))
+        if not mod:CurrentParty() then
+            local matches, err = self:EvaluateConditions(editor.targetID, editor.targetGroup, nil, Draft(), false)
+            status:SetText(err and ("Error: " .. err) or (matches and "Matches now." or "Does not match now."))
+            return
+        end
+        local units = PartyUnits()
+        if #units == 0 then
+            status:SetText("Not in a party.")
+            return
+        end
+        local matched, err = 0
+        for _, member in ipairs(units) do
+            local active, readable = ActiveBuffs(member.unit)
+            if not readable then
+                err = "Buff data is restricted by WoW."
+                break
+            end
+            local context = self:NewConditionContext(active, member.unit)
+            local matches, failure = self:EvaluateConditions(editor.targetID, editor.targetGroup,
+                context, Draft(), true)
+            if failure then err = failure break end
+            if matches then matched = matched + 1 end
+        end
+        status:SetText(err and ("Error: " .. err) or (matched > 0
+            and ("Matches on " .. matched .. " of " .. #units .. " party members.")
+            or "Does not match on any party member."))
     end)
     Button("m_utilsBuffConditionSave", "Save", 190, -416, function()
         local draft = Draft()
-        local ok, err = self:SaveConditionSettings(editor.targetID, editor.targetGroup, draft)
+        local ok, err = self:SaveConditionSettings(editor.targetID, editor.targetGroup, draft, mod:CurrentParty())
         status:SetText(ok and "Conditions saved." or ("Error: " .. err))
     end)
     Button("m_utilsBuffConditionClose", "Close", 360, -416, function() editor:Hide() end)
     function editor:Open(id, group)
         self.targetID, self.targetGroup = id, group
-        local settings = mod:GetConditionSettings(id, group)
+        local settings = mod:GetConditionSettings(id, group, mod:CurrentParty())
         title:SetText("Conditions: " .. (group and group.name or SpellInfo(id) or ("Spell " .. id)))
         enabled:SetChecked(settings.enabled)
         expression:SetText(settings.expression)
@@ -591,7 +771,7 @@ function mod:BuildSpellSearch(parent, addMember)
     status:SetJustifyH("LEFT")
     local rows = {}
     local function Refresh()
-        local results = self:SearchSpells(search:GetText())
+        local results = self:SearchSpells(search:GetText(), self:CurrentParty())
         for i, spell in ipairs(results) do
             local row = rows[i]
             if not row then
@@ -747,7 +927,7 @@ function mod:BuildGroupEditor(parent)
     status:SetJustifyH("LEFT")
     local index
     local function Refresh(selected)
-        local groups = self:GetGroups()
+        local groups = self:GetGroups(self:CurrentParty())
         index = selected
         local group = index and groups[index]
         counter:SetText(group and ("Group " .. index .. " of " .. #groups) or "New group")
@@ -786,13 +966,14 @@ function mod:BuildGroupEditor(parent)
     Button("m_utilsBuffGroupNew", "New", 220, -72, 100, function() Refresh(nil) end)
     Button("m_utilsBuffGroupDelete", "Delete", 330, -72, 100, function()
         if index then
-            self:DeleteGroup(index)
-            local count = #self:GetGroups()
+            self:DeleteGroup(index, self:CurrentParty())
+            local count = #self:GetGroups(self:CurrentParty())
             Refresh(count > 0 and math.min(index, count) or nil)
         end
     end)
     Button("m_utilsBuffGroupSave", "Save", 500, -360, 100, function()
-        local saved, err = self:SaveGroup(index, name:GetText(), table.concat(members, ", "), tracked:GetChecked())
+        local saved, err = self:SaveGroup(index, name:GetText(), table.concat(members, ", "),
+            tracked:GetChecked(), self:CurrentParty())
         if saved then
             Refresh(saved)
             status:SetText("Group saved.")
@@ -807,20 +988,31 @@ function mod:BuildGroupEditor(parent)
         name:ClearFocus()
         GameTooltip:Hide()
     end)
-    editor:SetScript("OnShow", function() Refresh(#self:GetGroups() > 0 and 1 or nil) end)
+    editor:SetScript("OnShow", function() Refresh(#self:GetGroups(self:CurrentParty()) > 0 and 1 or nil) end)
     return editor
 end
 
 function mod:BuildConfigUI(parent, offset)
     self:GetGroups()
     self.conditionEditor = self:BuildConditionEditor(parent)
+
+    -- The two scopes share the controls below but never share saved rules.
+    local selfTab = CreateFrame("Button", "m_utilsBuffScopeSelf", parent, "UIPanelButtonTemplate")
+    selfTab:SetPoint("TOPLEFT", 24, offset)
+    selfTab:SetSize(110, 24)
+    selfTab:SetText("On me")
+    local partyTab = CreateFrame("Button", "m_utilsBuffScopeParty", parent, "UIPanelButtonTemplate")
+    partyTab:SetPoint("TOPLEFT", 140, offset)
+    partyTab:SetSize(110, 24)
+    partyTab:SetText("On party")
+
     local sizeLabel = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    sizeLabel:SetPoint("TOPLEFT", 24, offset)
+    sizeLabel:SetPoint("TOPLEFT", 24, offset - 36)
     sizeLabel:SetText("Reminder icon size")
     local sizeValue = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    sizeValue:SetPoint("TOPLEFT", 340, offset - 22)
+    sizeValue:SetPoint("TOPLEFT", 340, offset - 58)
     local slider = CreateFrame("Slider", "m_utilsBuffSizeSlider", parent, "OptionsSliderTemplate")
-    slider:SetPoint("TOPLEFT", 24, offset - 22)
+    slider:SetPoint("TOPLEFT", 24, offset - 58)
     slider:SetSize(280, 16)
     slider:SetMinMaxValues(16, 96)
     slider:SetValueStep(1)
@@ -832,48 +1024,91 @@ function mod:BuildConfigUI(parent, offset)
         local size = math.max(16, math.min(96, math.floor(value + 0.5)))
         self.db.iconSize = size
         sizeValue:SetText(size .. " px")
-        if self.enabled then self:UpdateBuffs() end
+        if self.enabled then
+            self:UpdateBuffs()
+            self:UpdatePartyBuffs()
+        end
     end)
     slider:SetValue(self.db.iconSize or 36)
 
     local lock = CreateFrame("Button", "m_utilsBuffLockButton", parent, "UIPanelButtonTemplate")
-    lock:SetPoint("TOPLEFT", 390, offset - 18)
+    lock:SetPoint("TOPLEFT", 390, offset - 54)
     lock:SetSize(130, 24)
-    lock:SetText(self.db.positionLocked and "Unlock position" or "Lock position")
+    local function UpdateLockText()
+        local locked
+        if self:CurrentParty() then locked = self.db.partyPositionLocked else locked = self.db.positionLocked end
+        lock:SetText(locked and "Unlock position" or "Lock position")
+    end
     lock:SetScript("OnClick", function()
-        self.db.positionLocked = not self.db.positionLocked
-        if self.db.positionLocked then self:StopMoving() end
-        if self.display then self.display:SetMovable(not self.db.positionLocked) end
-        lock:SetText(self.db.positionLocked and "Unlock position" or "Lock position")
+        if self:CurrentParty() then
+            self.db.partyPositionLocked = not self.db.partyPositionLocked
+            if self.db.partyPositionLocked then self:StopPartyMoving() end
+            if self.partyDisplay then self.partyDisplay:SetMovable(not self.db.partyPositionLocked) end
+        else
+            self.db.positionLocked = not self.db.positionLocked
+            if self.db.positionLocked then self:StopMoving() end
+            if self.display then self.display:SetMovable(not self.db.positionLocked) end
+        end
+        UpdateLockText()
     end)
+    UpdateLockText()
 
     local label = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    label:SetPoint("TOPLEFT", 24, offset - 66)
-    label:SetText("Buffs / groups (conditions: checkbox + cog)")
+    label:SetPoint("TOPLEFT", 24, offset - 102)
+    label:SetWidth(340)
     local editor = self:BuildGroupEditor(parent)
     local groups = CreateFrame("Button", "m_utilsBuffGroupsButton", parent, "UIPanelButtonTemplate")
-    groups:SetPoint("TOPLEFT", 390, offset - 54)
+    groups:SetPoint("TOPLEFT", 390, offset - 90)
     groups:SetSize(130, 24)
     groups:SetText("Edit groups")
     groups:SetScript("OnClick", function() editor:Show() end)
 
     local scroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 24, offset - 86)
-    scroll:SetSize(480, 222)
+    scroll:SetPoint("TOPLEFT", 24, offset - 122)
+    scroll:SetSize(480, 186)
     local content = CreateFrame("Frame", nil, scroll)
     content:SetSize(480, 1)
     scroll:SetScrollChild(content)
     local empty = content:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     empty:SetPoint("TOPLEFT", 0, -4)
-    empty:SetText("No buffs or tracked groups. Gain a buff or use Edit groups.")
+
+    local function ScanUnits(party)
+        if not party then
+            local active, readable = ActiveBuffs("player")
+            return { { unit = "player", active = active, readable = readable } }, readable
+        end
+        local units, readable = {}, true
+        for i = 1, 4 do
+            local unit = "party" .. i
+            if not UnitExists or UnitExists(unit) then
+                local active, ok = ActiveBuffs(unit)
+                if not ok then readable = false end
+                units[#units + 1] = {
+                    unit = unit, active = active, readable = ok,
+                    name = UnitName and UnitName(unit) or unit,
+                }
+            end
+        end
+        return units, readable
+    end
 
     local rows = {}
     local function Refresh()
-        local active, readable = ActiveBuffs()
+        local party = self:CurrentParty()
+        local units, readable = ScanUnits(party)
         if not readable then return end
-        local context = self:NewConditionContext(active)
+        local db = ScopeDB(self, party)
+        local groups = self:GetGroups(party)
+        local active = {}
+        for _, member in ipairs(units) do
+            for id, aura in pairs(member.active or {}) do active[id] = aura end
+        end
+        local contexts = {}
+        for _, member in ipairs(units) do
+            contexts[member.unit] = self:NewConditionContext(member.active, member.unit)
+        end
         local selected, entries = {}, {}
-        for _, id in ipairs(self.db.buffs or {}) do selected[id] = true end
+        for _, id in ipairs(db.buffs or {}) do selected[id] = true end
         for id, aura in pairs(active) do
             entries[#entries + 1] = { id = id, name = aura.name, icon = aura.icon }
         end
@@ -883,7 +1118,7 @@ function mod:BuildConfigUI(parent, offset)
                 entries[#entries + 1] = { id = id, name = name or ("Spell " .. id), icon = icon }
             end
         end
-        for index, group in ipairs(self:GetGroups()) do
+        for index, group in ipairs(groups) do
             if group.tracked then
                 local texture
                 for _, id in ipairs(group.ids) do
@@ -893,10 +1128,7 @@ function mod:BuildConfigUI(parent, offset)
                         break
                     end
                 end
-                entries[#entries + 1] = {
-                    groupIndex = index, name = group.name, icon = texture,
-                    missing = not GroupPresent(group, active),
-                }
+                entries[#entries + 1] = { groupIndex = index, name = group.name, icon = texture }
             end
         end
         table.sort(entries, function(a, b)
@@ -906,6 +1138,18 @@ function mod:BuildConfigUI(parent, offset)
             end
             return a.name < b.name
         end)
+        local function MissingCount(entry)
+            local count = 0
+            local group = entry.groupIndex and groups[entry.groupIndex]
+            for _, member in ipairs(units) do
+                local present = group and GroupPresent(group, member.active or {})
+                    or (member.active or {})[entry.id] ~= nil
+                if not present and self:EvaluateConditions(entry.id, group, contexts[member.unit], nil, party) then
+                    count = count + 1
+                end
+            end
+            return count
+        end
         for i, entry in ipairs(entries) do
             local row = rows[i]
             if not row then
@@ -920,17 +1164,19 @@ function mod:BuildConfigUI(parent, offset)
                 row.label:SetWidth(320)
                 row.label:SetJustifyH("LEFT")
                 row:SetScript("OnClick", function(check)
+                    local scope = self:CurrentParty()
                     if check.groupIndex then
-                        self:SetGroupTracked(check.groupIndex, check:GetChecked())
+                        self:SetGroupTracked(check.groupIndex, check:GetChecked(), scope)
                     else
-                        self:SetBuffTracked(check.spellID, check:GetChecked())
+                        self:SetBuffTracked(check.spellID, check:GetChecked(), scope)
                     end
                     Refresh()
                 end)
                 row:SetScript("OnEnter", function(check)
+                    local scope = self:CurrentParty()
                     GameTooltip:SetOwner(check, "ANCHOR_RIGHT")
                     if check.groupIndex then
-                        local group = self:GetGroups()[check.groupIndex]
+                        local group = self:GetGroups(scope)[check.groupIndex]
                         GameTooltip:SetText(group.name .. " (group)")
                         GameTooltip:AddLine("Any member, at any rank, satisfies this group.")
                         for _, id in ipairs(UniqueMembers(group.ids)) do
@@ -940,8 +1186,9 @@ function mod:BuildConfigUI(parent, offset)
                         GameTooltip:SetSpellByID(check.spellID)
                         GameTooltip:AddLine("Spell ID: " .. check.spellID)
                     end
-                    local group = check.groupIndex and self:GetGroups()[check.groupIndex]
-                    local settings = self:GetConditionSettings(check.spellID, group)
+                    if scope then GameTooltip:AddLine("Checked on party members.") end
+                    local group = check.groupIndex and self:GetGroups(scope)[check.groupIndex]
+                    local settings = self:GetConditionSettings(check.spellID, group, scope)
                     if settings.enabled then GameTooltip:AddLine("Conditions: " .. settings.expression) end
                     if check.conditionError then GameTooltip:AddLine("Condition error: " .. check.conditionError) end
                     GameTooltip:Show()
@@ -951,16 +1198,18 @@ function mod:BuildConfigUI(parent, offset)
                 row.conditions:SetSize(26, 26)
                 row.conditions:SetPoint("LEFT", row, "LEFT", 402, 0)
                 row.conditions:SetScript("OnClick", function(check)
-                    local group = row.groupIndex and self:GetGroups()[row.groupIndex]
-                    local settings = self:GetConditionSettings(row.spellID, group)
+                    local scope = self:CurrentParty()
+                    local group = row.groupIndex and self:GetGroups(scope)[row.groupIndex]
+                    local settings = self:GetConditionSettings(row.spellID, group, scope)
                     self:SaveConditionSettings(row.spellID, group, {
                         enabled = check:GetChecked(), expression = settings.expression,
-                    })
+                    }, scope)
                     Refresh()
                 end)
                 row.conditions:SetScript("OnEnter", function(check)
-                    local group = row.groupIndex and self:GetGroups()[row.groupIndex]
-                    local settings = self:GetConditionSettings(row.spellID, group)
+                    local scope = self:CurrentParty()
+                    local group = row.groupIndex and self:GetGroups(scope)[row.groupIndex]
+                    local settings = self:GetConditionSettings(row.spellID, group, scope)
                     GameTooltip:SetOwner(check, "ANCHOR_RIGHT")
                     GameTooltip:SetText("Enable conditions")
                     GameTooltip:AddLine(settings.expression)
@@ -975,7 +1224,8 @@ function mod:BuildConfigUI(parent, offset)
                 cog:SetAllPoints()
                 cog:SetTexture("Interface\\Buttons\\UI-OptionsButton")
                 row.configureConditions:SetScript("OnClick", function()
-                    local group = row.groupIndex and self:GetGroups()[row.groupIndex]
+                    local scope = self:CurrentParty()
+                    local group = row.groupIndex and self:GetGroups(scope)[row.groupIndex]
                     self.conditionEditor:Open(row.spellID, group)
                 end)
                 row.configureConditions:SetScript("OnEnter", function(button)
@@ -990,15 +1240,16 @@ function mod:BuildConfigUI(parent, offset)
             row.groupIndex = entry.groupIndex
             row:SetChecked(entry.groupIndex ~= nil or selected[entry.id] == true)
             row.icon:SetTexture(entry.icon or 134400)
-            local missing = entry.missing
-            if not entry.groupIndex then missing = not active[entry.id] end
-            local group = entry.groupIndex and self:GetGroups()[entry.groupIndex]
-            local settings = self:GetConditionSettings(entry.id, group)
-            local _, err = self:EvaluateConditions(entry.id, group, context)
+            local count = MissingCount(entry)
+            local group = entry.groupIndex and groups[entry.groupIndex]
+            local settings = self:GetConditionSettings(entry.id, group, party)
+            local _, err = self:EvaluateConditions(entry.id, group,
+                contexts[units[1] and units[1].unit], nil, party)
             row.conditionError = err
             row.conditions:SetChecked(settings.enabled == true)
+            local suffix = count > 0 and (party and (" (missing on " .. count .. ")") or " (missing)") or ""
             row.label:SetText(entry.name .. (entry.groupIndex and " [Group]" or "")
-                .. (missing and " (missing)" or "") .. (err and " (condition error)" or ""))
+                .. suffix .. (err and " (condition error)" or ""))
             row:Show()
         end
         for i = #entries + 1, #rows do rows[i]:Hide() end
@@ -1007,18 +1258,41 @@ function mod:BuildConfigUI(parent, offset)
     end
     self.RefreshConfigBuffs = Refresh
 
+    local function SelectScope(party)
+        self.configParty = party
+        if party then
+            selfTab:UnlockHighlight()
+            partyTab:LockHighlight()
+            label:SetText("Buffs / groups on party members")
+            empty:SetText("No party buffs or tracked groups. Gain a party buff or use Edit groups.")
+        else
+            selfTab:LockHighlight()
+            partyTab:UnlockHighlight()
+            label:SetText("Buffs / groups on you")
+            empty:SetText("No buffs or tracked groups. Gain a buff or use Edit groups.")
+        end
+        editor:Hide()
+        self.conditionEditor:Hide()
+        UpdateLockText()
+        Refresh()
+    end
+    selfTab:SetScript("OnClick", function() SelectScope(false) end)
+    partyTab:SetScript("OnClick", function() SelectScope(true) end)
+    SelectScope(false)
+
     -- Configuration stays usable even when the reminder module is disabled.
     scroll:RegisterEvent("UNIT_AURA")
     scroll:RegisterEvent("PLAYER_ENTERING_WORLD")
     for _, event in ipairs(conditionEvents) do scroll:RegisterEvent(event) end
     scroll:SetScript("OnEvent", function(_, event, unit)
         local unitEvent = event == "UNIT_AURA" or event == "UNIT_INVENTORY_CHANGED"
-        if scroll:IsVisible() and (not unitEvent or unit == "player") then Refresh() end
+        if scroll:IsVisible() and (not unitEvent or unit == "player" or IsPartyUnit(unit)) then Refresh() end
     end)
     scroll:SetScript("OnShow", Refresh)
-    Refresh()
 
     local hint = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    hint:SetPoint("TOPLEFT", 24, offset - 316)
-    hint:SetText("Checkbox beside the cog enables conditions. Use the cog to configure and test them.")
+    hint:SetPoint("TOPLEFT", 24, offset - 310)
+    hint:SetWidth(500)
+    hint:SetText("On me and On party have separate lists, groups, and conditions. "
+        .. "Checkbox beside the cog enables conditions; use the cog to configure them.")
 end

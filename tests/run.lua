@@ -110,15 +110,22 @@ local spells = {
     [21562] = { name = "Prayer of Fortitude", iconID = 135941 },
 }
 local buffs = {}
+local partyAuras = {}
+local partyNames = {
+    party1 = "Party One", party2 = "Party Two", party3 = "Party Three", party4 = "Party Four",
+}
 local knownSpells = true
 IsSpellKnown = function(id) return knownSpells == true or (type(knownSpells) == "table" and knownSpells[id] == true) end
 C_Spell = { GetSpellInfo = function(id) return spells[id] end }
 C_UnitAuras = {
     GetBuffDataByIndex = function(unit, index)
-        assert(unit == "player")
-        return buffs[index]
+        assert(unit == "player" or unit:match("^party[1-4]$"), "Unexpected unit: " .. tostring(unit))
+        if unit == "player" then return buffs[index] end
+        return partyAuras[unit] and partyAuras[unit][index]
     end,
 }
+UnitExists = function(unit) return unit == "player" or partyAuras[unit] ~= nil end
+UnitName = function(unit) return partyNames[unit] or unit end
 GameTooltip = {
     SetOwner = noop, SetSpellByID = noop, SetText = noop, AddLine = noop, Show = noop, Hide = noop,
 }
@@ -701,7 +708,10 @@ assert(loadfile("tests/buff_conditions.lua"))({
     setKnown = function(value) knownSpells = value end,
 })
 assert(loadfile("tests/buff_restrictions.lua"))({
-    mod = missing, addon = addon, fire = fire,
+    mod = missing, addon = addon, fire = fire, partyAuras = partyAuras,
+})
+assert(loadfile("tests/buff_party.lua"))({
+    mod = missing, addon = addon, fire = fire, buffCheck = buffCheck, partyAuras = partyAuras,
 })
 
 -- Simulate a reload while preserving the SavedVariables table.
@@ -722,6 +732,14 @@ assert(#reloadedBuffs:GetGroups()[1].ids == 2 and not reloadedBuffs:GetGroups()[
 assert(reloadedBuffs:GetGroups()[2].name == "Either caster buff" and reloadedBuffs:GetGroups()[2].tracked)
 assert(reloadedBuffs:GetGroups()[2].conditions.expression == "ActiveSpec(1)")
 assert(reloadedBuffs:GetConditionSettings(21562).expression:find("ActiveSpec(1)", 1, true))
+assert(reloadedBuffs.db.party.buffs[1] == 19740, "Reload lost party tracking")
+local partyGroupFound = false
+for _, group in ipairs(reloadedBuffs:GetGroups(true)) do
+    if group.name == "Party blessings" then partyGroupFound = true end
+end
+assert(partyGroupFound, "Reload lost party groups")
+assert(reloadedBuffs.db.partyPosition.x == 140 and reloadedBuffs.db.partyPosition.y == 160,
+    "Reload lost the party panel position")
 assert(reloadedBuffs.db.position.x == 140 and reloadedBuffs.db.position.y == 80)
 assert(reloadedBuffs.db.iconSize == 48)
 assert(reloadedBuffs.db.positionLocked)
@@ -852,4 +870,4 @@ end
 assert(loadfile("tests/stats.lua"))({ mod = m_utils:GetModule("m_stats"), addon = m_utils, fire = fire })
 
 print = output
-print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, conditions, minimap icon, party aggro, and stats")
+print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, party buffs, conditions, minimap icon, party aggro, and stats")

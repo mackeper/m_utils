@@ -132,6 +132,19 @@ Use the **Reminder icon size** slider in the **m_buffs** tab to resize all remin
 (16–96 pixels). Changes apply immediately, and the slider also works while the
 module is disabled.
 Position and size save automatically and persist across reloads.
+
+The **On me** and **On party** subtabs keep separate tracking lists, groups, and
+conditions. Select **On party** to track buffs on `party1` through `party4`.
+With the module enabled, each missing buff gets its own reminder icon labeled
+with that party member's name, grouped by member. Party reminders use their own
+draggable panel (below the self panel by default) with a separate **Lock
+position** state; the **Reminder icon size** slider applies to both panels.
+Party tracking is idle until you check a buff or group in the **On party**
+subtab. The list there marks a buff **(missing on N)** when N party members
+lack it. Aura updates for party members and group-roster changes refresh the
+reminders; non-party unit auras do not. Restricted aura data hides party
+reminders rather than treating unknown buffs as missing.
+
 Use **Edit groups** to create, rename, or delete buff groups. Each group has a
 **Track this group** checkbox. Use **Find spells** to search by name (partial,
 case-insensitive matches) and click results to add members. Search includes your
@@ -182,8 +195,8 @@ conditions and use the **Has skill** preset (`KnowsTrackedSpell()`).
 | Helper | Matches when |
 | --- | --- |
 | `KnowsTrackedSpell()` | You know the tracked spell; for a group, knowing any member at any rank qualifies |
-| `HasBuff("Blessing of Kings")` | That named buff is active on you, at any rank |
-| `HasBuff(20217)` | That exact aura spell ID is active on you |
+| `HasBuff("Blessing of Kings")` | That named buff is active on you, at any rank; in the **On party** subtab, on the party member being checked |
+| `HasBuff(20217)` | That exact aura spell ID is active on you; in the **On party** subtab, on the party member being checked |
 | `InCombat()` | Your character is in combat |
 | `not InCombat()` | Your character is out of combat |
 | `InParty()` | You are in a party or raid |
@@ -211,13 +224,18 @@ This is a restricted Lua-style expression language, **not arbitrary Lua**: globa
 assignments, loops, user functions, and arbitrary API calls are unavailable.
 Expression size and complexity are bounded so conditions cannot run infinite loops.
 
-**Test** evaluates the draft without saving it. **Save** applies valid edits
-immediately, even while the module is disabled. Syntax errors reject the save;
+**Test** evaluates the draft without saving it. In the **On party** subtab it
+reports how many party members match; `HasBuff()` then uses each member's auras,
+while the other helpers still describe your character. **Save** applies valid
+edits immediately, even while the module is disabled. Syntax errors reject the save;
 invalid enabled conditions already in saved settings suppress the reminder and
 show a configuration error. Turning conditions off bypasses them entirely.
 Group membership/name edits preserve conditions. Both individual and group
 conditions persist across reloads and reevaluate on relevant aura, combat, party,
-equipment, spellbook, and active-spec events.
+equipment, spellbook, and active-spec events. Self and party conditions are
+independent; `InCombat()`, `InParty()`, `KnowsTrackedSpell()`, weapons, and active
+spec always refer to your character, while `HasBuff()` follows the unit whose
+missing buff is being evaluated.
 
 ## Adding a new feature
 
@@ -269,6 +287,7 @@ on your own frames unless you unregister them in `OnDisable`.
 From the addon directory, run `lua tests/run.lua`. These mocked WoW API tests cover
 saved-variable loading, toggles, callbacks, commands, frame cleanup and UI setup.
 They also cover condition parsing, restricted execution, helper functions, condition
-editor controls, live reminder updates, condition persistence, and stats sampling,
+editor controls, self and party reminders, party subtab separation, restricted party
+auras, live reminder updates, condition persistence, and stats sampling,
 attribution, rate windows, reset, long-term snapshots, and persistence.
 Check appearance and behavior in-game as well; mocks do not replace client testing.
