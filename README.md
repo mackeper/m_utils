@@ -51,12 +51,21 @@ Enable **m_aggro** in `/mutils` to show a **Party aggro** panel with a compact g
 of mob portraits. Hover a portrait to see the mob's name and current target.
 It includes your character and up to four party members.
 
-**Highlight enemies targeting other party members** defaults to enabled. A red
-**! Attacking NAME** marker appears above each visible enemy nameplate when that
-mob is in combat targeting another living party member. It clears when the mob
-targets you, leaves combat, dies, or its nameplate disappears. This shows the
+**Highlight enemies targeting other party members** defaults to enabled. A compact
+red **! Attacking NAME** marker sits just above each visible enemy nameplate when
+that mob is in combat targeting another living party member. It clears when the
+mob targets you, leaves combat, dies, or its nameplate disappears. This shows the
 current target—not historical threat—and can also flag mobs you never held aggro
 on. The marker does not intercept normal nameplate clicks.
+
+Mobs in combat that target you instead show how close you are to losing them,
+as a small colored label beside their nameplate. Your current target shows an
+estimated **hold percentage** (100% = nobody close, 0% = aggro lost); other
+nameplates show a coarse state badge (`OK`, `!`, `!!`, red `!`). Client-side
+restrictions can hide the numbers on nameplates other than your target, so those
+plates use the state badge. The label clears when the mob retargets, leaves
+combat, dies, or its nameplate disappears. This display is independent of
+**Include yourself** and **Highlight enemies targeting other party members**.
 
 Uncheck **Show portrait panel** for nameplate-only tracking. Markers continue to
 update while the panel is hidden. Both display options persist per character.

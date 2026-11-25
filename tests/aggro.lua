@@ -28,6 +28,23 @@ UnitCanAttack = function(player, token)
     return unit and unit.hostile or false
 end
 UnitAffectingCombat = function(token) local unit = Resolve(token); return unit and unit.combat or false end
+UnitIsUnit = function(a, b)
+    if a == b then return true end
+    local ua, ub = Resolve(a), Resolve(b)
+    return ua ~= nil and ua == ub
+end
+UnitThreatSituation = function(unit, mob)
+    if unit ~= "player" or not Resolve(mob) then return nil end
+    return 3
+end
+UnitThreatLeadSituation = function(unit, mob)
+    if unit ~= "player" or not Resolve(mob) then return nil end
+    return 0
+end
+UnitThreatPercentageOfLead = function(unit, mob)
+    if unit ~= "player" or not Resolve(mob) then return nil end
+    return 0
+end
 local function Enemy(guid, target)
     return { guid = guid, name = "Raider", hostile = true, combat = true, target = target }
 end
@@ -83,6 +100,22 @@ local firstMarker = assert(mod.markers[Plate("nameplate1")])
 assert(firstMarker:IsShown() and firstMarker.label.text == "! Attacking Tank")
 assert(firstMarker.point[2] == Plate("nameplate1").UnitFrame and firstMarker.mouseEnabled == false)
 assert(not mod.markers[Plate("nameplate2")], "An enemy attacking you was flagged")
+assert(firstMarker.width == 140 and firstMarker.label.width == 132, "Warning marker was not narrowed")
+assert(firstMarker.point[5] == 0, "Warning marker was not moved down to the nameplate")
+local firstThreat = assert(mod.threatMarkers[Plate("nameplate2")])
+assert(firstThreat:IsShown() and firstThreat.label.text == "OK", "Safe lead badge was missing")
+assert(firstThreat.point[2] == Plate("nameplate2").UnitFrame and firstThreat.mouseEnabled == false,
+    "Threat label was not attached beside the nameplate")
+local leadState = UnitThreatLeadSituation
+UnitThreatLeadSituation = function() return 2 end
+fire("UNIT_THREAT_SITUATION_UPDATE")
+assert(firstThreat.label.text == "!!", "Dangerous lead state was not shown")
+UnitThreatLeadSituation = function() return 3 end
+fire("UNIT_THREAT_SITUATION_UPDATE")
+assert(firstThreat.label.text == "OK", "Secure threat status should override a fresh-pull lead")
+UnitThreatLeadSituation = leadState
+fire("UNIT_THREAT_SITUATION_UPDATE")
+assert(firstThreat.label.text == "OK", "Lead badge did not recover")
 portraits:SetChecked(false)
 portraits.scripts.OnClick(portraits)
 assert(not mod.display:IsShown() and firstMarker:IsShown() and mod.updater:IsShown(),
@@ -90,6 +123,7 @@ assert(not mod.display:IsShown() and firstMarker:IsShown() and mod.updater:IsSho
 highlights:SetChecked(false)
 highlights.scripts.OnClick(highlights)
 assert(not firstMarker:IsShown(), "Disabling nameplate highlights left a marker")
+assert(firstThreat:IsShown(), "Disabling other-party highlights removed your threat label")
 highlights:SetChecked(true)
 highlights.scripts.OnClick(highlights)
 assert(firstMarker:IsShown())
@@ -110,6 +144,7 @@ includeSelf:SetChecked(false)
 includeSelf.scripts.OnClick(includeSelf)
 assert(#mod.entries == 1 and mod.entries[1].targetName == "Tank",
     "Excluding yourself removed party aggro or retained player aggro")
+assert(firstThreat:IsShown(), "Excluding yourself hid the threat label for mobs attacking you")
 includeSelf:SetChecked(true)
 includeSelf.scripts.OnClick(includeSelf)
 assert(#mod.entries == 2, "Including yourself did not update the panel immediately")
@@ -126,9 +161,22 @@ mod.icons[1].scripts.OnLeave(mod.icons[1])
 units.nameplate1.target = units.player
 fire("UNIT_TARGET", "nameplate1")
 assert(not firstMarker:IsShown(), "Recovering aggro did not clear the marker")
+assert(mod.threatMarkers[Plate("nameplate1")]:IsShown()
+    and mod.threatMarkers[Plate("nameplate1")].label.text == "100%",
+    "Recovering aggro did not show your hold on your target")
+local pctLookup = UnitThreatPercentageOfLead
+UnitThreatPercentageOfLead = function(unit, mob)
+    if unit ~= "player" or not Resolve(mob) then return nil end
+    return 125
+end
+fire("UNIT_THREAT_LIST_UPDATE")
+assert(mod.threatMarkers[Plate("nameplate1")].label.text == "27%", "Hold percentage was not estimated")
+UnitThreatPercentageOfLead = pctLookup
+fire("UNIT_THREAT_LIST_UPDATE")
 units.nameplate1.target = units.party2
 fire("UNIT_TARGET", "nameplate1")
 assert(firstMarker:IsShown() and mod.markers[Plate("nameplate1")] == firstMarker)
+assert(not mod.threatMarkers[Plate("nameplate1")]:IsShown(), "Threat label lingered after the mob retargeted")
 local plateLookup = C_NamePlate.GetNamePlateForUnit
 C_NamePlate.GetNamePlateForUnit = nil
 fire("UNIT_TARGET", "nameplate1")
@@ -139,6 +187,7 @@ assert(firstMarker:IsShown())
 units.nameplate2.target = units.raid1
 fire("UNIT_TARGET", "nameplate2")
 assert(#mod.entries == 1 and not mod.icons[2]:IsShown(), "Outsider target left a stale portrait")
+assert(not firstThreat:IsShown(), "Threat label lingered after an enemy left your target")
 units.party2.dead = true
 fire("GROUP_ROSTER_UPDATE")
 assert(#mod.entries == 0 and not mod.display:IsShown(), "Dead party members were still listed")
@@ -159,9 +208,27 @@ assert(#mod.entries == 0, "An enemy without an available unit reference stayed v
 units.nameplate9 = Enemy("Creature-9", units.player)
 fire("NAME_PLATE_UNIT_ADDED", "nameplate9")
 assert(#mod.entries == 1 and mod.entries[1].guid == "Creature-9")
+assert(mod.threatMarkers[Plate("nameplate9")]:IsShown(), "New nameplate did not get a threat label")
+local leadLookup = UnitThreatLeadSituation
+UnitThreatLeadSituation = nil
+fire("UNIT_THREAT_SITUATION_UPDATE")
+assert(not mod.threatMarkers[Plate("nameplate9")]:IsShown(), "Missing lead API left a stale label")
+UnitThreatLeadSituation = leadLookup
+fire("UNIT_THREAT_SITUATION_UPDATE")
+assert(mod.threatMarkers[Plate("nameplate9")]:IsShown(), "Lead badge did not return with the API")
+local stateLookup = UnitThreatLeadSituation
+local secretState = {}
+issecretvalue = function(value) return value == secretState end
+UnitThreatLeadSituation = function() return secretState end
+fire("UNIT_THREAT_SITUATION_UPDATE")
+assert(not mod.threatMarkers[Plate("nameplate9")]:IsShown(), "Secret lead state was used in Lua comparisons")
+UnitThreatLeadSituation, issecretvalue = stateLookup, nil
+fire("UNIT_THREAT_SITUATION_UPDATE")
+assert(mod.threatMarkers[Plate("nameplate9")]:IsShown())
 units.nameplate9.combat = false
 fire("PLAYER_REGEN_ENABLED")
 assert(not mod.display:IsShown(), "Out-of-combat enemies remained listed")
+assert(not mod.threatMarkers[Plate("nameplate9")]:IsShown(), "Out-of-combat enemy kept a threat label")
 
 -- Party targets work even when no nameplates are visible.
 plates = {}
@@ -206,6 +273,7 @@ assert(#mod.entries == 2 and not mod.icons[3]:IsShown() and mod.content.height =
 units.player.dead = true
 fire("UNIT_FLAGS", "player")
 assert(#mod.entries == 0, "Enemies targeting a dead player remained listed")
+assert(not mod.threatMarkers[Plate("nameplate1")]:IsShown(), "Dead player kept a threat label")
 units.player.dead = false
 fire("UNIT_FLAGS", "player")
 assert(#mod.entries == 2)
@@ -227,6 +295,7 @@ assert(addon:DisableModule("m_aggro"))
 assert(not mod.display:IsShown() and not mod.updater:IsShown())
 assert(not mod.updater.scripts.OnUpdate and next(mod._handlers) == nil)
 for _, marker in pairs(mod.markers) do assert(not marker:IsShown(), "Disabled module left a nameplate marker") end
+for _, threat in pairs(mod.threatMarkers) do assert(not threat:IsShown(), "Disabled module left a threat label") end
 units.nameplate1.dead = false
 plates = { Plate("nameplate1") }
 fire("NAME_PLATE_UNIT_ADDED", "nameplate1")

@@ -61,43 +61,118 @@ local function ShowPortraitTooltip(frame)
     GameTooltip:Show()
 end
 
+local function ThreatStateLabel(state)
+    if state == 0 then return "OK", 0.4, 1, 0.4 end
+    if state == 1 then return "!", 1, 1, 0.25 end
+    if state == 2 then return "!!", 1, 0.6, 0 end
+    if state == 3 then return "!", 1, 0.15, 0.15 end
+end
+
+-- Your hold on a mob: 100% nobody is close, 0% you have lost it. The client only
+-- exposes readable threat values for your current target; other nameplates use
+-- the coarse lead state instead.
+local function HoldPercentage(unit)
+    if not UnitThreatPercentageOfLead or not UnitThreatSituation then return nil end
+    if not UnitIsUnit or not UnitIsUnit(unit, "target") then return nil end
+    local status = UnitThreatSituation("player", "target")
+    local pct = UnitThreatPercentageOfLead("player", "target")
+    if status == nil or pct == nil then return nil end
+    if issecretvalue and (issecretvalue(status) or issecretvalue(pct)) then return nil end
+    if status == 0 or status == 1 then return 0 end
+    if pct == 0 then return 100 end
+    return math.max(0, 100 - math.min(100, 10000 / pct / 1.1))
+end
+
 function mod:UpdateNameplateMarkers()
-    local active = {}
-    if self.db.highlightOthers ~= false and C_NamePlate and C_NamePlate.GetNamePlateForUnit then
-        local playerGUID, wanted = UnitGUID("player"), {}
+    local active, threatActive = {}, {}
+    local playerGUID = UnitGUID("player")
+    local wanted = {}
+    if self.db.highlightOthers ~= false then
         for _, entry in ipairs(self.entries) do
             if entry.targetGUID ~= playerGUID then wanted[entry.guid] = entry end
         end
+    end
+    if C_NamePlate and C_NamePlate.GetNamePlateForUnit then
         for unit in pairs(self.nameplates) do
             local guid = UnitGUID(unit)
-            local entry = guid and wanted[guid]
-            local plate = entry and C_NamePlate.GetNamePlateForUnit(unit)
-            if plate and UnitGUID(unit .. "target") == entry.targetGUID then
-                local marker = self.markers[plate]
-                if not marker then
-                    marker = self:TrackFrame(CreateFrame("Frame", nil, plate, "BackdropTemplate"))
-                    marker:SetSize(180, 22)
-                    marker:EnableMouse(false)
-                    marker:SetBackdrop({
-                        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-                        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-                        tile = true, tileSize = 16, edgeSize = 8,
-                        insets = { left = 2, right = 2, top = 2, bottom = 2 },
-                    })
-                    marker:SetBackdropColor(0.15, 0, 0, 0.9)
-                    marker:SetBackdropBorderColor(1, 0.1, 0.1, 1)
-                    marker.label = marker:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-                    marker.label:SetPoint("CENTER")
-                    marker.label:SetSize(172, 20)
-                    marker.label:SetTextColor(1, 0.25, 0.25)
-                    self.markers[plate] = marker
+            local plate = guid and C_NamePlate.GetNamePlateForUnit(unit)
+            if plate and UnitExists(unit) and UnitCanAttack("player", unit)
+                and not UnitIsDeadOrGhost(unit) and UnitAffectingCombat(unit) then
+                local targetGUID = UnitGUID(unit .. "target")
+                local entry = wanted[guid]
+                if entry and targetGUID == entry.targetGUID then
+                    local marker = self.markers[plate]
+                    if not marker then
+                        marker = self:TrackFrame(CreateFrame("Frame", nil, plate, "BackdropTemplate"))
+                        marker:SetSize(140, 22)
+                        marker:EnableMouse(false)
+                        marker:SetBackdrop({
+                            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+                            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+                            tile = true, tileSize = 16, edgeSize = 8,
+                            insets = { left = 2, right = 2, top = 2, bottom = 2 },
+                        })
+                        marker:SetBackdropColor(0.15, 0, 0, 0.9)
+                        marker:SetBackdropBorderColor(1, 0.1, 0.1, 1)
+                        marker.label = marker:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+                        marker.label:SetPoint("CENTER")
+                        marker.label:SetSize(132, 20)
+                        marker.label:SetTextColor(1, 0.25, 0.25)
+                        self.markers[plate] = marker
+                    end
+                    marker:ClearAllPoints()
+                    marker:SetPoint("BOTTOM", plate.UnitFrame or plate, "TOP", 0, 0)
+                    marker.guid, marker.targetGUID = entry.guid, entry.targetGUID
+                    marker.label:SetText("! Attacking " .. entry.targetName)
+                    marker:Show()
+                    active[marker] = true
                 end
-                marker:ClearAllPoints()
-                marker:SetPoint("BOTTOM", plate.UnitFrame or plate, "TOP", 0, 4)
-                marker.guid, marker.targetGUID = entry.guid, entry.targetGUID
-                marker.label:SetText("! Attacking " .. entry.targetName)
-                marker:Show()
-                active[marker] = true
+                if targetGUID and targetGUID == playerGUID and not UnitIsDeadOrGhost("player")
+                    and UnitThreatLeadSituation then
+                    local state = UnitThreatLeadSituation("player", unit)
+                    local hold = HoldPercentage(unit)
+                    local text, r, g, b
+                    if hold then
+                        text = math.floor(hold + 0.5) .. "%"
+                        if hold >= 60 then r, g, b = 0.4, 1, 0.4
+                        elseif hold >= 25 then r, g, b = 1, 1, 0.25
+                        else r, g, b = 1, 0.2, 0.2 end
+                    elseif not (issecretvalue and state ~= nil and issecretvalue(state)) then
+                        local status = UnitThreatSituation and UnitThreatSituation("player", unit)
+                        if status ~= nil and not (issecretvalue and issecretvalue(status)) then
+                            -- A secure tank can briefly report lead 3 with no other threat.
+                            if status == 3 and state == 3 then state = 0
+                            elseif status == 0 or status == 1 then state = 3 end
+                        end
+                        text, r, g, b = ThreatStateLabel(state)
+                    end
+                    if text then
+                        local threat = self.threatMarkers[plate]
+                        if not threat then
+                            threat = self:TrackFrame(CreateFrame("Frame", nil, plate, "BackdropTemplate"))
+                            threat:SetSize(52, 18)
+                            threat:EnableMouse(false)
+                            threat:SetBackdrop({
+                                bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+                                edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+                                tile = true, tileSize = 16, edgeSize = 8,
+                                insets = { left = 2, right = 2, top = 2, bottom = 2 },
+                            })
+                            threat:SetBackdropColor(0.05, 0.05, 0.05, 0.85)
+                            threat:SetBackdropBorderColor(0.2, 0.2, 0.2, 0.9)
+                            threat.label = threat:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+                            threat.label:SetPoint("CENTER")
+                            threat.label:SetSize(48, 16)
+                            self.threatMarkers[plate] = threat
+                        end
+                        threat:ClearAllPoints()
+                        threat:SetPoint("LEFT", plate.UnitFrame or plate, "RIGHT", 2, 0)
+                        threat.label:SetText(text)
+                        threat.label:SetTextColor(r, g, b)
+                        threat:Show()
+                        threatActive[threat] = true
+                    end
+                end
             end
         end
     end
@@ -106,6 +181,9 @@ function mod:UpdateNameplateMarkers()
             marker:Hide()
             marker.guid, marker.targetGUID = nil, nil
         end
+    end
+    for _, threat in pairs(self.threatMarkers) do
+        if not threatActive[threat] then threat:Hide() end
     end
 end
 
@@ -203,6 +281,7 @@ function mod:OnEnable()
     self.display:ClearAllPoints()
     self.display:SetPoint("CENTER", UIParent, "CENTER", position.x, position.y)
     self.markers = self.markers or {}
+    self.threatMarkers = self.threatMarkers or {}
     self:SeedNameplates()
     self:RegisterEvent("NAME_PLATE_UNIT_ADDED", function(self, _, unit)
         self.nameplates[unit] = true
@@ -220,6 +299,7 @@ function mod:OnEnable()
         "UNIT_TARGET", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT",
         "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
         "UNIT_FLAGS", "UNIT_HEALTH", "UNIT_PORTRAIT_UPDATE",
+        "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE",
     }) do
         self:RegisterEvent(event, self.UpdateTargets)
     end
@@ -269,9 +349,10 @@ function mod:BuildConfigUI(parent, offset)
     help:SetWidth(500)
     help:SetJustifyH("LEFT")
     help:SetText("Red nameplate markers identify mobs attacking another party member and show their target. "
-        .. "Markers disappear when the mob targets you. They indicate the current target, not historical threat.\n\n"
+        .. "Mobs attacking you instead show how close you are to losing them: a percentage on your current "
+        .. "target (100% safe, 0% lost) and a colored OK/!/!! badge on other nameplates.\n\n"
         .. "Enable enemy nameplates (V). Markers do not block normal nameplate clicks. "
-        .. "WoW cannot expose every nearby mob.\n\n"
+        .. "WoW cannot expose every nearby mob, and some clients hide threat numbers outside your target.\n\n"
         .. "Turn off Show portrait panel for nameplate-only tracking. Hover portraits for details; "
         .. "drag the panel title to move it.")
 end

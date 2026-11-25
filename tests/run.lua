@@ -36,6 +36,9 @@ function Frame:GetChecked() return self.checked end
 function Frame:LockHighlight() self.highlighted = true end
 function Frame:UnlockHighlight() self.highlighted = false end
 function Frame:SetText(value) self.text = value end
+function Frame:SetFormattedText(format, ...)
+    self.text, self.formattedWith = string.format(format, ...), format
+end
 function Frame:GetText() return self.text end
 function Frame:SetTexture(value) self.textureID = value end
 function Frame:EnableMouse(value) self.mouseEnabled = value end
