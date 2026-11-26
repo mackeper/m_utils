@@ -35,6 +35,71 @@ assert(Evaluate("KnowsTrackedSpell()", nil, { ids = { 706 } }))
 C_SpellBook, Enum = nil, oldEnum
 test.setKnown(true)
 
+-- Pet checks use living pets and locale-independent demon IDs, not pet names.
+do
+    local oldExists, oldDead, oldClass, oldGUID = UnitExists, UnitIsDeadOrGhost, UnitClass, UnitGUID
+    local exists, dead, class, creatureID = false, false, "WARLOCK", 416
+    UnitExists = function(unit) if unit == "pet" then return exists end; return oldExists(unit) end
+    UnitIsDeadOrGhost = function(unit) assert(unit == "pet"); return dead end
+    UnitClass = function(unit) assert(unit == "player"); return "Localized class", class end
+    UnitGUID = function(unit)
+        assert(unit == "pet")
+        return creatureID and ("Pet-0-123-0-1-" .. creatureID .. "-0000123456")
+    end
+    local demons = {
+        { "IfWarlockImpActive", 416 }, { "IfWarlockVoidWalkerActive", 1860 },
+        { "IfWarlockSuccubusActive", 1863 }, { "IfWarlockFelhunterActive", 417 },
+    }
+    assert(not Evaluate("IfPetActive()"))
+    for _, demon in ipairs(demons) do assert(not Evaluate(demon[1] .. "()")) end
+    exists = true
+    assert(Evaluate("IfPetActive()"))
+    for _, active in ipairs(demons) do
+        creatureID = active[2]
+        for _, demon in ipairs(demons) do
+            assert(Evaluate(demon[1] .. "()") == (demon == active), "Wrong demon matched")
+            assert(not addon.BuffConditions.Validate(demon[1] .. "(1)"))
+        end
+    end
+    dead = true
+    assert(not Evaluate("IfPetActive()") and not Evaluate("IfWarlockFelhunterActive()"))
+    dead, class, creatureID = false, "HUNTER", 416
+    assert(Evaluate("IfPetActive()") and not Evaluate("IfWarlockImpActive()"))
+    class, creatureID = "WARLOCK", nil
+    assert(not Evaluate("IfWarlockImpActive()"), "Unknown pet identity matched a demon")
+    creatureID = 416
+    local savedBuffAPI = UnitBuff
+    UnitBuff = function() end
+    local saved, groups = mod.db.buffConditions[21562], mod:GetGroups()
+    local tracked = {}
+    for i, group in ipairs(groups) do tracked[i], group.tracked = group.tracked, false end
+    assert(mod:SaveConditionSettings(21562, nil, Settings("IfWarlockImpActive()")))
+    assert(addon:EnableModule("m_buffs"))
+    assert(mod.display:IsShown())
+    exists = false
+    fire("UNIT_PET", "target")
+    assert(mod.display:IsShown(), "Another unit's pet refreshed reminders")
+    fire("UNIT_PET", "player")
+    assert(not mod.display:IsShown(), "Dismissed pet did not suppress reminder")
+    exists = true
+    fire("PET_BAR_UPDATE")
+    assert(mod.display:IsShown())
+    dead = true
+    fire("UNIT_HEALTH", "pet")
+    assert(not mod.display:IsShown(), "Dead pet still matched")
+    dead = false
+    fire("UNIT_FLAGS", "pet")
+    assert(mod.display:IsShown(), "Revived pet did not match")
+    creatureID = 1860
+    fire("UNIT_PET", "player")
+    assert(not mod.display:IsShown(), "Switched demon still matched")
+    assert(addon:DisableModule("m_buffs"))
+    mod.db.buffConditions[21562] = saved
+    for i, group in ipairs(groups) do group.tracked = tracked[i] end
+    UnitExists, UnitIsDeadOrGhost, UnitClass, UnitGUID = oldExists, oldDead, oldClass, oldGUID
+    UnitBuff = savedBuffAPI
+end
+
 local inCombat, inParty, activeSpec = false, false, 1
 UnitAffectingCombat = function(unit) assert(unit == "player"); return inCombat end
 IsInGroup = function() return inParty end
@@ -167,6 +232,18 @@ assert(addon.BuffConditions.Validate(m_utilsBuffConditionExpression:GetText()), 
 m_utilsBuffConditionArgument:SetText("1459")
 m_utilsBuffConditionBuff.scripts.OnClick()
 assert(m_utilsBuffConditionExpression:GetText():find("HasBuff(1459)", 1, true))
+for _, preset in ipairs({
+    { m_utilsBuffConditionPet, "IfPetActive()" },
+    { m_utilsBuffConditionImp, "IfWarlockImpActive()" },
+    { m_utilsBuffConditionVoidWalker, "IfWarlockVoidWalkerActive()" },
+    { m_utilsBuffConditionSuccubus, "IfWarlockSuccubusActive()" },
+    { m_utilsBuffConditionFelhunter, "IfWarlockFelhunterActive()" },
+}) do
+    m_utilsBuffConditionExpression:SetText("")
+    preset[1].scripts.OnClick()
+    assert(m_utilsBuffConditionExpression:GetText() == preset[2])
+    assert(addon.BuffConditions.Validate(preset[2]))
+end
 m_utilsBuffConditionExpression:SetText("InCombat() or InParty()")
 m_utilsBuffConditionSpec2.scripts.OnClick()
 assert(m_utilsBuffConditionExpression:GetText() == "(InCombat() or InParty())\nand ActiveSpec(2)")

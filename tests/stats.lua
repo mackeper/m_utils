@@ -35,8 +35,11 @@ assert(not mod.enabled, "m_stats should start opted out")
 assert(m_utilsConfigTab4.text == "m_stats", "m_stats tab missing")
 assert(m_utilsStatsReset.point[3] <= mod.rowValues[18].point[3] - 12,
     "Rate rows overlap the reset button")
-assert(mod.snapshotProfessions.point[3] >= -418,
+assert(mod.snapshotProfessions.point[3] >= -m_utilsStatsReset.parent.height + 32,
     "Long-term professions run past the bottom of the config page")
+assert(mod.rowValues[1].point[3] - mod.rowValues[2].point[3] >= 16,
+    "Stats rows did not expand into the taller page")
+assert(mod.snapshotProfessions.width == m_utilsStatsReset.parent.width - 36)
 
 -- Options work while the module is off.
 m_utilsStatsWindow2.scripts.OnClick()
@@ -44,10 +47,25 @@ assert(mod.db.window == 900 and not mod.enabled, "Window selection enabled the m
 m_utilsStatsWindow1.scripts.OnClick()
 assert(mod.db.window == 300)
 
+-- Model both combat-log events as forbidden, even when the API exists.
+local eventFrame = mod._eventFrame
+local registerEvent = eventFrame.RegisterEvent
+eventFrame.RegisterEvent = function(frame, event)
+    assert(event ~= "COMBAT_LOG_EVENT" and event ~= "COMBAT_LOG_EVENT_UNFILTERED",
+        "Stats attempted a forbidden combat-log registration")
+    return registerEvent(frame, event)
+end
+CombatLogGetCurrentEventInfo = function()
+    error("Stats attempted to read the restricted combat log")
+end
 assert(addon:EnableModule("m_stats"))
 assert(#mod.db.samples == 1 and mod.session, "Enable did not create a baseline")
 assert(mod.db.counters.gold == money)
 assert(mod.updater.scripts.OnUpdate and mod.updater:IsShown())
+tick(1)
+assert(mod.rowValues[12]:GetText() == "Unavailable", "Mob XP looks supported")
+assert(mod.rowValues[14]:GetText() == "Unavailable", "Kill tracking looks supported")
+CombatLogGetCurrentEventInfo = nil
 
 -- The first login creates a long-term snapshot with level, gold and professions.
 assert(#mod.db.longTerm == 1, "Enable did not create a long-term snapshot")
@@ -103,16 +121,16 @@ money = 78000
 fire("PLAYER_MONEY")
 assert(mod.db.counters.otherGold == 5000, "Unattributed gold was not counted")
 
--- XP is cumulative across level-ups and split by recent activity.
+-- XP is cumulative across level-ups; quest attribution works without combat logs.
 xp = 150
 fire("PLAYER_XP_UPDATE")
 assert(mod.db.counters.xp == 50 and mod.db.counters.mobXP == 0)
 tick(5)
 fire("COMBAT_LOG_EVENT", clock, "PARTY_KILL", false, "Player-Me")
-assert(mod.db.counters.kills == 1)
+assert(mod.db.counters.kills == 0, "Restricted combat-log kills were counted")
 xp = 170
 fire("PLAYER_XP_UPDATE")
-assert(mod.db.counters.mobXP == 20, "Kill XP was not attributed to mobs")
+assert(mod.db.counters.mobXP == 0, "Mob XP attribution requires restricted combat logs")
 tick(5)
 fire("QUEST_TURNED_IN", 2, 0, 0)
 xp = 190
@@ -129,7 +147,7 @@ fire("COMBAT_LOG_EVENT", clock, "PARTY_KILL", false, "Player-Me")
 fire("PLAYER_DEAD")
 fire("CHAT_MSG_COMBAT_HONOR_GAIN", "", "You gain 15 honor points")
 fire("CHAT_MSG_COMBAT_FACTION_CHANGE", "", "Your reputation with Stormwind increased")
-assert(mod.db.counters.kills == 2 and mod.db.counters.deaths == 1)
+assert(mod.db.counters.kills == 0 and mod.db.counters.deaths == 1)
 assert(mod.db.counters.honor == 1 and mod.db.counters.reputation == 1)
 
 -- Rates are differences over active time, not wall-clock time or raw totals.

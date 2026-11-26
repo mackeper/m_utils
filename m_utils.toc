@@ -6,9 +6,17 @@
 ## SavedVariablesPerCharacter: m_utilsDB
 
 Core.lua
+Lib/SpellSearch.lua
 Config.lua
 Modules/BuffConditions.lua
+Modules/BuffPresets.lua
 Modules/m_buffs.lua
 Modules/m_map_icon.lua
 Modules/m_aggro.lua
 Modules/m_stats.lua
+Modules/m_frames.lua
+Modules/m_flight.lua
+Modules/m_macro.lua
+Modules/MacroBuilder.lua
+Modules/MacroConsumables.lua
+Modules/MacroEquipment.lua

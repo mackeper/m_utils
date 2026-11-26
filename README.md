@@ -10,13 +10,22 @@ m_utils/
   m_utils.toc              <- load order (add new module files here)
   Core.lua                 <- registry, saved state, lifecycle, slash commands
   Config.lua               <- tabbed module options window
+  Lib/
+    SpellSearch.lua         <- shared spell search and picker UI
   Modules/
     ExampleFeature.lua     <- template only (not loaded) - copy to add a feature
     BuffConditions.lua     <- restricted condition expression evaluator
+    BuffPresets.lua        <- curated presets and read-only Blizzard buff discovery
     m_buffs.lua            <- configurable missing-buff icons
     m_map_icon.lua         <- minimap shortcut to settings
     m_aggro.lua            <- enemies targeting party members
     m_stats.lua            <- per-hour gold, XP, kill and event rates
+    m_frames.lua           <- class-colored player and target health bars
+    m_flight.lua           <- flight timer with learned route estimates
+    m_macro.lua            <- account/character macro creation
+    MacroBuilder.lua       <- gameplay command/condition building blocks
+    MacroConsumables.lua   <- managed food/drink/potion selection and updates
+    MacroEquipment.lua     <- bound-only weapon/shield/caster off-hand selection
 ```
 
 ## Using it
@@ -36,6 +45,8 @@ Existing account-wide settings from older versions are not automatically migrate
 each character starts with defaults when switching to this version.
 The options window has a separate tab for each module. Select a tab on the left
 to access that module's enable checkbox and settings.
+Module controls, lists, and editors use the enlarged window's available space.
+This does not resize floating gameplay displays or change their saved positions.
 
 ### m_map_icon
 
@@ -96,7 +107,9 @@ collecting datapoints; everything is displayed in its own tab, with no floating
 window. Rates are shown for net gold, gold earned and spent, XP, kills, deaths,
 honor gains, reputation gains, and quests. Gold earned is split into loot,
 vendors, mail, auction house, and quest rewards; gold spent includes a repairs
-line. XP is split into mob, quest, and other activity.
+line. Quest XP is tracked separately. Kill rates and mob-XP attribution are
+shown as **Unavailable**: this client restricts combat-log event registration
+to Blizzard's UI. Total XP and the other statistics continue to work.
 
 Choose a rate window in the tab: **5 min**, **15 min**, **1 hour**, or **Login**
 (since the current login). Samples are stored every 2 minutes per character and
@@ -115,12 +128,235 @@ current and maximum skill. Snapshots are kept forever, displayed newest first,
 and can be browsed with **Prev** / **Next**. Reset stats does not delete them.
 
 Attribution uses recent game events: loot messages, merchant/mail/auction
-windows, quest turn-ins, and combat-log kills. Gold that cannot be attributed is
-counted as Other; XP without a recent kill or quest turn-in is counted as other
+windows and quest turn-ins. Gold that cannot be attributed is
+counted as Other; XP without a recent quest turn-in is counted as other
 activity. Honor and reputation count gain events rather than points because
 Classic Era does not expose those totals to addons. Gold changes made while no
 context is active (for example guild-bank or cross-character transfers) count as
 Other, so net gold includes them.
+
+### m_frames
+
+Enabled by default. Colors the health bar on your player portrait frame and on
+the target frame with that unit's class color. NPCs and disconnected units keep
+Blizzard's default health bar appearance. The module observes color changes and
+reapplies class colors without changing bar values, textures, or layout.
+Disable **m_frames** in its tab to restore the client's latest colors and the
+original texture desaturation state.
+
+Use **Color player health bar** and **Color target health bar** in the module tab
+to control each frame independently. Both settings save immediately, apply while
+the module is enabled, and persist across reloads.
+
+### m_flight
+
+Opt-in module. Enable **m_flight** in `/mutils` to show a timer while taking a
+flight path. New routes show elapsed time; after completing a route, subsequent
+flights from that origin to that destination show an estimated countdown.
+Each direction is learned separately, using the latest completed flight.
+Estimates can vary if your available connections change the path taken.
+The timer hides on landing, not when the estimate reaches zero.
+
+Drag the timer with the left mouse button during a flight to reposition it.
+Learned times and the position persist per character. Early-landing requests
+switch to elapsed time and do not replace the saved estimate. Reloading,
+logging in, or enabling the module mid-flight starts an elapsed-only timer
+from that point; partial flights are not learned. Disabling stops tracking.
+
+### m_macro
+
+Enabled by default, but never creates macros automatically. Open `/mutils` and
+select **m_macro**. The **Predefined macros** subtab keeps the preset workflow;
+**Macro builder** provides category dropdowns for gameplay commands and conditions. Each subtab
+keeps its own editable draft while switching (drafts are not saved across reloads).
+Choose **Autorun**, **Skull**, or **Ping** in **Predefined macros** to preview a preset,
+or type your own name and multiline body. Then click **Add to account** (shared
+across your characters) or **Add to character** (current character only).
+The added macro is placed on your cursor: click an action-bar slot to place it,
+or right-click to cancel placement. Re-adding an identical macro picks up the
+existing macro without creating another copy.
+Presets are grouped under **Util** (Sit, Skull, Autorun, Ping), **Spell**
+(casting and aura presets), **Consumables** (Use item, BestFood, BestDrink,
+BestHpPotion, BestManaPotion), and
+**Equipment** (the four bound-equipment presets below).
+Each category uses the same compact dropdown style as the builder. Hover an
+entry for its description; selecting it only fills the editable preview.
+**Open WoW macros**, right-aligned beside the module heading, opens Blizzard's
+macro window using the same entry point as `/macro`.
+Names can contain up to 16 characters; bodies can contain up to 255 bytes.
+Autorun uses a running icon, Skull uses the raid skull marker, Ping uses
+the minimap ping marker, and Sit uses a resting icon. Re-adding an identical utility macro upgrades its
+default question-mark icon but preserves custom icons. Other macros keep the
+question-mark icon for automatic spell/item icons. You can change icons in `/macro`.
+
+Click any spell/item preset to preview it immediately. If **Spell or item name**
+is empty, the preview uses `SPELL_NAME` or `ITEM_NAME`. Changing or selecting a
+name automatically regenerates the selected spell/item preset's preview and
+default macro name. Clearing the field restores its placeholder. You can also
+edit the draft manually; changing the input afterward regenerates it.
+
+For **Spell**, **Mouseover spell**, and **Interrupt spell**, you can enter a name
+as plain text or use **Find spells** before clicking the preset. The picker shares
+its search and UI with the buff-group editor. It searches your spellbook by
+partial name (case-insensitive); an exact name or spell ID may also resolve
+through the client. Ranks are combined into one result per localized name.
+Selecting a result fills the spell-name field and updates the selected
+spell/item preset's draft, but never creates a macro. Manual entry remains available.
+Spell presets default the macro name to the spell name, shortened to 16
+characters if needed; the cast always keeps the full spell name.
+
+Additional presets use the same **Spell or item name** field:
+
+- **Cancel aura**: `#showtooltip`, then `/cancelaura SPELL`.
+- **Use item**: `#showtooltip`, then `/use ITEM` (enter the item name manually).
+- **Pet attack spell**: `#showtooltip`, `/petattack`, then `/cast SPELL`.
+- **Cursor spell**: `#showtooltip`, then `/cast [@cursor] SPELL`.
+
+All four default the macro name to the entered name, shortened to 16 characters.
+Scroll the module settings to reach the preview and add buttons.
+
+Spell uses `/cast`; Mouseover spell
+tries a living friendly mouseover, then friendly target, then yourself.
+Interrupt spell adds `/stopcasting` and tries a living hostile mouseover, then
+hostile focus, then your normal target. All three include `#showtooltip`.
+Manually entered names are not validated. Edit the macro name/body as needed
+before choosing **Add to account** or **Add to character**. This picker does
+not require the **m_buffs** module to be enabled.
+
+Skull prefers mouseover, then target; raid marking still requires the usual
+permissions. Ping prefers mouseover, then target, then a normal cursor ping.
+**Sit** previews `/sit`. Adding it reuses an identical existing Sit macro and
+upgrades its question-mark icon without changing its commands.
+
+#### Macro builder
+
+Category dropdowns cover Classic Era spell/item commands, attack/target commands, pets,
+equipment, action bars, and gameplay movement commands. Chat/emotes, Lua/console
+commands, and Retail-only building blocks are excluded.
+Each category has one dropdown; selecting an entry appends it immediately.
+Long menus scroll, while the compact category grid leaves the name/body editor visible.
+Hover any menu entry for a description, usage examples where helpful, and
+whether it appends a new line or inline text.
+
+Choose a command (for example `/cast`), then its conditions, then type the spell
+or item name in the body. Commands append on a new line; consecutive condition
+selections combine with commas: `[@mouseover]`, `[help]`, `[nodead]` produce
+`[@mouseover,help,nodead]`. `[]` begins another condition group, `;` separates
+alternatives, and sequence helpers append `reset=...` and commas. Edit reset
+values, spell lists, slot numbers, and other arguments manually.
+
+For example, `#showtooltip`, `/cast`, `[@mouseover]`, `[help]`, `[nodead]`, `[]`,
+then typing `Holy Light` builds:
+
+```text
+#showtooltip
+/cast [@mouseover,help,nodead] [] Holy Light
+```
+
+The live counter measures the **255-byte** limit. Selections refuse additions that
+would exceed it; manually entered/pasted text stays editable and is validated
+when adding. Use **Add to account** or **Add to character** as with presets.
+Menu selections only edit text; nothing is cast, used, equipped, or executed in the builder.
+Normal WoW macro restrictions still apply, including the global cooldown.
+Manual `/equip` and `/equipslot` commands use normal item-binding behavior:
+**only the predefined Best-equipment macros enforce bound-only selection**.
+
+#### BestFood / BestDrink
+
+In **m_macro**, choose **BestFood** or **BestDrink**, then **Add to account** or
+**Add to character**. No spell/item argument is needed. Put the resulting macro
+on an action bar directly from your cursor. It starts with `#showtooltip` and uses the selected item via
+normal `/use item:ID`, so WoW supplies its icon, tooltip, and item count.
+Nothing is consumed until you press it; there are no custom slash commands.
+
+The addon scans carried bags, not the bank. **BestFood** prefers usable food
+whose English tooltip mentions **Well Fed**, then chooses the largest total
+health restoration within that group. If none is available, it falls back to
+the strongest ordinary food. **BestDrink** still chooses the largest total mana
+restoration, regardless of Well Fed. Level requirements apply to both.
+Combined refreshments qualify for both macros; there is no preference for
+conjured items, cheaper food, or smaller stacks.
+Potions, bandages, recipes, pet-only food, locked items, and unusable items are
+excluded. Detection reads English numeric restoration-over-time tooltips;
+percentage-based or unrecognized descriptions are skipped.
+Uncached items are retried when item information arrives.
+
+Only explicitly created managed macros update when bags change, you level up,
+log in, or leave combat. Updates and scanning are deferred during combat.
+Without suitable items, the macro becomes a harmless `/stopmacro`. Account
+macros update for whichever character is currently logged in.
+
+Managed macros contain a `# m_utils:BestFood` or `# m_utils:BestDrink` comment.
+Remove that line to stop automatic updates, or disable **m_macro** to pause all
+updates. Renaming a managed macro does not stop updates. Custom macros without
+the marker, or with additional custom commands, are left untouched.
+Deleted macros are never automatically recreated.
+
+Other existing macros with the same name in the selected scope are never overwritten.
+Re-adding an identical macro does not consume another slot. Full macro lists and
+combat lockdown produce a message without creating anything; retry out of combat.
+Disabling the module prevents additions but does not delete created macros.
+WoW itself saves the macros; they are not stored in `m_utilsDB`, automatically
+recreated, placed on action bars, or executed by the addon.
+
+#### BestHpPotion / BestManaPotion
+
+Select either preset in **Consumables**, then add it to account or character
+macros as usual. **BestHpPotion** chooses between healing potions and Classic
+Healthstones (including Improved Healthstone variants). **BestManaPotion**
+chooses mana potions. Rejuvenation potions can qualify for both.
+
+Items are ranked by **average immediate restoration**: a 1050–1750 healing
+potion scores 1400, while a Healthstone healing 1440 scores 1440. Equal scores
+use the lower item ID. Carried-bag, level, usability, lock, and item-data checks
+apply just as for food/drink. Detection reads English numeric tooltips;
+percentage effects, restoration over time, bandages, and non-potion items
+other than Healthstones are excluded.
+
+These macros use the same outside-combat updates and marker/unchanged-body
+ownership rules as BestFood/BestDrink. Nothing is consumed until pressed.
+Each macro uses **one selected item**, not both a potion and a Healthstone;
+normal cooldowns apply. It does not switch to a weaker item on cooldown or
+reselect after an item is depleted during combat. Selection refreshes afterward.
+With no suitable item, it becomes a harmless `/stopmacro`.
+
+#### Bound-equipment presets
+
+Choose a preset in **Equipment**, then **Add to account** or **Add to character**:
+
+| Preset | Selection |
+| --- | --- |
+| **Best1HandShield** | Highest-DPS usable one-hander and highest-armor shield |
+| **Best2Hand** | Highest-DPS usable two-handed weapon |
+| **Best1HandOffhand** | Healing-ranked one-hander and caster-held off-hand (not a second weapon) |
+| **BestStaff** | Healing-ranked usable staff |
+
+Healing ranking is Paladin-first and compares **+healing → Intellect → spell
+crit chance → MP5 → item level → rarity**, in that order, not a weighted score.
+Spirit is not prioritized. Damage/healing spell power counts toward healing;
+temporary procs, on-use effects, and set bonuses are not scored. DPS and armor
+ties use item level, then rarity. Exact ties retain currently equipped gear.
+Stat detection reads English tooltips, including healing enchants.
+Equipment selection checks equippability, level, and red tooltip requirements;
+ordinary weapons and shields do not need a usable on-use effect.
+
+Only **already-bound item instances** in carried bags or your current weapon
+slots are eligible. Unbound items and items whose binding cannot be confirmed
+are always skipped, even if their item name/ID matches a bound copy.
+The macro checks the actual instance's binding and identity again immediately
+before pickup; it never equips by item name/ID or accepts a binding prompt.
+
+Gear changes happen **only when you press the macro, outside combat**, with an
+empty cursor. Selection is recomputed on every press, so a stale tooltip or
+rearranged bag cannot select an unbound replacement. Complete pairs are required;
+missing gear causes no action. Paladins cannot use staves, so **BestStaff** does
+nothing for them. Normal equipment restrictions and available bag space still
+apply; a refused swap may require another press after making space.
+
+Managed equipment macros refresh their main-hand tooltip outside combat on
+bag, equipment, level, login, and item-data updates. The same marker/unchanged-body
+ownership rules apply as for BestFood/BestDrink. They require **m_macro** enabled
+to equip anything; refreshing, creating, or previewing a macro never equips gear.
 
 ### m_buffs
 
@@ -157,7 +393,7 @@ reminders rather than treating unknown buffs as missing.
 Use **Edit groups** to create, rename, or delete buff groups. Each group has a
 **Track this group** checkbox. Use **Find spells** to search by name (partial,
 case-insensitive matches) and click results to add members. Search includes your
-spellbook, active buffs, and default/saved groups, not every spell in the game.
+spellbook, active buffs, presets, and saved groups, not every spell in the game.
 An exact name or ID may also resolve through the client's spell lookup.
 Each search result and group member represents **all ranks** of that spell.
 Group members appear in a scrollable icon grid:
@@ -182,6 +418,32 @@ selections belonging to the old automatic groups migrate to tracked default
 groups; other selections stay individual. Deleted defaults are not recreated.
 Group edits, membership, and tracking persist across reloads and can be changed
 while the module is disabled.
+
+Use **Add preset** in the group editor to browse those three defaults plus
+**Mage armor**, **Hunter aspects**, **Paladin seals**, **Shaman elemental shield**,
+**Intellect**, **Fortitude**, **Spirit**, **Shadow protection**, and **Mark of the
+Wild**. The latter five pair their single-target and group-wide versions.
+The shield preset includes Forever's Water Shield, and the seal preset includes
+Seal of Fury. An "any seal" reminder does not check seal twisting or require a
+particular seal; edit the members to accept only the buffs you want.
+
+Selecting a preset starts a **new, untracked draft**, not an edit of the selected
+saved group. Review its name and member icons, remove unwanted members, then
+**Save**. Check **Track this group** only if you want reminders immediately.
+Nothing is saved merely by browsing or selecting. Existing edited/deleted groups
+are unchanged; new presets are never silently appended. Imports belong to the
+current **On me** or **On party** scope and persist per character.
+
+**Blizzard buffs** opens an optional, read-only browser of the client's Group
+Buffs list and personal-aura entries from its cooldown-manager categories.
+Search by name or spell ID, select an entry to preview, then save it like any
+other group. Each spell starts its own draft: linked spells and display
+categories are **not** assumed to be equivalent buffs. Use curated presets for
+known equivalents or add members yourself with **Find spells**.
+Available entries depend on what the client exposes, not a complete spell
+database. If the API is unavailable, its data is not loaded, or you open the
+browser in combat, an explanation is shown; try reopening out of combat.
+This does not alter Blizzard's frames/layouts or bypass aura restrictions.
 
 Tracked groups also appear alongside individual buffs on the main page, marked
 **[Group]**, with an icon and **(missing)** when no member is active. Hover to see
@@ -211,6 +473,15 @@ conditions and use the **Has skill** preset (`KnowsTrackedSpell()`).
 | `InParty()` | You are in a party or raid |
 | `WeaponEquipped("Quel'Serrar")` | A main-hand, off-hand, or ranged weapon has that exact name (case-insensitive) |
 | `ActiveSpec(1)` / `ActiveSpec(2)` | That dual-spec slot is active, using the client's talent-group API |
+| `IfPetActive()` | Your own pet is summoned and alive |
+| `IfWarlockImpActive()` | You are a warlock with a living Imp summoned |
+| `IfWarlockVoidWalkerActive()` | You are a warlock with a living Voidwalker summoned |
+| `IfWarlockSuccubusActive()` | You are a warlock with a living Succubus summoned |
+| `IfWarlockFelhunterActive()` | You are a warlock with a living Felhunter summoned |
+
+Pet conditions have preset buttons in the condition editor. They always check
+your own pet, including for **On party** rules, and update on pet changes,
+death, and revival.
 
 **Active spec** means the dual-spec slot, not a talent tree. If the client exposes
 neither `GetActiveTalentGroup()` nor `GetActiveSpecGroup()`, neither slot matches.
@@ -297,6 +568,8 @@ From the addon directory, run `lua tests/run.lua`. These mocked WoW API tests co
 saved-variable loading, toggles, callbacks, commands, frame cleanup and UI setup.
 They also cover condition parsing, restricted execution, helper functions, condition
 editor controls, self and party reminders, party subtab separation, restricted party
-auras, live reminder updates, condition persistence, and stats sampling,
-attribution, rate windows, reset, long-term snapshots, and persistence.
+auras, live reminder updates, condition persistence, stats sampling,
+attribution, rate windows, reset, long-term snapshots, class-colored health bars,
+hook repainting, flight timing, learned estimates, macro scopes and creation safeguards, preset/import previews,
+read-only Blizzard discovery, and persistence.
 Check appearance and behavior in-game as well; mocks do not replace client testing.

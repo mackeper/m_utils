@@ -8,6 +8,8 @@ addon.BuffConditions = conditions
 local signatures = {
     KnowsTrackedSpell = false, InCombat = false, InParty = false,
     HasBuff = "spell", WeaponEquipped = "string", ActiveSpec = "spec",
+    IfPetActive = false, IfWarlockImpActive = false, IfWarlockVoidWalkerActive = false,
+    IfWarlockSuccubusActive = false, IfWarlockFelhunterActive = false,
 }
 local cache, cacheSize = {}, 0
 

@@ -5,6 +5,8 @@ print = function(message) messages[#messages + 1] = tostring(message) end
 SlashCmdList = {}
 UISpecialFrames = {}
 UIParent = { GetCenter = function() return 960, 540 end }
+GetMacroInfo = function() end
+InCombatLockdown = function() return false end
 
 local Frame = {}
 Frame.__index = Frame
@@ -40,7 +42,19 @@ function Frame:SetFormattedText(format, ...)
     self.text, self.formattedWith = string.format(format, ...), format
 end
 function Frame:GetText() return self.text end
+function Frame:SetFocus() self.focused = true end
+function Frame:ClearFocus() self.focused = false end
+function Frame:SetCursorPosition(position) self.cursorPosition = position end
+function Frame:SetDefaultText(text) self.defaultText = text end
+function Frame:SetupMenu(generator) self.menuGenerator = generator end
 function Frame:SetTexture(value) self.textureID = value end
+function Frame:SetStatusBarColor(r, g, b, a) self.statusBarColor = { r, g, b, a } end
+function Frame:GetStatusBarColor()
+    local c = self.statusBarColor or { 0, 1, 0, 1 }
+    return c[1], c[2], c[3], c[4] or 1
+end
+function Frame:SetStatusBarDesaturated(value) self.statusBarDesaturated = value end
+function Frame:IsStatusBarDesaturated() return self.statusBarDesaturated == true end
 function Frame:EnableMouse(value) self.mouseEnabled = value end
 function Frame:SetScrollChild(child) self.child = child end
 function Frame:SetVerticalScroll(value) self.verticalScroll = value end
@@ -75,7 +89,7 @@ end
 local function noop() end
 for _, name in ipairs({ "RegisterForDrag", "SetBackdropColor",
     "SetBackdropBorderColor", "SetTextColor", "SetAllPoints", "ClearAllPoints",
-    "SetMultiLine", "SetAutoFocus", "SetFontObject", "ClearFocus", "SetFrameStrata",
+    "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetFrameStrata",
     "RegisterForClicks", "SetHighlightTexture", "SetFrameLevel" }) do
     Frame[name] = noop
 end
@@ -87,6 +101,14 @@ function CreateFrame(kind, name, parent, template)
     }, Frame)
     if template == "BackdropTemplate" then frame.SetBackdrop = noop end
     if name then _G[name] = frame end
+    if name == "PlayerFrame" then
+        frame.healthbar = CreateFrame("Frame", "PlayerFrameHealthBar", frame)
+        frame.healthbar.unit = "player"
+    elseif name == "TargetFrame" then
+        frame.healthbar = CreateFrame("Frame", "TargetFrameHealthBar", frame)
+        frame.healthbar.unit = "target"
+        frame.CheckFaction = function() end
+    end
     if template == "UICheckButtonTemplate" and name then
         _G[name .. "Text"] = setmetatable({}, Frame)
     end
@@ -133,6 +155,71 @@ GameTooltip = {
     SetOwner = noop, SetSpellByID = noop, SetText = noop, AddLine = noop, Show = noop, Hide = noop,
 }
 
+local unitClasses = { player = { "Warrior", "WARRIOR" } }
+local npcUnits = {}
+RAID_CLASS_COLORS = {
+    WARRIOR = { r = 0.78, g = 0.61, b = 0.43 },
+    MAGE = { r = 0.40, g = 0.60, b = 1.00 },
+    PRIEST = { r = 1.00, g = 1.00, b = 1.00 },
+}
+C_ClassColor = {
+    GetClassColor = function(token)
+        local color = RAID_CLASS_COLORS[token]
+        if color then return { r = color.r, g = color.g, b = color.b, a = 1 } end
+    end,
+}
+UnitClass = function(unit)
+    local entry = unitClasses[unit]
+    if entry then return entry[1], entry[2] end
+end
+UnitClassBase = function(unit)
+    local entry = unitClasses[unit]
+    return entry and entry[2]
+end
+UnitIsPlayer = function(unit) return unitClasses[unit] ~= nil and not npcUnits[unit] end
+-- Model the client's color write and its early returns, not a sampled screen
+-- color (texture shading is applied by the renderer, not SetStatusBarColor).
+UnitFrameHealthBar_Update = function(bar, unit)
+    if bar.lockValues or bar.lockColor or bar.unit ~= unit then return end
+    if UnitIsConnected and not UnitIsConnected(unit) then
+        bar:SetStatusBarColor(0.5, 0.5, 0.5)
+    else
+        bar:SetStatusBarColor(0, 1, 0)
+    end
+end
+local secureHooks = {}
+function hooksecurefunc(ownerOrName, nameOrFn, callback)
+    local owner, name, fn
+    if type(ownerOrName) == "string" then
+        owner, name, fn = _G, ownerOrName, nameOrFn
+    else
+        owner, name, fn = ownerOrName, nameOrFn, callback
+    end
+    if type(owner[name]) ~= "function" then return end
+    local ownerHooks = secureHooks[owner]
+    if not ownerHooks then ownerHooks = {}; secureHooks[owner] = ownerHooks end
+    local state = ownerHooks[name]
+    if not state then
+        state = { original = owner[name], callbacks = {} }
+        ownerHooks[name] = state
+        owner[name] = function(...)
+            local args, count = { ... }, select("#", ...)
+            state.original(table.unpack(args, 1, count))
+            for _, cb in ipairs(state.callbacks) do cb(table.unpack(args, 1, count)) end
+        end
+    end
+    table.insert(state.callbacks, fn)
+end
+local function hookCount(ownerOrName, name)
+    local owner, key
+    if name then owner, key = ownerOrName, name else owner, key = _G, ownerOrName end
+    local state = secureHooks[owner] and secureHooks[owner][key]
+    return state and #state.callbacks or 0
+end
+
+PlayerFrame = CreateFrame("Frame", "PlayerFrame", UIParent)
+TargetFrame = CreateFrame("Frame", "TargetFrame", UIParent)
+
 local function load(path) assert(loadfile(path))("m_utils") end
 local function lastMessageContains(text)
     assert(messages[#messages]:find(text, 1, true), messages[#messages])
@@ -145,9 +232,11 @@ local function commandKey(command)
 end
 
 load("Core.lua")
+load("Lib/SpellSearch.lua")
 load("Config.lua")
 load("Modules/ExampleFeature.lua")
 load("Modules/BuffConditions.lua")
+load("Modules/BuffPresets.lua")
 load("Modules/m_buffs.lua")
 local addon = m_utils
 assert(loadfile("tests/conditions.lua"))(addon.BuffConditions)
@@ -184,12 +273,13 @@ for _, message in ipairs(messages) do
 end
 assert(configErrorReported, "Config failure was not reported")
 assert(addon:BuildConfigUI() == m_utilsConfigFrame)
-assert(m_utilsConfigFrame.width == 760 and m_utilsConfigFrame.height == 520)
+assert(m_utilsConfigFrame.width == 1064 and m_utilsConfigFrame.height == 728)
+assert(m_utilsConfigPage1.width == 854 and m_utilsConfigPage1.height == 650)
 local desc = m_utilsConfigPage1.fonts[2]
 assert(desc.point[1] == "TOPLEFT" and desc.point[3] == "BOTTOMLEFT")
 assert(desc.point[2] == m_utilsConfigPage1.fonts[1], "Description is not directly below the module title")
 assert(m_utilsConfigCheck1.point[2] == desc, "Enable checkbox is not below the description")
-assert(desc.width == 500 and desc.justify == "LEFT")
+assert(desc.width == 804 and desc.justify == "LEFT")
 assert(m_utilsConfigPage2.fonts[2].text == addon:GetModule("m_buffs").description)
 assert(m_utilsConfigPage1:IsShown() and m_utilsConfigTab1.highlighted)
 assert(not m_utilsConfigPage2:IsShown() and not m_utilsConfigPage3:IsShown())
@@ -522,7 +612,7 @@ buffs = searchBuffs
 m_utilsBuffGroupsButton.scripts.OnClick()
 assert(m_utilsBuffGroupEditor:IsVisible())
 assert(m_utilsBuffGroupName:GetText() == "My blessings")
-assert(m_utilsBuffGroupEditor.width == 740)
+assert(m_utilsBuffGroupEditor.width == 854 and m_utilsBuffGroupEditor.height == 650)
 assert(m_utilsBuffGroupTabsScroll.child == m_utilsBuffGroupTabs)
 assert(m_utilsBuffGroupTab1.text == "My blessings" and m_utilsBuffGroupTab1.highlighted)
 assert(m_utilsBuffGroupTab2:IsShown() and not m_utilsBuffGroupTab2.highlighted)
@@ -627,21 +717,21 @@ assert(not m_utilsBuffGroupTab4:IsShown() and m_utilsBuffGroupTab3.highlighted)
 local groupsBeforeSidebarTest = missing.db.groups
 local manyGroups = {}
 for i, group in ipairs(groupsBeforeSidebarTest) do manyGroups[i] = group end
-for i = 1, 10 do
+for i = 1, 20 do
     manyGroups[#manyGroups + 1] = { name = "Extra " .. i, ids = { 1459 }, tracked = false }
 end
 missing.db.groups = manyGroups
 m_utilsBuffGroupNew.scripts.OnClick()
 assert(m_utilsBuffGroupTabs.height > m_utilsBuffGroupTabsScroll.height)
-m_utilsBuffGroupTab13.scripts.OnClick(m_utilsBuffGroupTab13)
-assert(m_utilsBuffGroupName:GetText() == "Extra 10" and m_utilsBuffGroupTab13.highlighted)
+m_utilsBuffGroupTab23.scripts.OnClick(m_utilsBuffGroupTab23)
+assert(m_utilsBuffGroupName:GetText() == "Extra 20" and m_utilsBuffGroupTab23.highlighted)
 assert(m_utilsBuffGroupTabsScroll:GetVerticalScroll() > 0, "Distant selection was not scrolled into view")
 m_utilsBuffGroupTab1.scripts.OnClick(m_utilsBuffGroupTab1)
 assert(m_utilsBuffGroupTabsScroll:GetVerticalScroll() == 0)
 m_utilsBuffGroupTab2.scripts.OnClick(m_utilsBuffGroupTab2)
 m_utilsBuffGroupDelete.scripts.OnClick()
 assert(m_utilsBuffGroupTab2.text == "Warlock armor" and m_utilsBuffGroupTab2.highlighted)
-assert(not m_utilsBuffGroupTab13:IsShown())
+assert(not m_utilsBuffGroupTab23:IsShown())
 missing.db.groups = groupsBeforeSidebarTest
 m_utilsBuffGroupNew.scripts.OnClick()
 assert(not m_utilsBuffGroupTab4:IsShown())
@@ -716,12 +806,17 @@ assert(loadfile("tests/buff_restrictions.lua"))({
 assert(loadfile("tests/buff_party.lua"))({
     mod = missing, addon = addon, fire = fire, buffCheck = buffCheck, partyAuras = partyAuras,
 })
+assert(loadfile("tests/buff_presets.lua"))({
+    mod = missing, addon = addon, fire = fire, spells = spells, frames = function() return frames end,
+})
 
 -- Simulate a reload while preserving the SavedVariables table.
 frames = {}
 load("Core.lua")
+load("Lib/SpellSearch.lua")
 load("Modules/ExampleFeature.lua")
 load("Modules/BuffConditions.lua")
+load("Modules/BuffPresets.lua")
 load("Modules/m_buffs.lua")
 fire("ADDON_LOADED", "m_utils")
 fire("PLAYER_LOGIN")
@@ -737,10 +832,16 @@ assert(reloadedBuffs:GetGroups()[2].conditions.expression == "ActiveSpec(1)")
 assert(reloadedBuffs:GetConditionSettings(21562).expression:find("ActiveSpec(1)", 1, true))
 assert(reloadedBuffs.db.party.buffs[1] == 19740, "Reload lost party tracking")
 local partyGroupFound = false
+local importedPresetFound = false
 for _, group in ipairs(reloadedBuffs:GetGroups(true)) do
     if group.name == "Party blessings" then partyGroupFound = true end
+    if group.name == "Imported intellect" then
+        importedPresetFound = not group.tracked and #group.ids == 2
+            and group.ids[1] == 1459 and group.ids[2] == 23028
+    end
 end
 assert(partyGroupFound, "Reload lost party groups")
+assert(importedPresetFound, "Reload lost the untracked imported preset")
 assert(reloadedBuffs.db.partyPosition.x == 140 and reloadedBuffs.db.partyPosition.y == 160,
     "Reload lost the party panel position")
 assert(reloadedBuffs.db.position.x == 140 and reloadedBuffs.db.position.y == 80)
@@ -775,9 +876,13 @@ for line in io.lines("m_utils.toc") do
     if path then load(path) end
 end
 assert(perCharacterVariables and not accountVariables, "Settings are not declared per-character")
-assert(#m_utils:GetModules() == 4 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
-    and m_utils:GetModule("m_aggro") and m_utils:GetModule("m_stats"))
+assert(#m_utils:GetModules() == 7 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
+    and m_utils:GetModule("m_aggro") and m_utils:GetModule("m_stats") and m_utils:GetModule("m_frames")
+    and m_utils:GetModule("m_flight") and m_utils:GetModule("m_macro"))
 assert(not m_utils:GetModule("Example"), "Example template loaded in production")
+-- Seed the client color before the module first paints the bars.
+PlayerFrame.healthbar:SetStatusBarColor(0, 1, 0, 1)
+TargetFrame.healthbar:SetStatusBarColor(0, 1, 0, 1)
 fire("ADDON_LOADED", "m_utils")
 fire("PLAYER_LOGIN")
 assert(m_utilsConfigTab1.text == "m_buffs")
@@ -785,6 +890,22 @@ assert(m_utilsConfigCheck1:GetChecked() == m_utils:GetModule("m_buffs").enabled)
 assert(m_utilsConfigTab2.text == "m_map_icon")
 assert(m_utilsConfigTab3.text == "m_aggro")
 assert(m_utilsConfigTab4.text == "m_stats")
+assert(m_utilsConfigTab5.text == "m_frames")
+assert(m_utilsConfigTab6.text == "m_flight")
+assert(m_utilsConfigTab7.text == "m_macro")
+assert(loadfile("tests/config_layout.lua"))({ addon = m_utils, frames = frames })
+assert(loadfile("tests/frames.lua"))({
+    mod = m_utils:GetModule("m_frames"), addon = m_utils, fire = fire,
+    setClass = function(unit, name, token)
+        npcUnits[unit] = nil
+        unitClasses[unit] = name and { name, token } or nil
+    end,
+    setNPC = function(unit)
+        npcUnits[unit] = true
+        unitClasses[unit] = { "Warrior", "WARRIOR" }
+    end,
+    hookCount = hookCount,
+})
 assert(loadfile("tests/aggro.lua"))({ mod = m_utils:GetModule("m_aggro"), addon = m_utils, fire = fire })
 local mapIcon = m_utils:GetModule("m_map_icon")
 assert(mapIcon.enabled and mapIcon.db.enabled, "Map icon was not enabled by default")
@@ -872,5 +993,71 @@ end
 
 assert(loadfile("tests/stats.lua"))({ mod = m_utils:GetModule("m_stats"), addon = m_utils, fire = fire })
 
+load("Modules/m_flight.lua")
+assert(loadfile("tests/flight.lua"))({
+    mod = m_utils:GetModule("m_flight"), addon = m_utils, fire = fire, hookCount = hookCount,
+    reload = function(db)
+        frames, m_utilsDB = {}, db
+        load("Core.lua")
+        load("Config.lua")
+        load("Modules/m_flight.lua")
+        fire("ADDON_LOADED", "m_utils")
+        fire("PLAYER_LOGIN")
+        return m_utils:GetModule("m_flight"), m_utils
+    end,
+})
+
+local function presetMenu(index)
+    local dropdown = assert(_G["m_utilsMacroPresetCategory" .. index], "Missing preset category")
+    local root = { entries = {} }
+    function root:SetScrollMode(extent) self.scrollExtent = extent end
+    function root:CreateButton(text, callback)
+        local entry = { text = text, callback = callback }
+        function entry:SetTooltip(tooltip) self.tooltip = tooltip end
+        self.entries[#self.entries + 1] = entry
+        return entry
+    end
+    dropdown.menuGenerator(dropdown, root)
+    return root, dropdown
+end
+
+local function selectPreset(name)
+    for index = 1, 4 do
+        local menu = presetMenu(index)
+        for _, entry in ipairs(menu.entries) do
+            if entry.text == name then return entry.callback() end
+        end
+    end
+    error("Missing preset " .. name)
+end
+
+local function reloadMacros(db)
+    frames, m_utilsDB = {}, db
+    load("Core.lua")
+    load("Lib/SpellSearch.lua")
+    load("Config.lua")
+    load("Modules/m_macro.lua")
+    load("Modules/MacroBuilder.lua")
+    load("Modules/MacroConsumables.lua")
+    load("Modules/MacroEquipment.lua")
+    fire("ADDON_LOADED", "m_utils")
+    fire("PLAYER_LOGIN")
+    return m_utils:GetModule("m_macro"), m_utils
+end
+local macros, macroAddon = reloadMacros(nil)
+assert(loadfile("tests/macros.lua"))({
+    mod = macros, addon = macroAddon, reload = reloadMacros,
+    lastMessageContains = lastMessageContains, frames = function() return frames end,
+    selectPreset = selectPreset, presetMenu = presetMenu,
+})
+assert(loadfile("tests/macro_consumables.lua"))({
+    reload = reloadMacros, fire = fire, lastMessageContains = lastMessageContains,
+    selectPreset = selectPreset,
+})
+assert(loadfile("tests/macro_equipment.lua"))({
+    reload = reloadMacros, fire = fire, lastMessageContains = lastMessageContains,
+    selectPreset = selectPreset,
+})
+
 print = output
-print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, party buffs, conditions, minimap icon, party aggro, and stats")
+print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, party buffs, presets, Blizzard discovery, conditions, minimap icon, party aggro, stats, frames, flight timer, macros, macro builder, best food/drink/potions, and bound equipment")

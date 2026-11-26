@@ -68,6 +68,7 @@ local function Plate(unit)
         local plate = CreateFrame("Frame", nil, UIParent)
         plate.namePlateUnitToken = unit
         plate.UnitFrame = CreateFrame("Frame", nil, plate)
+        plate.UnitFrame.healthBar = CreateFrame("StatusBar", nil, plate.UnitFrame)
         plateByUnit[unit] = plate
     end
     return plateByUnit[unit]
@@ -98,14 +99,28 @@ assert(addon:EnableModule("m_aggro"))
 assert(mod.display:IsShown() and #mod.entries == 2)
 local firstMarker = assert(mod.markers[Plate("nameplate1")])
 assert(firstMarker:IsShown() and firstMarker.label.text == "! Attacking Tank")
+assert(firstMarker.template == nil, "Party aggro highlight should be text-only without a backdrop")
 assert(firstMarker.point[2] == Plate("nameplate1").UnitFrame and firstMarker.mouseEnabled == false)
 assert(not mod.markers[Plate("nameplate2")], "An enemy attacking you was flagged")
 assert(firstMarker.width == 140 and firstMarker.label.width == 132, "Warning marker was not narrowed")
 assert(firstMarker.point[5] == 0, "Warning marker was not moved down to the nameplate")
 local firstThreat = assert(mod.threatMarkers[Plate("nameplate2")])
 assert(firstThreat:IsShown() and firstThreat.label.text == "OK", "Safe lead badge was missing")
-assert(firstThreat.point[2] == Plate("nameplate2").UnitFrame and firstThreat.mouseEnabled == false,
-    "Threat label was not attached beside the nameplate")
+assert(firstThreat.point[1] == "BOTTOM" and firstThreat.point[2] == Plate("nameplate2").UnitFrame
+    and firstThreat.point[3] == "TOP" and firstThreat.point[4] == 0 and firstThreat.point[5] == 0,
+    "Threat label was not centered above the nameplate at the party warning position")
+assert(firstThreat.mouseEnabled == false, "Threat label intercepted nameplate clicks")
+local unitFrame = Plate("nameplate2").UnitFrame
+local healthBar = unitFrame.healthBar
+unitFrame.healthBar = nil
+fire("UNIT_THREAT_SITUATION_UPDATE")
+assert(firstThreat.point[2] == unitFrame, "Missing health bar changed the unit frame anchor")
+Plate("nameplate2").UnitFrame = nil
+fire("UNIT_THREAT_SITUATION_UPDATE")
+assert(firstThreat.point[2] == Plate("nameplate2"), "Missing unit frame did not fall back to the nameplate")
+Plate("nameplate2").UnitFrame, unitFrame.healthBar = unitFrame, healthBar
+fire("UNIT_THREAT_SITUATION_UPDATE")
+assert(firstThreat.point[2] == unitFrame, "Restored health bar changed the unit frame anchor")
 local leadState = UnitThreatLeadSituation
 UnitThreatLeadSituation = function() return 2 end
 fire("UNIT_THREAT_SITUATION_UPDATE")
@@ -171,6 +186,11 @@ UnitThreatPercentageOfLead = function(unit, mob)
 end
 fire("UNIT_THREAT_LIST_UPDATE")
 assert(mod.threatMarkers[Plate("nameplate1")].label.text == "27%", "Hold percentage was not estimated")
+local percentage = mod.threatMarkers[Plate("nameplate1")]
+assert(percentage.point[2] == Plate("nameplate1").UnitFrame
+    and percentage.point[1] == "BOTTOM" and percentage.point[3] == "TOP"
+    and percentage.point[4] == 0 and percentage.point[5] == 0,
+    "Percentage text was not centered above the nameplate at the party warning position")
 UnitThreatPercentageOfLead = pctLookup
 fire("UNIT_THREAT_LIST_UPDATE")
 units.nameplate1.target = units.party2

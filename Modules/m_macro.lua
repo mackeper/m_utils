@@ -1,0 +1,305 @@
+local addon = _G.m_utils
+if not addon then return end
+
+local mod = addon:RegisterModule({
+    name = "m_macro",
+    description = "Create account or character macros. Managed consumables and bound-equipment presets update automatically.",
+    defaultEnabled = true,
+})
+
+local presets = {
+    { name = "Autorun", description = "Toggles automatic running.",
+        icon = "Interface\\Icons\\Ability_Rogue_Sprint", body = "/run ToggleAutoRun()" },
+    { name = "Skull", icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8",
+        description = "Marks your mouseover or current target with a skull, subject to normal marking permissions.",
+        body = '/run SetRaidTarget(UnitExists("mouseover") and "mouseover" or "target",8)' },
+    { name = "Ping", icon = "Interface\\Minimap\\UI-Minimap-Ping-Center",
+        description = "Pings your mouseover or current target, or sends a normal cursor ping if neither exists.",
+        body = "/ping [@mouseover,exists][@target,exists] Ping\n/stopmacro [@mouseover,exists][@target,exists]\n/ping" },
+    { name = "Spell", description = "Casts the spell entered below, or previews an editable SPELL_NAME placeholder.",
+        argument = "SPELL_NAME", body = "#showtooltip\n/cast " },
+    { name = "Mouseover spell", argument = "SPELL_NAME",
+        description = "Casts on a living friendly mouseover, then a friendly target, then yourself.",
+        body = "#showtooltip\n/cast [@mouseover,help,nodead][@target,help,nodead][@player] " },
+    { name = "Interrupt spell", argument = "SPELL_NAME",
+        description = "Stops your current cast, then casts the entered interrupt using the target priorities shown in the preview.",
+        body = "#showtooltip\n/stopcasting\n/cast [@mouseover,harm,nodead][@focus,harm,nodead][] " },
+    { name = "Cancel aura", description = "Removes the named buff if it can be canceled.",
+        argument = "SPELL_NAME", body = "#showtooltip\n/cancelaura " },
+    { name = "Use item", description = "Uses the item entered below, following normal WoW item-use rules.",
+        argument = "ITEM_NAME", body = "#showtooltip\n/use " },
+    { name = "Pet attack spell", description = "Orders your pet to attack and casts the entered spell.",
+        argument = "SPELL_NAME", body = "#showtooltip\n/petattack\n/cast " },
+    { name = "Cursor spell", description = "Places a ground-targeted spell at the cursor without a separate targeting click.",
+        argument = "SPELL_NAME", body = "#showtooltip\n/cast [@cursor] " },
+    { name = "BestFood", consumable = true,
+        description = "Managed macro: prefers usable Well Fed food, then health restoration. Updates outside combat." },
+    { name = "BestDrink", consumable = true,
+        description = "Managed macro: selects usable drink with the greatest total mana restoration. Updates outside combat." },
+    { name = "Sit", description = "Makes your character sit down.",
+        icon = "Interface\\Icons\\Spell_Nature_Sleep", body = "/sit" },
+    { name = "Best1HandShield", equipment = true,
+        description = "Equips the highest-DPS usable one-hander and highest-armor shield. Confirmed-bound items only; outside combat." },
+    { name = "Best2Hand", equipment = true,
+        description = "Equips the highest-DPS usable two-handed weapon. Confirmed-bound items only; outside combat." },
+    { name = "Best1HandOffhand", equipment = true,
+        description = "Equips a healing-ranked one-hander and caster-held off-hand. Confirmed-bound items only; outside combat." },
+    { name = "BestStaff", equipment = true,
+        description = "Equips a healing-ranked usable staff. Confirmed-bound items only; outside combat. Paladins cannot use staves." },
+    { name = "BestHpPotion", consumable = true,
+        description = "Managed macro: selects the healing potion or Healthstone with the greatest average healing. Updates outside combat." },
+    { name = "BestManaPotion", consumable = true,
+        description = "Managed macro: selects the mana potion with the greatest average mana restoration. Updates outside combat." },
+}
+
+local presetGroups = {
+    { name = "Util", presets = { 13, 2, 1, 3 } },
+    { name = "Spell", presets = { 4, 5, 6, 7, 9, 10 } },
+    { name = "Consumables", presets = { 8, 11, 12, 18, 19 } },
+    { name = "Equipment", presets = { 14, 15, 16, 17 } },
+}
+
+function mod:AddMacro(scope, name, body, iconPath)
+    if not self.enabled then return nil, "Enable m_macro first." end
+    if scope ~= "account" and scope ~= "character" then
+        return nil, "Choose account or character."
+    end
+    name = type(name) == "string" and name:match("^%s*(.-)%s*$") or ""
+    local nameLength = strlenutf8 and strlenutf8(name) or #name
+    if name == "" or nameLength > 16 or name:find("%c") then
+        return nil, "Macro names must contain 1-16 characters and no line breaks."
+    end
+    if type(body) ~= "string" or not body:find("%S") then
+        return nil, "Enter a macro body."
+    end
+    if #body > 255 then return nil, "Macro bodies cannot exceed 255 bytes." end
+    if InCombatLockdown() then return nil, "Cannot create macros in combat. Try again afterward." end
+
+    local icon = iconPath and GetFileIDFromPath(iconPath)
+    local accountLimit = MAX_ACCOUNT_MACROS or 120
+    local limit = scope == "account" and accountLimit or (MAX_CHARACTER_MACROS or 18)
+    local offset = scope == "account" and 0 or accountLimit
+    for index = offset + 1, offset + limit do
+        local existingName, existingIcon, existingBody = GetMacroInfo(index)
+        if existingName == name then
+            if existingBody == body then
+                if icon and existingIcon == 134400 then EditMacro(index, nil, icon) end
+                return index, name .. " already exists in " .. scope .. " macros."
+            end
+            return nil, name .. " already exists in " .. scope .. " macros; nothing was overwritten."
+        end
+    end
+    local accountCount, characterCount = GetNumMacros()
+    local count = scope == "account" and accountCount or characterCount
+    if count >= limit then return nil, "No free " .. scope .. " macro slots." end
+
+    -- Use nil, not false: older clients interpret any non-nil value as character scope.
+    local perCharacter
+    if scope == "character" then perCharacter = true end
+    local ok, index = pcall(CreateMacro, name, icon or 134400, body, perCharacter)
+    if not ok or type(index) ~= "number" or index <= 0 then
+        return nil, "Unable to create macro. Check available slots and try again."
+    end
+    return index, "Added " .. name .. " to " .. scope .. " macros."
+end
+
+function mod:AddMacroToCursor(scope, name, body, iconPath)
+    local index, message = self:AddMacro(scope, name, body, iconPath)
+    if index then
+        self:RefreshConsumableMacros()
+        self:RefreshEquipmentMacros()
+        PickupMacro(index)
+        message = message .. " Macro on cursor: click an action-bar slot to place it."
+    end
+    return index, message
+end
+
+function mod:BuildConfigUI(parent, offset)
+    local page = parent
+    local openMacros = CreateFrame("Button", "m_utilsMacroOpenWoW", page, "UIPanelButtonTemplate")
+    openMacros:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, 0)
+    openMacros:SetSize(200, 24)
+    openMacros:SetText("Open WoW macros")
+    openMacros:SetScript("OnClick", function() ShowMacroFrame() end)
+
+    local predefinedTab = CreateFrame("Button", "m_utilsMacroPredefinedTab", page, "UIPanelButtonTemplate")
+    predefinedTab:SetPoint("TOPLEFT", 24, offset)
+    predefinedTab:SetSize(204, 28)
+    predefinedTab:SetText("Predefined macros")
+    local builderTab = CreateFrame("Button", "m_utilsMacroBuilderTab", page, "UIPanelButtonTemplate")
+    builderTab:SetPoint("TOPLEFT", 236, offset)
+    builderTab:SetSize(204, 28)
+    builderTab:SetText("Macro builder")
+    local contentOffset = offset - 38
+    offset = contentOffset
+
+    local categoryHeight = math.ceil(#presetGroups / 2) * 40
+    local presetHeight = 28 + categoryHeight
+    local width = page:GetWidth() - 30
+    local inputWidth = width - 52
+    local bodyHeight = math.max(100, page:GetHeight() + offset - presetHeight - 244)
+    local settingsScroll = CreateFrame("ScrollFrame", "m_utilsMacroSettingsScroll", page, "UIPanelScrollFrameTemplate")
+    settingsScroll:SetPoint("TOPLEFT", 0, offset)
+    settingsScroll:SetSize(width, page:GetHeight() + offset - 10)
+    parent = CreateFrame("Frame", "m_utilsMacroSettings", settingsScroll)
+    parent:SetSize(width, presetHeight + bodyHeight + 220)
+    settingsScroll:SetScrollChild(parent)
+    offset = 0
+    local fieldOffset = offset - presetHeight
+    local function Label(text, y)
+        local label = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        label:SetPoint("TOPLEFT", 24, y)
+        label:SetWidth(width - 48)
+        label:SetJustifyH("LEFT")
+        label:SetText(text)
+        return label
+    end
+    local function Button(name, text, x, y, width, callback)
+        local button = CreateFrame("Button", name, parent, "UIPanelButtonTemplate")
+        button:SetPoint("TOPLEFT", x, y)
+        button:SetSize(width, 24)
+        button:SetText(text)
+        button:SetScript("OnClick", callback)
+        return button
+    end
+
+    Label("Choose a preset from a category to preview. Spell or item name is optional.", offset)
+    Label("Spell or item name", fieldOffset - 24)
+    local spell = CreateFrame("EditBox", "m_utilsMacroSpell", parent, "InputBoxTemplate")
+    spell:SetPoint("TOPLEFT", 28, fieldOffset - 40)
+    spell:SetSize(inputWidth - 140, 24)
+    spell:SetAutoFocus(false)
+    spell:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+
+    Label("Name (up to 16 characters)", fieldOffset - 70)
+    local name = CreateFrame("EditBox", "m_utilsMacroName", parent, "InputBoxTemplate")
+    name:SetPoint("TOPLEFT", 28, fieldOffset - 86)
+    name:SetSize(inputWidth, 24)
+    name:SetAutoFocus(false)
+    name:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+
+    Label("Macro body (up to 255 bytes)", fieldOffset - 116)
+    local scroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 28, fieldOffset - 134)
+    scroll:SetSize(width - 72, bodyHeight)
+    local body = CreateFrame("EditBox", "m_utilsMacroBody", scroll)
+    body:SetMultiLine(true)
+    body:SetAutoFocus(false)
+    body:SetFontObject("GameFontHighlightSmall")
+    body:SetSize(width - 72, bodyHeight)
+    body:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    scroll:SetScrollChild(body)
+    local status = Label("Account macros are shared by your characters; character macros belong only to this character.",
+        fieldOffset - bodyHeight - 176)
+    local selectedPreset
+    local function UpdatePreview()
+        local text = selectedPreset.body
+        local macroName = selectedPreset.name
+        if selectedPreset.consumable then text = self:GetConsumableMacroBody(macroName) end
+        if selectedPreset.equipment then text = self:GetEquipmentMacroBody(macroName) end
+        if selectedPreset.argument then
+            local argument = spell:GetText():match("^%s*(.-)%s*$")
+            if argument:find("%c") then
+                local message = "Enter a spell or item name on a single line."
+                status:SetText(message)
+                self:Print(message)
+                spell:SetFocus()
+                return
+            end
+            if argument == "" then argument = selectedPreset.argument end
+            text = text .. argument
+            macroName = argument
+            -- Count UTF-8 characters without splitting a localized name.
+            local letters = 0
+            for position in argument:gmatch("()[^\128-\191]") do
+                letters = letters + 1
+                if letters > 16 then
+                    macroName = argument:sub(1, position - 1)
+                    break
+                end
+            end
+        end
+        name:SetText(macroName)
+        body:SetText(text)
+        scroll:SetVerticalScroll(0)
+        status:SetText(selectedPreset.equipment
+            and "Bound items only; equips on press outside combat. Healing: +healing > Intellect > spell crit > MP5 > item level > rarity."
+            or selectedPreset.consumable
+            and "Managed macro: automatically selects carried consumables outside combat. Choose where to add it."
+            or "Preview only. Replace any placeholders, then choose where to add it.")
+    end
+    spell:SetScript("OnTextChanged", function()
+        if selectedPreset and selectedPreset.argument then UpdatePreview() end
+    end)
+    local finder
+    finder = addon.SpellSearch.CreatePicker(page, "m_utilsMacroSpell", addon.SpellSearch.Search, function(_, spellName)
+        spell:SetText(spellName)
+        finder:Hide()
+        status:SetText("Selected " .. spellName .. ".")
+        return "Selected " .. spellName .. "."
+    end)
+    Button("m_utilsMacroFindSpells", "Find spells", width - 144, fieldOffset - 40, 120, function() finder:Show() end)
+
+    local categories = CreateFrame("Frame", "m_utilsMacroPresetCategories", parent)
+    categories:SetPoint("TOPLEFT", 24, -28)
+    categories:SetSize(width - 48, categoryHeight)
+    local dropdownWidth = (categories:GetWidth() - 12) / 2
+    for groupIndex, group in ipairs(presetGroups) do
+        local dropdown = CreateFrame("DropdownButton", "m_utilsMacroPresetCategory" .. groupIndex,
+            categories, "WowStyle1DropdownTemplate")
+        dropdown:SetPoint("TOPLEFT", (groupIndex - 1) % 2 * (dropdownWidth + 12),
+            -math.floor((groupIndex - 1) / 2) * 40)
+        dropdown:SetSize(dropdownWidth, 28)
+        dropdown:SetDefaultText(group.name)
+        dropdown:SetupMenu(function(_, root)
+            root:SetScrollMode(260)
+            for _, index in ipairs(group.presets) do
+                local preset = presets[index]
+                local entry = root:CreateButton(preset.name, function()
+                    selectedPreset = preset
+                    UpdatePreview()
+                end)
+                entry:SetTooltip(function(tooltip)
+                    tooltip:SetText(preset.name)
+                    tooltip:AddLine(preset.description, 1, 1, 1, true)
+                    tooltip:AddLine("Select to preview only. Then choose Add to account or Add to character.",
+                        0.7, 0.7, 0.7, true)
+                end)
+            end
+        end)
+    end
+    local function Add(scope)
+        local text = body:GetText()
+        local iconPath = selectedPreset and text == selectedPreset.body and selectedPreset.icon
+        local _, message = self:AddMacroToCursor(scope, name:GetText(), text, iconPath)
+        status:SetText(message)
+        self:Print(message)
+    end
+    local addWidth = (inputWidth - 12) / 2
+    Button("m_utilsMacroAddAccount", "Add to account", 28, fieldOffset - bodyHeight - 144,
+        addWidth, function() Add("account") end)
+    Button("m_utilsMacroAddCharacter", "Add to character", 40 + addWidth, fieldOffset - bodyHeight - 144,
+        addWidth, function() Add("character") end)
+    spell:SetText("")
+    name:SetText("")
+    body:SetText("")
+
+    local builder = self:BuildMacroBuilderUI(page, contentOffset)
+    local function SelectBuilder(selected)
+        finder:Hide()
+        if selected then
+            settingsScroll:Hide()
+            predefinedTab:UnlockHighlight()
+            builder:Show()
+            builderTab:LockHighlight()
+        else
+            builder:Hide()
+            builderTab:UnlockHighlight()
+            settingsScroll:Show()
+            predefinedTab:LockHighlight()
+        end
+    end
+    predefinedTab:SetScript("OnClick", function() SelectBuilder(false) end)
+    builderTab:SetScript("OnClick", function() SelectBuilder(true) end)
+    SelectBuilder(false)
+end

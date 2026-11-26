@@ -7,11 +7,36 @@ local mod = addon:RegisterModule({
     defaultEnabled = false,
 })
 local conditions = addon.BuffConditions
+local spellSearch = addon.SpellSearch
+local SpellInfo = spellSearch.SpellInfo
+local SpellbookIDs = spellSearch.SpellbookIDs
 local conditionEvents = {
     "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "GROUP_ROSTER_UPDATE",
     "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "GET_ITEM_INFO_RECEIVED",
     "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "SPELLS_CHANGED",
+    "UNIT_PET", "UNIT_HEALTH", "UNIT_FLAGS", "PET_BAR_UPDATE",
 }
+
+local function ConditionEventRelevant(event, unit)
+    if event == "UNIT_HEALTH" or event == "UNIT_FLAGS" then return unit == "pet" end
+    if event == "UNIT_PET" or event == "UNIT_INVENTORY_CHANGED" then return unit == "player" end
+    return true
+end
+
+local function PetActive()
+    return UnitExists and not not UnitExists("pet")
+        and UnitIsDeadOrGhost and not UnitIsDeadOrGhost("pet") or false
+end
+
+local function WarlockPetActive(creatureID)
+    if not PetActive() or not UnitClass or not UnitGUID then return false end
+    local _, class = UnitClass("player")
+    if class ~= "WARLOCK" then return false end
+    -- Pet names are customizable and creature-family names are localized.
+    local guid = UnitGUID("pet")
+    local id = guid and guid:match("^Pet%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
+    return tonumber(id) == creatureID
+end
 
 -- Party reminders are configured in their own subtab and stored separately from
 -- the self-tracked buffs, groups, and conditions.
@@ -26,16 +51,6 @@ end
 
 local function ScopeDB(self, party)
     return party and PartyDB(self) or self.db
-end
-
-local function SpellInfo(id)
-    if C_Spell and C_Spell.GetSpellInfo then
-        local info = C_Spell.GetSpellInfo(id)
-        if info then return info.name, info.iconID end
-    elseif GetSpellInfo then
-        local name, _, icon = GetSpellInfo(id)
-        return name, icon
-    end
 end
 
 -- Rank names are identical; keep one representative ID per localized spell name.
@@ -75,6 +90,20 @@ local defaultGroups = {
         706, 1086, 11733, 11734, 11735, -- Demon Armor
     } },
 }
+
+function mod:GetGroupPresets()
+    local result = {}
+    for _, source in ipairs({ defaultGroups, addon.BuffPresets.GetPresets() }) do
+        for _, preset in ipairs(source) do
+            result[#result + 1] = {
+                name = preset.name, ids = UniqueMembers(preset.ids),
+                description = preset.description or "Any listed buff satisfies this group. Review before saving.",
+            }
+        end
+    end
+    return result
+end
+
 function mod:GetGroups(party)
     local db = ScopeDB(self, party)
     if not db.groups then
@@ -175,31 +204,6 @@ local function ActiveBuffs(unit)
     return active, true
 end
 
-local function SpellbookIDs()
-    local ids = {}
-    if C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines then
-        local bank = Enum.SpellBookSpellBank.Player
-        for tab = 1, C_SpellBook.GetNumSpellBookSkillLines() do
-            local line = C_SpellBook.GetSpellBookSkillLineInfo(tab)
-            for slot = line.itemIndexOffset + 1, line.itemIndexOffset + line.numSpellBookItems do
-                local info = C_SpellBook.GetSpellBookItemInfo(slot, bank)
-                if info and info.spellID and (not Enum.SpellBookItemType or info.itemType == Enum.SpellBookItemType.Spell) then
-                    ids[#ids + 1] = info.spellID
-                end
-            end
-        end
-    elseif GetNumSpellTabs and GetSpellTabInfo and GetSpellBookItemInfo then
-        for tab = 1, GetNumSpellTabs() do
-            local _, _, offset, count = GetSpellTabInfo(tab)
-            for slot = offset + 1, offset + count do
-                local kind, id = GetSpellBookItemInfo(slot, BOOKTYPE_SPELL or "spell")
-                if kind == "SPELL" then ids[#ids + 1] = id end
-            end
-        end
-    end
-    return ids
-end
-
 function mod:GetConditionSettings(id, group, party)
     local db = ScopeDB(self, party)
     local settings = group and group.conditions or (not group and db.buffConditions and db.buffConditions[id])
@@ -243,6 +247,11 @@ function mod:EvaluateConditions(id, group, context, settings, party)
     end
     local helpers = {
         HasBuff = HasBuff,
+        IfPetActive = PetActive,
+        IfWarlockImpActive = function() return WarlockPetActive(416) end,
+        IfWarlockVoidWalkerActive = function() return WarlockPetActive(1860) end,
+        IfWarlockSuccubusActive = function() return WarlockPetActive(1863) end,
+        IfWarlockFelhunterActive = function() return WarlockPetActive(417) end,
         KnowsTrackedSpell = function()
             local ids = group and group.ids or { id }
             for _, spellID in ipairs(ids) do
@@ -294,59 +303,25 @@ function mod:EvaluateConditions(id, group, context, settings, party)
 end
 
 function mod:SearchSpells(query, party)
-    query = query:match("^%s*(.-)%s*$")
-    if query == "" then return {} end
-    local candidates = {}
-    local db = ScopeDB(self, party)
-    local function Add(id, name, icon)
-        if type(id) ~= "number" or id < 1 then return end
-        if not name then name, icon = SpellInfo(id) end
-        if name then candidates[id] = { id = id, name = name, icon = icon } end
-    end
-    if party then
-        for i = 1, 4 do
-            local unit = "party" .. i
-            if not UnitExists or UnitExists(unit) then
-                for id, aura in pairs(ActiveBuffs(unit)) do Add(id, aura.name, aura.icon) end
+    return spellSearch.Search(query, function(Add)
+        local db = ScopeDB(self, party)
+        if party then
+            for i = 1, 4 do
+                local unit = "party" .. i
+                if not UnitExists or UnitExists(unit) then
+                    for id, aura in pairs(ActiveBuffs(unit)) do Add(id, aura.name, aura.icon) end
+                end
+            end
+        else
+            for id, aura in pairs(ActiveBuffs("player")) do Add(id, aura.name, aura.icon) end
+        end
+        for _, id in ipairs(db.buffs or {}) do Add(id) end
+        for _, groups in ipairs({ self:GetGroupPresets(), self:GetGroups(party) }) do
+            for _, group in ipairs(groups) do
+                for _, id in ipairs(group.ids) do Add(id) end
             end
         end
-    else
-        for id, aura in pairs(ActiveBuffs("player")) do Add(id, aura.name, aura.icon) end
-    end
-    for _, id in ipairs(db.buffs or {}) do Add(id) end
-    for _, groups in ipairs({ defaultGroups, self:GetGroups(party) }) do
-        for _, group in ipairs(groups) do
-            for _, id in ipairs(group.ids) do Add(id) end
-        end
-    end
-    -- Read the spellbook, rather than scanning arbitrary spell IDs every keystroke.
-    for _, id in ipairs(SpellbookIDs()) do Add(id) end
-    -- Some clients also resolve an exact name or ID outside the spellbook.
-    if C_Spell and C_Spell.GetSpellInfo then
-        local info = C_Spell.GetSpellInfo(tonumber(query) or query)
-        if info then Add(info.spellID, info.name, info.iconID) end
-    elseif GetSpellInfo then
-        local name, _, icon, _, _, _, id = GetSpellInfo(tonumber(query) or query)
-        Add(id, name, icon)
-    end
-    local results = {}
-    for id, entry in pairs(candidates) do
-        if entry.name:lower():find(query:lower(), 1, true) or tostring(id) == query then
-            results[#results + 1] = entry
-        end
-    end
-    table.sort(results, function(a, b)
-        if a.name == b.name then return a.id < b.id end
-        return a.name < b.name
     end)
-    local unique, seen = {}, {}
-    for _, entry in ipairs(results) do
-        if not seen[entry.name] then
-            unique[#unique + 1] = entry
-            seen[entry.name] = true
-        end
-    end
-    return unique
 end
 
 function mod:SetBuffTracked(id, tracked, party)
@@ -594,7 +569,7 @@ function mod:OnEnable()
     end)
     for _, event in ipairs(conditionEvents) do
         self:RegisterEvent(event, function(self, event, unit)
-            if event ~= "UNIT_INVENTORY_CHANGED" or unit == "player" then
+            if ConditionEventRelevant(event, unit) then
                 self:UpdateBuffs()
                 self:UpdatePartyBuffs()
             end
@@ -611,9 +586,12 @@ function mod:OnDisable()
 end
 
 function mod:BuildConditionEditor(parent)
+    local width, height = parent:GetWidth(), parent:GetHeight()
+    local extraHeight = height - 520
+    local buttonWidth = (width - 60) / 3
     local editor = CreateFrame("Frame", "m_utilsBuffConditionEditor", parent, "BackdropTemplate")
     editor:SetFrameStrata("FULLSCREEN_DIALOG")
-    editor:SetSize(560, 460)
+    editor:SetSize(width, height)
     editor:SetPoint("CENTER", UIParent, "CENTER")
     editor:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -627,7 +605,7 @@ function mod:BuildConditionEditor(parent)
     local function Label(text, y)
         local label = editor:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
         label:SetPoint("TOPLEFT", 20, y)
-        label:SetWidth(520)
+        label:SetWidth(width - 40)
         label:SetJustifyH("LEFT")
         label:SetText(text)
         return label
@@ -639,24 +617,24 @@ function mod:BuildConditionEditor(parent)
     Label("Lua-style expression: and / or / not / parentheses. No arbitrary Lua code.", -82)
     local scroll = CreateFrame("ScrollFrame", nil, editor, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 26, -104)
-    scroll:SetSize(490, 90)
+    scroll:SetSize(width - 70, 90 + extraHeight)
     local expression = CreateFrame("EditBox", "m_utilsBuffConditionExpression", scroll)
     expression:SetMultiLine(true)
     expression:SetAutoFocus(false)
     expression:SetFontObject("GameFontHighlightSmall")
-    expression:SetSize(490, 90)
+    expression:SetSize(width - 70, 90 + extraHeight)
     scroll:SetScrollChild(expression)
-    Label("Preset argument: buff name/ID or exact weapon name", -206)
+    Label("Preset argument: buff name/ID or exact weapon name", -206 - extraHeight)
     local argument = CreateFrame("EditBox", "m_utilsBuffConditionArgument", editor, "InputBoxTemplate")
-    argument:SetPoint("TOPLEFT", 26, -228)
-    argument:SetSize(490, 24)
+    argument:SetPoint("TOPLEFT", 26, -228 - extraHeight)
+    argument:SetSize(width - 70, 28)
     argument:SetAutoFocus(false)
-    local status = Label("Preset buttons append an AND clause. Save applies changes.", -366)
+    local status = Label("Preset buttons append an AND clause. Save applies changes.", -426 - extraHeight)
     editor.status = status
-    local function Button(name, text, x, y, callback)
+    local function Button(name, text, column, y, callback)
         local button = CreateFrame("Button", name, editor, "UIPanelButtonTemplate")
-        button:SetPoint("TOPLEFT", x, y)
-        button:SetSize(160, 24)
+        button:SetPoint("TOPLEFT", 20 + column * (buttonWidth + 10), y - extraHeight)
+        button:SetSize(buttonWidth, 28)
         button:SetText(text)
         button:SetScript("OnClick", callback)
         return button
@@ -673,18 +651,23 @@ function mod:BuildConditionEditor(parent)
         local value = allowID and text:match("^%d+$") and text or string.format("%q", text)
         Append(helper .. "(" .. value .. ")")
     end
-    Button("m_utilsBuffConditionKnown", "Has skill", 20, -266, function() Append("KnowsTrackedSpell()") end)
-    Button("m_utilsBuffConditionCombat", "In combat", 190, -266, function() Append("InCombat()") end)
-    Button("m_utilsBuffConditionPeace", "Not in combat", 360, -266, function() Append("not InCombat()") end)
-    Button("m_utilsBuffConditionParty", "In party / raid", 20, -296, function() Append("InParty()") end)
-    Button("m_utilsBuffConditionBuff", "Has buff", 190, -296, function() WithArgument("HasBuff", true) end)
-    Button("m_utilsBuffConditionWeapon", "Weapon name", 360, -296, function() WithArgument("WeaponEquipped") end)
-    Button("m_utilsBuffConditionSpec1", "Active spec 1", 20, -326, function() Append("ActiveSpec(1)") end)
-    Button("m_utilsBuffConditionSpec2", "Active spec 2", 190, -326, function() Append("ActiveSpec(2)") end)
+    Button("m_utilsBuffConditionKnown", "Has skill", 0, -266, function() Append("KnowsTrackedSpell()") end)
+    Button("m_utilsBuffConditionCombat", "In combat", 1, -266, function() Append("InCombat()") end)
+    Button("m_utilsBuffConditionPeace", "Not in combat", 2, -266, function() Append("not InCombat()") end)
+    Button("m_utilsBuffConditionParty", "In party / raid", 0, -296, function() Append("InParty()") end)
+    Button("m_utilsBuffConditionBuff", "Has buff", 1, -296, function() WithArgument("HasBuff", true) end)
+    Button("m_utilsBuffConditionWeapon", "Weapon name", 2, -296, function() WithArgument("WeaponEquipped") end)
+    Button("m_utilsBuffConditionSpec1", "Active spec 1", 0, -326, function() Append("ActiveSpec(1)") end)
+    Button("m_utilsBuffConditionSpec2", "Active spec 2", 1, -326, function() Append("ActiveSpec(2)") end)
+    Button("m_utilsBuffConditionPet", "Pet active", 2, -326, function() Append("IfPetActive()") end)
+    Button("m_utilsBuffConditionImp", "Imp active", 0, -356, function() Append("IfWarlockImpActive()") end)
+    Button("m_utilsBuffConditionVoidWalker", "Voidwalker active", 1, -356, function() Append("IfWarlockVoidWalkerActive()") end)
+    Button("m_utilsBuffConditionSuccubus", "Succubus active", 2, -356, function() Append("IfWarlockSuccubusActive()") end)
+    Button("m_utilsBuffConditionFelhunter", "Felhunter active", 0, -386, function() Append("IfWarlockFelhunterActive()") end)
     local function Draft()
         return { enabled = enabled:GetChecked(), expression = expression:GetText() }
     end
-    Button("m_utilsBuffConditionTest", "Test", 20, -416, function()
+    Button("m_utilsBuffConditionTest", "Test", 0, -476, function()
         if not mod:CurrentParty() then
             local matches, err = self:EvaluateConditions(editor.targetID, editor.targetGroup, nil, Draft(), false)
             status:SetText(err and ("Error: " .. err) or (matches and "Matches now." or "Does not match now."))
@@ -712,12 +695,12 @@ function mod:BuildConditionEditor(parent)
             and ("Matches on " .. matched .. " of " .. #units .. " party members.")
             or "Does not match on any party member."))
     end)
-    Button("m_utilsBuffConditionSave", "Save", 190, -416, function()
+    Button("m_utilsBuffConditionSave", "Save", 1, -476, function()
         local draft = Draft()
         local ok, err = self:SaveConditionSettings(editor.targetID, editor.targetGroup, draft, mod:CurrentParty())
         status:SetText(ok and "Conditions saved." or ("Error: " .. err))
     end)
-    Button("m_utilsBuffConditionClose", "Close", 360, -416, function() editor:Hide() end)
+    Button("m_utilsBuffConditionClose", "Close", 2, -476, function() editor:Hide() end)
     function editor:Open(id, group)
         self.targetID, self.targetGroup = id, group
         local settings = mod:GetConditionSettings(id, group, mod:CurrentParty())
@@ -738,92 +721,118 @@ function mod:BuildConditionEditor(parent)
     return editor
 end
 
-function mod:BuildSpellSearch(parent, addMember)
-    local finder = CreateFrame("Frame", "m_utilsBuffSpellSearch", parent, "BackdropTemplate")
-    finder:SetFrameStrata("FULLSCREEN_DIALOG")
-    finder:SetSize(510, 360)
-    finder:SetPoint("CENTER", parent, "CENTER")
-    finder:SetBackdrop({
+function mod:BuildGroupPicker(parent, selectEntry)
+    local width, height = parent:GetWidth() - 40, parent:GetHeight() - 40
+    local listWidth = width - 70
+    local picker = CreateFrame("Frame", "m_utilsBuffGroupPicker", parent, "BackdropTemplate")
+    picker:SetFrameStrata("FULLSCREEN_DIALOG")
+    picker:SetSize(width, height)
+    picker:SetPoint("CENTER", parent, "CENTER")
+    picker:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
         tile = true, tileSize = 16, edgeSize = 16,
         insets = { left = 4, right = 4, top = 4, bottom = 4 },
     })
-    finder:SetBackdropColor(0.06, 0.06, 0.10, 1)
-    finder:EnableMouse(true)
-    finder:Hide()
-    local title = finder:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    picker:SetBackdropColor(0.06, 0.06, 0.10, 1)
+    picker:EnableMouse(true)
+    picker:Hide()
+    local title = picker:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     title:SetPoint("TOPLEFT", 20, -18)
-    title:SetText("Find spells by name — click a result to add it")
-    local search = CreateFrame("EditBox", "m_utilsBuffSpellQuery", finder, "InputBoxTemplate")
+    local search = CreateFrame("EditBox", "m_utilsBuffGroupPickerQuery", picker, "InputBoxTemplate")
     search:SetPoint("TOPLEFT", 26, -48)
-    search:SetSize(450, 24)
+    search:SetSize(listWidth, 28)
     search:SetAutoFocus(false)
-    local scroll = CreateFrame("ScrollFrame", nil, finder, "UIPanelScrollFrameTemplate")
+    local scroll = CreateFrame("ScrollFrame", nil, picker, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 20, -82)
-    scroll:SetSize(450, 200)
+    scroll:SetSize(listWidth, height - 160)
     local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(450, 1)
+    content:SetSize(listWidth, 1)
     scroll:SetScrollChild(content)
-    local status = finder:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    status:SetPoint("TOPLEFT", 20, -294)
-    status:SetWidth(470)
+    local status = picker:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    status:SetPoint("TOPLEFT", 20, -height + 66)
+    status:SetWidth(width - 50)
     status:SetJustifyH("LEFT")
-    local rows = {}
+    picker.status = status
+    local entries, rows, message = {}, {}, ""
     local function Refresh()
-        local results = self:SearchSpells(search:GetText(), self:CurrentParty())
-        for i, spell in ipairs(results) do
-            local row = rows[i]
-            if not row then
-                row = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-                row:SetSize(440, 26)
-                row:SetPoint("TOPLEFT", 0, -(i - 1) * 28)
-                row:SetScript("OnClick", function(button)
-                    if not addMember(button.spellID) then
-                        status:SetText("Already in this group.")
-                        return
-                    end
-                    status:SetText("Added " .. button.spellName .. ". Save the group when finished.")
-                end)
-                row:SetScript("OnEnter", function(button)
-                    GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
-                    GameTooltip:SetSpellByID(button.spellID)
-                    GameTooltip:Show()
-                end)
-                row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-                rows[i] = row
+        local query = (search:GetText() or ""):match("^%s*(.-)%s*$"):lower()
+        local count = 0
+        for _, entry in ipairs(entries) do
+            local matches = entry.name:lower():find(query, 1, true) ~= nil
+            for _, id in ipairs(entry.ids) do
+                if tostring(id) == query then matches = true end
             end
-            row.spellID, row.spellName = spell.id, spell.name
-            row:SetText(spell.name .. " (all ranks)")
-            row:Show()
+            if matches then
+                count = count + 1
+                local row = rows[count]
+                if not row then
+                    row = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+                    row:SetSize(listWidth - 10, 28)
+                    row:SetPoint("TOPLEFT", 0, -(count - 1) * 32)
+                    row:SetScript("OnClick", function(button)
+                        selectEntry(button.entry)
+                        picker:Hide()
+                    end)
+                    row:SetScript("OnEnter", function(button)
+                        GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+                        GameTooltip:SetText(button.entry.name)
+                        GameTooltip:AddLine(button.entry.description, 1, 1, 1, true)
+                        for _, id in ipairs(button.entry.ids) do
+                            GameTooltip:AddLine((SpellInfo(id) or ("Spell " .. id)) .. " (all ranks)")
+                        end
+                        GameTooltip:Show()
+                    end)
+                    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+                    rows[count] = row
+                end
+                row.entry = entry
+                row:SetText(entry.name)
+                row:Show()
+            end
         end
-        for i = #results + 1, #rows do rows[i]:Hide() end
-        content:SetSize(450, math.max(1, #results * 28))
-        status:SetText(#results > 0 and (#results .. " results. Each entry includes all ranks.")
-            or "Search spellbook, active buffs, and default/saved groups. No complete spell database.")
+        for i = count + 1, #rows do rows[i]:Hide() end
+        content:SetSize(listWidth, math.max(1, count * 32))
+        scroll:SetVerticalScroll(0)
+        status:SetText(count == 0 and #entries > 0 and "No matching entries." or message)
     end
-    local close = CreateFrame("Button", "m_utilsBuffSpellSearchClose", finder, "UIPanelButtonTemplate")
-    close:SetPoint("BOTTOMRIGHT", -20, 14)
-    close:SetSize(100, 24)
-    close:SetText("Done")
-    close:SetScript("OnClick", function() finder:Hide() end)
-    search:SetScript("OnTextChanged", Refresh)
-    search:SetScript("OnEscapePressed", function() finder:Hide() end)
-    finder:SetScript("OnShow", function()
+    function picker:Open(blizzard)
+        if blizzard then
+            entries, message = addon.BuffPresets.GetBlizzardBuffs()
+            title:SetText("Blizzard buffs — select a spell to preview")
+        else
+            entries = mod:GetGroupPresets()
+            message = "Select a preset to preview its members. Nothing is added or tracked until you save."
+            title:SetText("Add preset — select a group to preview")
+        end
         search:SetText("")
         Refresh()
-    end)
-    finder:SetScript("OnHide", function()
+        self:Show()
+    end
+    local close = CreateFrame("Button", "m_utilsBuffGroupPickerClose", picker, "UIPanelButtonTemplate")
+    close:SetPoint("BOTTOMRIGHT", -20, 14)
+    close:SetSize(140, 28)
+    close:SetText("Cancel")
+    close:SetScript("OnClick", function() picker:Hide() end)
+    search:SetScript("OnTextChanged", Refresh)
+    search:SetScript("OnEscapePressed", function() picker:Hide() end)
+    picker:SetScript("OnHide", function()
         search:ClearFocus()
         GameTooltip:Hide()
     end)
-    return finder
+    return picker
 end
 
 function mod:BuildGroupEditor(parent)
+    local width, height = parent:GetWidth(), parent:GetHeight()
+    local sidebarWidth = math.floor(width * 0.24)
+    local contentX = sidebarWidth + 60
+    local contentWidth = width - contentX - 30
+    local memberWidth = contentWidth - 20
+    local columns = math.floor(memberWidth / 40)
     local editor = CreateFrame("Frame", "m_utilsBuffGroupEditor", parent, "BackdropTemplate")
     editor:SetFrameStrata("DIALOG")
-    editor:SetSize(740, 400)
+    editor:SetSize(width, height)
     editor:SetPoint("CENTER", UIParent, "CENTER")
     editor:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -844,7 +853,7 @@ function mod:BuildGroupEditor(parent)
     local function Button(name, text, x, y, width, callback)
         local button = CreateFrame("Button", name, editor, "UIPanelButtonTemplate")
         button:SetPoint("TOPLEFT", x, y)
-        button:SetSize(width, 24)
+        button:SetSize(width, 28)
         button:SetText(text)
         button:SetScript("OnClick", callback)
         return button
@@ -852,27 +861,29 @@ function mod:BuildGroupEditor(parent)
     Label("Buff groups — any active member satisfies a tracked group", 20, -18)
     local groupScroll = CreateFrame("ScrollFrame", "m_utilsBuffGroupTabsScroll", editor, "UIPanelScrollFrameTemplate")
     groupScroll:SetPoint("TOPLEFT", 20, -48)
-    groupScroll:SetSize(160, 292)
+    groupScroll:SetSize(sidebarWidth, height - 108)
     local groupContent = CreateFrame("Frame", "m_utilsBuffGroupTabs", groupScroll)
-    groupContent:SetSize(160, 1)
+    groupContent:SetSize(sidebarWidth, 1)
     groupScroll:SetScrollChild(groupContent)
     local tabs = {}
-    local counter = Label("", 220, -48)
-    Label("Name", 220, -108)
+    local counter = Label("", contentX, -48)
+    Label("Name", contentX, -108)
     local name = CreateFrame("EditBox", "m_utilsBuffGroupName", editor, "InputBoxTemplate")
-    name:SetPoint("TOPLEFT", 226, -130)
-    name:SetSize(480, 24)
+    name:SetPoint("TOPLEFT", contentX + 6, -130)
+    name:SetSize(contentWidth, 28)
     name:SetAutoFocus(false)
 
     local tracked = CreateFrame("CheckButton", "m_utilsBuffGroupTracked", editor, "UICheckButtonTemplate")
-    tracked:SetPoint("TOPLEFT", 220, -160)
+    tracked:SetPoint("TOPLEFT", contentX, -166)
     _G.m_utilsBuffGroupTrackedText:SetText("Track this group")
-    Label("Members — hover for details; click to remove", 220, -202)
+    local memberLabel = Label("Members — hover for details; click to remove", contentX, -202)
+    memberLabel:SetWidth(contentWidth - 160)
+    memberLabel:SetJustifyH("LEFT")
     local scroll = CreateFrame("ScrollFrame", nil, editor, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 226, -228)
-    scroll:SetSize(460, 80)
+    scroll:SetPoint("TOPLEFT", contentX + 6, -228)
+    scroll:SetSize(memberWidth, height - 330)
     local content = CreateFrame("Frame", "m_utilsBuffGroupMembers", scroll)
-    content:SetSize(460, 1)
+    content:SetSize(memberWidth, 1)
     scroll:SetScrollChild(content)
     local empty = content:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     empty:SetPoint("TOPLEFT", 0, -4)
@@ -884,7 +895,7 @@ function mod:BuildGroupEditor(parent)
             if not icon then
                 icon = CreateFrame("Button", nil, content)
                 icon:SetSize(36, 36)
-                icon:SetPoint("TOPLEFT", (i - 1) % 11 * 40, -math.floor((i - 1) / 11) * 40)
+                icon:SetPoint("TOPLEFT", (i - 1) % columns * 40, -math.floor((i - 1) / columns) * 40)
                 icon.texture = icon:CreateTexture(nil, "ARTWORK")
                 icon.texture:SetAllPoints()
                 icon:SetScript("OnEnter", function(button)
@@ -910,20 +921,22 @@ function mod:BuildGroupEditor(parent)
         end
         for i = #members + 1, #icons do icons[i]:Hide() end
         if #members == 0 then empty:Show() else empty:Hide() end
-        content:SetSize(460, math.max(1, math.ceil(#members / 11) * 40))
+        content:SetSize(memberWidth, math.max(1, math.ceil(#members / columns) * 40))
     end
-    local finder = self:BuildSpellSearch(editor, function(id)
+    local finder = spellSearch.CreatePicker(editor, "m_utilsBuffSpell", function(query)
+        return self:SearchSpells(query, self:CurrentParty())
+    end, function(id, spellName)
         local name = SpellInfo(id)
         for _, member in ipairs(members) do
-            if member == id or (name and SpellInfo(member) == name) then return false end
+            if member == id or (name and SpellInfo(member) == name) then return "Already in this group." end
         end
         members[#members + 1] = id
         RefreshMembers()
-        return true
+        return "Added " .. spellName .. ". Save the group when finished."
     end)
-    Button("m_utilsBuffGroupFindSpells", "Find spells", 590, -194, 120, function() finder:Show() end)
-    local status = Label("Save before switching groups. New groups are not tracked by default.", 220, -322)
-    status:SetWidth(500)
+    Button("m_utilsBuffGroupFindSpells", "Find spells", width - 160, -194, 130, function() finder:Show() end)
+    local status = Label("Save before switching groups. New groups are not tracked by default.", contentX, -height + 88)
+    status:SetWidth(contentWidth)
     status:SetJustifyH("LEFT")
     local index
     local function Refresh(selected)
@@ -943,7 +956,7 @@ function mod:BuildGroupEditor(parent)
             if not tab then
                 tab = CreateFrame("Button", "m_utilsBuffGroupTab" .. i, groupContent, "UIPanelButtonTemplate")
                 tab:SetPoint("TOPLEFT", 0, -(i - 1) * 32)
-                tab:SetSize(160, 28)
+                tab:SetSize(sidebarWidth, 28)
                 tab.groupIndex = i
                 tab:SetScript("OnClick", function(button) Refresh(button.groupIndex) end)
                 tabs[i] = tab
@@ -953,25 +966,35 @@ function mod:BuildGroupEditor(parent)
             tab:Show()
         end
         for i = #groups + 1, #tabs do tabs[i]:Hide() end
-        groupContent:SetSize(160, math.max(1, #groups * 32))
+        groupContent:SetSize(sidebarWidth, math.max(1, #groups * 32))
         if index then
             local top, current = (index - 1) * 32, groupScroll:GetVerticalScroll()
             if top < current then
                 groupScroll:SetVerticalScroll(top)
-            elseif top + 28 > current + 292 then
-                groupScroll:SetVerticalScroll(top + 28 - 292)
+            elseif top + 28 > current + groupScroll:GetHeight() then
+                groupScroll:SetVerticalScroll(top + 28 - groupScroll:GetHeight())
             end
         end
     end
-    Button("m_utilsBuffGroupNew", "New", 220, -72, 100, function() Refresh(nil) end)
-    Button("m_utilsBuffGroupDelete", "Delete", 330, -72, 100, function()
+    local picker = self:BuildGroupPicker(editor, function(entry)
+        Refresh(nil)
+        name:SetText(entry.name)
+        members = UniqueMembers(entry.ids)
+        tracked:SetChecked(false)
+        RefreshMembers()
+        status:SetText(entry.description .. " Review members, then Save to add this new group.")
+    end)
+    Button("m_utilsBuffGroupNew", "New", contentX, -72, 90, function() Refresh(nil) end)
+    Button("m_utilsBuffGroupDelete", "Delete", contentX + 98, -72, 90, function()
         if index then
             self:DeleteGroup(index, self:CurrentParty())
             local count = #self:GetGroups(self:CurrentParty())
             Refresh(count > 0 and math.min(index, count) or nil)
         end
     end)
-    Button("m_utilsBuffGroupSave", "Save", 500, -360, 100, function()
+    Button("m_utilsBuffGroupPreset", "Add preset", contentX + 196, -72, 130, function() picker:Open(false) end)
+    Button("m_utilsBuffGroupBlizzard", "Blizzard buffs", contentX + 334, -72, 170, function() picker:Open(true) end)
+    Button("m_utilsBuffGroupSave", "Save", width - 330, -height + 40, 140, function()
         local saved, err = self:SaveGroup(index, name:GetText(), table.concat(members, ", "),
             tracked:GetChecked(), self:CurrentParty())
         if saved then
@@ -981,10 +1004,11 @@ function mod:BuildGroupEditor(parent)
             status:SetText(err)
         end
     end)
-    Button("m_utilsBuffGroupClose", "Close", 610, -360, 100, function() editor:Hide() end)
+    Button("m_utilsBuffGroupClose", "Close", width - 180, -height + 40, 150, function() editor:Hide() end)
     name:SetScript("OnEscapePressed", function() editor:Hide() end)
     editor:SetScript("OnHide", function()
         finder:Hide()
+        picker:Hide()
         name:ClearFocus()
         GameTooltip:Hide()
     end)
@@ -993,27 +1017,31 @@ function mod:BuildGroupEditor(parent)
 end
 
 function mod:BuildConfigUI(parent, offset)
+    local width = parent:GetWidth() - 48
+    local listWidth = width - 22
+    local listHeight = parent:GetHeight() + offset - 172
+    local buttonX = parent:GetWidth() - 206
     self:GetGroups()
     self.conditionEditor = self:BuildConditionEditor(parent)
 
     -- The two scopes share the controls below but never share saved rules.
     local selfTab = CreateFrame("Button", "m_utilsBuffScopeSelf", parent, "UIPanelButtonTemplate")
     selfTab:SetPoint("TOPLEFT", 24, offset)
-    selfTab:SetSize(110, 24)
+    selfTab:SetSize(154, 28)
     selfTab:SetText("On me")
     local partyTab = CreateFrame("Button", "m_utilsBuffScopeParty", parent, "UIPanelButtonTemplate")
-    partyTab:SetPoint("TOPLEFT", 140, offset)
-    partyTab:SetSize(110, 24)
+    partyTab:SetPoint("TOPLEFT", 186, offset)
+    partyTab:SetSize(154, 28)
     partyTab:SetText("On party")
 
     local sizeLabel = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     sizeLabel:SetPoint("TOPLEFT", 24, offset - 36)
     sizeLabel:SetText("Reminder icon size")
     local sizeValue = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    sizeValue:SetPoint("TOPLEFT", 340, offset - 58)
+    sizeValue:SetPoint("TOPLEFT", width - 210, offset - 58)
     local slider = CreateFrame("Slider", "m_utilsBuffSizeSlider", parent, "OptionsSliderTemplate")
     slider:SetPoint("TOPLEFT", 24, offset - 58)
-    slider:SetSize(280, 16)
+    slider:SetSize(width - 250, 16)
     slider:SetMinMaxValues(16, 96)
     slider:SetValueStep(1)
     slider:SetObeyStepOnDrag(true)
@@ -1032,8 +1060,8 @@ function mod:BuildConfigUI(parent, offset)
     slider:SetValue(self.db.iconSize or 36)
 
     local lock = CreateFrame("Button", "m_utilsBuffLockButton", parent, "UIPanelButtonTemplate")
-    lock:SetPoint("TOPLEFT", 390, offset - 54)
-    lock:SetSize(130, 24)
+    lock:SetPoint("TOPLEFT", buttonX, offset - 54)
+    lock:SetSize(182, 28)
     local function UpdateLockText()
         local locked
         if self:CurrentParty() then locked = self.db.partyPositionLocked else locked = self.db.positionLocked end
@@ -1055,22 +1083,24 @@ function mod:BuildConfigUI(parent, offset)
 
     local label = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     label:SetPoint("TOPLEFT", 24, offset - 102)
-    label:SetWidth(340)
+    label:SetWidth(width - 210)
     local editor = self:BuildGroupEditor(parent)
     local groups = CreateFrame("Button", "m_utilsBuffGroupsButton", parent, "UIPanelButtonTemplate")
-    groups:SetPoint("TOPLEFT", 390, offset - 90)
-    groups:SetSize(130, 24)
+    groups:SetPoint("TOPLEFT", buttonX, offset - 90)
+    groups:SetSize(182, 28)
     groups:SetText("Edit groups")
     groups:SetScript("OnClick", function() editor:Show() end)
 
     local scroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 24, offset - 122)
-    scroll:SetSize(480, 186)
+    scroll:SetSize(listWidth, listHeight)
     local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(480, 1)
+    content:SetSize(listWidth, 1)
     scroll:SetScrollChild(content)
     local empty = content:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     empty:SetPoint("TOPLEFT", 0, -4)
+    empty:SetWidth(listWidth)
+    empty:SetJustifyH("LEFT")
 
     local function ScanUnits(party)
         if not party then
@@ -1161,7 +1191,7 @@ function mod:BuildConfigUI(parent, offset)
                 row.icon:SetPoint("LEFT", row, "RIGHT", 6, 0)
                 row.label = row:CreateFontString(nil, "ARTWORK", "GameFontNormal")
                 row.label:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
-                row.label:SetWidth(320)
+                row.label:SetWidth(listWidth - 160)
                 row.label:SetJustifyH("LEFT")
                 row:SetScript("OnClick", function(check)
                     local scope = self:CurrentParty()
@@ -1196,7 +1226,7 @@ function mod:BuildConfigUI(parent, offset)
                 row:SetScript("OnLeave", function() GameTooltip:Hide() end)
                 row.conditions = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
                 row.conditions:SetSize(26, 26)
-                row.conditions:SetPoint("LEFT", row, "LEFT", 402, 0)
+                row.conditions:SetPoint("LEFT", row, "LEFT", listWidth - 78, 0)
                 row.conditions:SetScript("OnClick", function(check)
                     local scope = self:CurrentParty()
                     local group = row.groupIndex and self:GetGroups(scope)[row.groupIndex]
@@ -1219,7 +1249,7 @@ function mod:BuildConfigUI(parent, offset)
                 row.conditions:SetScript("OnLeave", function() GameTooltip:Hide() end)
                 row.configureConditions = CreateFrame("Button", nil, row)
                 row.configureConditions:SetSize(24, 24)
-                row.configureConditions:SetPoint("LEFT", row, "LEFT", 440, 0)
+                row.configureConditions:SetPoint("LEFT", row, "LEFT", listWidth - 40, 0)
                 local cog = row.configureConditions:CreateTexture(nil, "ARTWORK")
                 cog:SetAllPoints()
                 cog:SetTexture("Interface\\Buttons\\UI-OptionsButton")
@@ -1254,7 +1284,7 @@ function mod:BuildConfigUI(parent, offset)
         end
         for i = #entries + 1, #rows do rows[i]:Hide() end
         if #entries == 0 then empty:Show() else empty:Hide() end
-        content:SetSize(480, math.max(32, #entries * 32))
+        content:SetSize(listWidth, math.max(32, #entries * 32))
     end
     self.RefreshConfigBuffs = Refresh
 
@@ -1286,13 +1316,15 @@ function mod:BuildConfigUI(parent, offset)
     for _, event in ipairs(conditionEvents) do scroll:RegisterEvent(event) end
     scroll:SetScript("OnEvent", function(_, event, unit)
         local unitEvent = event == "UNIT_AURA" or event == "UNIT_INVENTORY_CHANGED"
-        if scroll:IsVisible() and (not unitEvent or unit == "player" or IsPartyUnit(unit)) then Refresh() end
+        if scroll:IsVisible() and ConditionEventRelevant(event, unit)
+            and (not unitEvent or unit == "player" or IsPartyUnit(unit)) then Refresh() end
     end)
     scroll:SetScript("OnShow", Refresh)
 
     local hint = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    hint:SetPoint("TOPLEFT", 24, offset - 310)
-    hint:SetWidth(500)
+    hint:SetPoint("TOPLEFT", 24, offset - 130 - listHeight)
+    hint:SetWidth(width)
+    hint:SetJustifyH("LEFT")
     hint:SetText("On me and On party have separate lists, groups, and conditions. "
         .. "Checkbox beside the cog enables conditions; use the cog to configure them.")
 end

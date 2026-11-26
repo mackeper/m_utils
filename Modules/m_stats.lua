@@ -45,9 +45,9 @@ local ROWS = {
     { key = "spent", label = "Gold spent / hour", money = true },
     { key = "repair", label = "  repairs", money = true },
     { key = "xp", label = "XP / hour" },
-    { key = "mobXP", label = "  mobs" },
+    { key = "mobXP", label = "  mobs", unavailable = true },
     { key = "questXP", label = "  quests" },
-    { key = "kills", label = "Kills / hour" },
+    { key = "kills", label = "Kills / hour", unavailable = true },
     { key = "deaths", label = "Deaths / hour" },
     { key = "honor", label = "Honor gains / hour" },
     { key = "reputation", label = "Reputation gains / hour" },
@@ -117,8 +117,6 @@ function mod:NoteXP()
     local now = time()
     if self.questXPUntil and now <= self.questXPUntil then
         self:Add("questXP", delta)
-    elseif self.lastKillAt and now - self.lastKillAt <= 3 then
-        self:Add("mobXP", delta)
     end
 end
 
@@ -147,22 +145,6 @@ function mod:WasRepair(amount)
     local previous = self.lastRepairCost or 0
     self.lastRepairCost = cost
     return previous > 0 and cost < previous and previous - cost == amount
-end
-
-function mod:OnCombatLog()
-    if not CombatLogGetCurrentEventInfo then return end
-    local _, subevent = CombatLogGetCurrentEventInfo()
-    if subevent == "PARTY_KILL" then
-        self:Add("kills", 1)
-        self.lastKillAt = time()
-    end
-end
-
-function mod:OnCombatLogLegacy(_, _, subevent)
-    if subevent == "PARTY_KILL" then
-        self:Add("kills", 1)
-        self.lastKillAt = time()
-    end
 end
 
 function mod:EnsureLongTerm()
@@ -289,7 +271,8 @@ function mod:RefreshUI()
         local rates, elapsed = self:GetRates()
         for i, row in ipairs(ROWS) do
             local value = rates[row.key] or 0
-            self.rowValues[i]:SetText(row.money and FormatMoney(value) or FormatCount(value))
+            self.rowValues[i]:SetText(row.unavailable and "Unavailable"
+                or (row.money and FormatMoney(value) or FormatCount(value)))
         end
         self.trackingLabel:SetText("Tracking for " .. FormatDuration(elapsed))
     else
@@ -319,7 +302,7 @@ function mod:Reset()
     self.activeTime = 0
     self:SeedXP()
     self:ClearContext()
-    self.lastKillAt, self.questXPUntil, self.lastRepairCost = nil, nil, nil
+    self.questXPUntil, self.lastRepairCost = nil, nil
     self.session = { t = time(), a = 0, v = CopyCounters(self.db.counters) }
     self:Sample()
     self:RefreshUI()
@@ -332,7 +315,7 @@ function mod:OnEnable()
     self:EnsureLongTerm()
     if self.db.window == nil then self.db.window = DEFAULT_WINDOW end
     self:ClearContext()
-    self.lastKillAt, self.questXPUntil, self.lastRepairCost = nil, nil, nil
+    self.questXPUntil, self.lastRepairCost = nil, nil
     -- Money earned while disabled is deliberately not counted.
     self.db.counters.gold = GetMoney and Number(GetMoney()) or 0
     for _, field in ipairs(FIELDS) do
@@ -395,11 +378,9 @@ function mod:OnEnable()
     self:RegisterEvent("AUCTION_HOUSE_SHOW", function(s) s:SetContext("auction") end)
     self:RegisterEvent("AUCTION_HOUSE_CLOSED", self.ClearContext)
 
-    if CombatLogGetCurrentEventInfo then
-        self:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED", self.OnCombatLog)
-    else
-        self:RegisterEvent("COMBAT_LOG_EVENT", self.OnCombatLogLegacy)
-    end
+    -- Forever restricts combat-log event registration to Blizzard UI code.
+    -- Do not probe it with RegisterEvent: even pcall cannot prevent the popup.
+    -- Kill rates and mob-XP attribution remain unavailable on this client.
 
     self:RefreshUI()
 end
@@ -409,10 +390,15 @@ function mod:OnDisable()
     self.updater:SetScript("OnUpdate", nil)
     self:Sample()
     self:ClearContext()
-    self.lastKillAt, self.questXPUntil, self.lastRepairCost = nil, nil, nil
+    self.questXPUntil, self.lastRepairCost = nil, nil
 end
 
 function mod:BuildConfigUI(parent, offset)
+    local width = parent:GetWidth() - 36
+    local windowWidth = (width - (#WINDOWS - 1) * 10) / #WINDOWS
+    local rowHeight = math.max(11, math.floor((parent:GetHeight() + offset - 220) / #ROWS))
+    local resetY = offset - 62 - #ROWS * rowHeight - 12
+    local longTermY = resetY - 48
     if self.db.window == nil then self.db.window = DEFAULT_WINDOW end
     if type(self.db.counters) ~= "table" then self.db.counters = {} end
     if type(self.db.samples) ~= "table" then self.db.samples = {} end
@@ -421,8 +407,8 @@ function mod:BuildConfigUI(parent, offset)
     local windowButtons = {}
     for i, window in ipairs(WINDOWS) do
         local button = CreateFrame("Button", "m_utilsStatsWindow" .. i, parent, "UIPanelButtonTemplate")
-        button:SetSize(84, 24)
-        button:SetPoint("TOPLEFT", 18 + (i - 1) * 90, offset)
+        button:SetSize(windowWidth, 28)
+        button:SetPoint("TOPLEFT", 18 + (i - 1) * (windowWidth + 10), offset)
         button:SetText(window.label)
         button:SetScript("OnClick", function()
             self.db.window = window.seconds
@@ -433,59 +419,61 @@ function mod:BuildConfigUI(parent, offset)
     self.windowButtons = windowButtons
 
     self.trackingLabel = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    self.trackingLabel:SetPoint("TOPLEFT", 18, offset - 32)
+    self.trackingLabel:SetPoint("TOPLEFT", 18, offset - 38)
     self.trackingLabel:SetText("Tracking for 0m 0s")
 
     self.rowValues = {}
     for i, row in ipairs(ROWS) do
-        local y = offset - 52 - (i - 1) * 11
-        local label = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        local y = offset - 62 - (i - 1) * rowHeight
+        local label = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
         label:SetPoint("TOPLEFT", 18, y)
+        label:SetWidth(math.floor(width * 0.6))
         label:SetJustifyH("LEFT")
         label:SetText(row.label)
 
-        local value = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        local value = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
         value:SetPoint("TOPRIGHT", -20, y)
-        value:SetWidth(200)
+        value:SetWidth(math.floor(width * 0.35))
         value:SetJustifyH("RIGHT")
         value:SetText(row.money and "0.00 g/hr" or "0.0/hr")
         self.rowValues[i] = value
     end
 
     local reset = CreateFrame("Button", "m_utilsStatsReset", parent, "UIPanelButtonTemplate")
-    reset:SetSize(100, 22)
-    reset:SetPoint("TOPLEFT", 18, offset - 257)
+    reset:SetSize(140, 28)
+    reset:SetPoint("TOPLEFT", 18, resetY)
     reset:SetText("Reset stats")
     reset:SetScript("OnClick", function() self:Reset() end)
 
     local longTermLabel = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    longTermLabel:SetPoint("TOPLEFT", 18, offset - 283)
+    longTermLabel:SetPoint("TOPLEFT", 18, longTermY)
+    longTermLabel:SetWidth(width - 260)
     longTermLabel:SetText("Long-term snapshots (every 2 days; kept forever)")
 
     local prev = CreateFrame("Button", "m_utilsStatsPrev", parent, "UIPanelButtonTemplate")
-    prev:SetSize(44, 18)
-    prev:SetPoint("TOPRIGHT", -56, offset - 280)
+    prev:SetSize(64, 26)
+    prev:SetPoint("TOPRIGHT", -92, longTermY + 4)
     prev:SetText("Prev")
     prev:SetScript("OnClick", function() self:ShiftSnapshot(-1) end)
 
     local nextButton = CreateFrame("Button", "m_utilsStatsNext", parent, "UIPanelButtonTemplate")
-    nextButton:SetSize(44, 18)
-    nextButton:SetPoint("TOPRIGHT", -4, offset - 280)
+    nextButton:SetSize(64, 26)
+    nextButton:SetPoint("TOPRIGHT", -18, longTermY + 4)
     nextButton:SetText("Next")
     nextButton:SetScript("OnClick", function() self:ShiftSnapshot(1) end)
 
     self.snapshotCount = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    self.snapshotCount:SetPoint("TOPRIGHT", -110, offset - 284)
+    self.snapshotCount:SetPoint("TOPRIGHT", -170, longTermY - 4)
     self.snapshotCount:SetJustifyH("RIGHT")
 
     self.snapshotLabel = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    self.snapshotLabel:SetPoint("TOPLEFT", 18, offset - 297)
-    self.snapshotLabel:SetWidth(500)
+    self.snapshotLabel:SetPoint("TOPLEFT", 18, longTermY - 34)
+    self.snapshotLabel:SetWidth(width)
     self.snapshotLabel:SetJustifyH("LEFT")
 
     self.snapshotProfessions = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    self.snapshotProfessions:SetPoint("TOPLEFT", 18, offset - 311)
-    self.snapshotProfessions:SetWidth(500)
+    self.snapshotProfessions:SetPoint("TOPLEFT", 18, longTermY - 58)
+    self.snapshotProfessions:SetWidth(width)
     self.snapshotProfessions:SetJustifyH("LEFT")
 
     self:RefreshUI()

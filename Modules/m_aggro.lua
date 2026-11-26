@@ -103,17 +103,9 @@ function mod:UpdateNameplateMarkers()
                 if entry and targetGUID == entry.targetGUID then
                     local marker = self.markers[plate]
                     if not marker then
-                        marker = self:TrackFrame(CreateFrame("Frame", nil, plate, "BackdropTemplate"))
+                        marker = self:TrackFrame(CreateFrame("Frame", nil, plate))
                         marker:SetSize(140, 22)
                         marker:EnableMouse(false)
-                        marker:SetBackdrop({
-                            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-                            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-                            tile = true, tileSize = 16, edgeSize = 8,
-                            insets = { left = 2, right = 2, top = 2, bottom = 2 },
-                        })
-                        marker:SetBackdropColor(0.15, 0, 0, 0.9)
-                        marker:SetBackdropBorderColor(1, 0.1, 0.1, 1)
                         marker.label = marker:CreateFontString(nil, "ARTWORK", "GameFontNormal")
                         marker.label:SetPoint("CENTER")
                         marker.label:SetSize(132, 20)
@@ -166,7 +158,7 @@ function mod:UpdateNameplateMarkers()
                             self.threatMarkers[plate] = threat
                         end
                         threat:ClearAllPoints()
-                        threat:SetPoint("LEFT", plate.UnitFrame or plate, "RIGHT", 2, 0)
+                        threat:SetPoint("BOTTOM", plate.UnitFrame or plate, "TOP", 0, 0)
                         threat.label:SetText(text)
                         threat.label:SetTextColor(r, g, b)
                         threat:Show()
@@ -322,6 +314,7 @@ end
 function mod:BuildConfigUI(parent, offset)
     local includeSelf = CreateFrame("CheckButton", "m_utilsAggroIncludeSelf", parent, "UICheckButtonTemplate")
     includeSelf:SetPoint("TOPLEFT", 18, offset)
+    includeSelf:SetSize(36, 36)
     _G.m_utilsAggroIncludeSelfText:SetText("Include yourself")
     includeSelf:SetChecked(self.db.includeSelf ~= false)
     includeSelf:SetScript("OnClick", function(check)
@@ -329,7 +322,8 @@ function mod:BuildConfigUI(parent, offset)
         if self.enabled then self:UpdateTargets() end
     end)
     local portraits = CreateFrame("CheckButton", "m_utilsAggroShowPortraits", parent, "UICheckButtonTemplate")
-    portraits:SetPoint("TOPLEFT", 18, offset - 32)
+    portraits:SetPoint("TOPLEFT", 18, offset - 44)
+    portraits:SetSize(36, 36)
     _G.m_utilsAggroShowPortraitsText:SetText("Show portrait panel")
     portraits:SetChecked(self.db.showPortraits ~= false)
     portraits:SetScript("OnClick", function(check)
@@ -337,16 +331,17 @@ function mod:BuildConfigUI(parent, offset)
         if self.enabled then self:UpdateTargets() end
     end)
     local highlight = CreateFrame("CheckButton", "m_utilsAggroHighlightOthers", parent, "UICheckButtonTemplate")
-    highlight:SetPoint("TOPLEFT", 18, offset - 64)
+    highlight:SetPoint("TOPLEFT", 18, offset - 88)
+    highlight:SetSize(36, 36)
     _G.m_utilsAggroHighlightOthersText:SetText("Highlight enemies targeting other party members")
     highlight:SetChecked(self.db.highlightOthers ~= false)
     highlight:SetScript("OnClick", function(check)
         self.db.highlightOthers = check:GetChecked() == true
         if self.enabled then self:UpdateTargets() end
     end)
-    local help = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    help:SetPoint("TOPLEFT", 24, offset - 104)
-    help:SetWidth(500)
+    local help = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    help:SetPoint("TOPLEFT", 24, offset - 136)
+    help:SetWidth(parent:GetWidth() - 48)
     help:SetJustifyH("LEFT")
     help:SetText("Red nameplate markers identify mobs attacking another party member and show their target. "
         .. "Mobs attacking you instead show how close you are to losing them: a percentage on your current "
