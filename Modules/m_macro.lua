@@ -8,8 +8,6 @@ local mod = addon:RegisterModule({
 })
 
 local presets = {
-    { name = "Autorun", description = "Toggles automatic running.",
-        icon = "Interface\\Icons\\Ability_Rogue_Sprint", body = "/run ToggleAutoRun()" },
     { name = "Skull", icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8",
         description = "Marks your mouseover or current target with a skull, subject to normal marking permissions.",
         body = '/run SetRaidTarget(UnitExists("mouseover") and "mouseover" or "target",8)' },
@@ -50,13 +48,15 @@ local presets = {
         description = "Managed macro: selects the healing potion or Healthstone with the greatest average healing. Updates outside combat." },
     { name = "BestManaPotion", consumable = true,
         description = "Managed macro: selects the mana potion with the greatest average mana restoration. Updates outside combat." },
+    { name = "BestHealthstone", consumable = true,
+        description = "Managed macro: selects the usable Healthstone with the greatest healing. Never selects healing potions. Updates outside combat." },
 }
 
 local presetGroups = {
-    { name = "Util", presets = { 13, 2, 1, 3 } },
-    { name = "Spell", presets = { 4, 5, 6, 7, 9, 10 } },
-    { name = "Consumables", presets = { 8, 11, 12, 18, 19 } },
-    { name = "Equipment", presets = { 14, 15, 16, 17 } },
+    { name = "Util", presets = { 12, 1, 2 } },
+    { name = "Spell", presets = { 3, 4, 5, 6, 8, 9 } },
+    { name = "Consumables", presets = { 7, 10, 11, 17, 18, 19 } },
+    { name = "Equipment", presets = { 13, 14, 15, 16 } },
 }
 
 function mod:AddMacro(scope, name, body, iconPath)

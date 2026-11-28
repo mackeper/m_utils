@@ -2,7 +2,7 @@ local addon = _G.m_utils
 if not addon then return end
 local mod = addon:GetModule("m_macro")
 
-local kinds = { "BestFood", "BestDrink", "BestHpPotion", "BestManaPotion" }
+local kinds = { "BestFood", "BestDrink", "BestHpPotion", "BestManaPotion", "BestHealthstone" }
 
 -- Classic Healthstone ranks, including both Improved Healthstone variants.
 local healthstones = {
@@ -93,6 +93,7 @@ function mod:FindBestConsumables(level)
                     local health, mana, wellFed = Restoration(bag, slot, instant)
                     local amounts = instant and { BestHpPotion = health, BestManaPotion = mana }
                         or { BestFood = health, BestDrink = mana }
+                    if healthstones[item.itemID] then amounts.BestHealthstone = health end
                     for kind, amount in pairs(amounts) do
                         local current = best[kind]
                         local preferred = kind == "BestFood" and wellFed

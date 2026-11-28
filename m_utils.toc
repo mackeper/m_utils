@@ -20,3 +20,7 @@ Modules/m_macro.lua
 Modules/MacroBuilder.lua
 Modules/MacroConsumables.lua
 Modules/MacroEquipment.lua
+Modules/m_professions.lua
+Modules/FishingRod.lua
+Modules/FishingSession.lua
+Modules/ProfessionEnchanting.lua

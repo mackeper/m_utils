@@ -35,6 +35,8 @@ function Frame:IsVisible()
 end
 function Frame:SetChecked(value) self.checked = value end
 function Frame:GetChecked() return self.checked end
+function Frame:SetEnabled(enabled) self.enabled = enabled end
+function Frame:IsEnabled() return self.enabled ~= false end
 function Frame:LockHighlight() self.highlighted = true end
 function Frame:UnlockHighlight() self.highlighted = false end
 function Frame:SetText(value) self.text = value end
@@ -45,6 +47,13 @@ function Frame:GetText() return self.text end
 function Frame:SetFocus() self.focused = true end
 function Frame:ClearFocus() self.focused = false end
 function Frame:SetCursorPosition(position) self.cursorPosition = position end
+function Frame:SetAttribute(name, value)
+    self.attributes = self.attributes or {}
+    self.attributes[name] = value
+end
+function Frame:GetAttribute(name) return self.attributes and self.attributes[name] end
+function Frame:EnableKeyboard(enabled) self.keyboardEnabled = enabled end
+function Frame:SetPropagateKeyboardInput(enabled) self.propagateKeyboard = enabled end
 function Frame:SetDefaultText(text) self.defaultText = text end
 function Frame:SetupMenu(generator) self.menuGenerator = generator end
 function Frame:SetTexture(value) self.textureID = value end
@@ -67,6 +76,7 @@ function Frame:SetSize(w, h) self.width, self.height = w, h end
 function Frame:SetWidth(w) self.width = w end
 function Frame:GetWidth() return self.width or 0 end
 function Frame:GetHeight() return self.height or 0 end
+function Frame:SetScale(value) self.scale = value end
 function Frame:GetEffectiveScale() return self.scale or 1 end
 function Frame:GetCenter() return self.centerX or 960, self.centerY or 420 end
 function Frame:StartMoving() self.moving = true end
@@ -89,7 +99,7 @@ end
 local function noop() end
 for _, name in ipairs({ "RegisterForDrag", "SetBackdropColor",
     "SetBackdropBorderColor", "SetTextColor", "SetAllPoints", "ClearAllPoints",
-    "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetFrameStrata",
+    "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetFrameStrata", "SetWordWrap",
     "RegisterForClicks", "SetHighlightTexture", "SetFrameLevel" }) do
     Frame[name] = noop
 end
@@ -712,7 +722,7 @@ assert(#memberIcons() == 2, "Switching to a smaller group left stale icons")
 m_utilsBuffGroupDelete.scripts.OnClick()
 assert(#missing:GetGroups() == 3)
 assert(not groupCheck(4), "Deleted group remained on the main page")
-assert(not m_utilsBuffGroupTab4:IsShown() and m_utilsBuffGroupTab3.highlighted)
+assert(m_utilsBuffGroupTab4.preset and m_utilsBuffGroupTab4.text ~= "Renamed" and m_utilsBuffGroupTab3.highlighted)
 -- The sidebar scrolls to distant selections and reindexes after middle deletion.
 local groupsBeforeSidebarTest = missing.db.groups
 local manyGroups = {}
@@ -731,10 +741,10 @@ assert(m_utilsBuffGroupTabsScroll:GetVerticalScroll() == 0)
 m_utilsBuffGroupTab2.scripts.OnClick(m_utilsBuffGroupTab2)
 m_utilsBuffGroupDelete.scripts.OnClick()
 assert(m_utilsBuffGroupTab2.text == "Warlock armor" and m_utilsBuffGroupTab2.highlighted)
-assert(not m_utilsBuffGroupTab23:IsShown())
+assert(m_utilsBuffGroupTab22.text == "Extra 20" and m_utilsBuffGroupTab23.preset)
 missing.db.groups = groupsBeforeSidebarTest
 m_utilsBuffGroupNew.scripts.OnClick()
-assert(not m_utilsBuffGroupTab4:IsShown())
+assert(m_utilsBuffGroupTab4.preset and not m_utilsBuffGroupTab23:IsShown())
 m_utilsBuffGroupTab3.scripts.OnClick(m_utilsBuffGroupTab3)
 m_utilsBuffGroupClose.scripts.OnClick()
 assert(not m_utilsBuffGroupEditor:IsShown())
@@ -876,9 +886,9 @@ for line in io.lines("m_utils.toc") do
     if path then load(path) end
 end
 assert(perCharacterVariables and not accountVariables, "Settings are not declared per-character")
-assert(#m_utils:GetModules() == 7 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
+assert(#m_utils:GetModules() == 8 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
     and m_utils:GetModule("m_aggro") and m_utils:GetModule("m_stats") and m_utils:GetModule("m_frames")
-    and m_utils:GetModule("m_flight") and m_utils:GetModule("m_macro"))
+    and m_utils:GetModule("m_flight") and m_utils:GetModule("m_macro") and m_utils:GetModule("m_professions"))
 assert(not m_utils:GetModule("Example"), "Example template loaded in production")
 -- Seed the client color before the module first paints the bars.
 PlayerFrame.healthbar:SetStatusBarColor(0, 1, 0, 1)
@@ -893,6 +903,7 @@ assert(m_utilsConfigTab4.text == "m_stats")
 assert(m_utilsConfigTab5.text == "m_frames")
 assert(m_utilsConfigTab6.text == "m_flight")
 assert(m_utilsConfigTab7.text == "m_macro")
+assert(m_utilsConfigTab8.text == "m_professions")
 assert(loadfile("tests/config_layout.lua"))({ addon = m_utils, frames = frames })
 assert(loadfile("tests/frames.lua"))({
     mod = m_utils:GetModule("m_frames"), addon = m_utils, fire = fire,
@@ -1058,6 +1069,21 @@ assert(loadfile("tests/macro_equipment.lua"))({
     reload = reloadMacros, fire = fire, lastMessageContains = lastMessageContains,
     selectPreset = selectPreset,
 })
+local function reloadProfessions(db)
+    frames, m_utilsDB = {}, db
+    load("Core.lua")
+    load("Config.lua")
+    load("Modules/m_professions.lua")
+    load("Modules/FishingRod.lua")
+    load("Modules/FishingSession.lua")
+    load("Modules/ProfessionEnchanting.lua")
+    fire("ADDON_LOADED", "m_utils")
+    fire("PLAYER_LOGIN")
+    return m_utils:GetModule("m_professions"), m_utils
+end
+assert(loadfile("tests/professions.lua"))({ fire = fire, reload = reloadProfessions })
+assert(loadfile("tests/fishing_rod.lua"))({ fire = fire, reload = reloadProfessions })
+assert(loadfile("tests/enchanting.lua"))({ fire = fire, reload = reloadProfessions })
 
 print = output
-print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, party buffs, presets, Blizzard discovery, conditions, minimap icon, party aggro, stats, frames, flight timer, macros, macro builder, best food/drink/potions, and bound equipment")
+print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, party buffs, presets, Blizzard discovery, conditions, minimap icon, party aggro, stats, frames, flight timer, macros, macro builder, best food/drink/potions, bound equipment, one-button fishing, fishing sessions, and disenchant tooltips")

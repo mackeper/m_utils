@@ -3,14 +3,13 @@ local mod, addon = test.mod, test.addon
 local SelectPreset = test.selectPreset
 local spellPresetNames = { "Spell", "Mouseover spell", "Interrupt spell", "Cancel aura",
     "Use item", "Pet attack spell", "Cursor spell" }
-local account = { { name = "Sit", body = "/sit" } }
+local account = { { name = "Existing", body = "/sit" } }
 local character = {}
 local combat, failure, writes = false, nil, 0
 local oldCombat = InCombatLockdown
 local oldPickup = PickupMacro
 local oldFileID, oldEdit = GetFileIDFromPath, EditMacro
 local icons = {
-    ["Interface\\Icons\\Ability_Rogue_Sprint"] = 100001,
     ["Interface\\TargetingFrame\\UI-RaidTargetingIcon_8"] = 100002,
     ["Interface\\Minimap\\UI-Minimap-Ping-Center"] = 100003,
     ["Interface\\Icons\\Spell_Nature_Sleep"] = 100004,
@@ -51,7 +50,7 @@ end
 
 assert(mod.enabled and writes == 0, "Enabling created macros automatically")
 assert(next(mod._slashKeys) == nil, "Macro module registered a slash command")
-local sit = account[1]
+local existing = account[1]
 assert(m_utilsMacroName:GetText() == "" and m_utilsMacroBody:GetText() == "")
 assert(m_utilsMacroBody.parent.child == m_utilsMacroBody)
 local oldShowMacroFrame, opened = ShowMacroFrame, 0
@@ -64,21 +63,21 @@ assert(m_utilsMacroOpenWoW.point[1] == "TOPRIGHT"
 m_utilsMacroOpenWoW.scripts.OnClick()
 assert(opened == 1 and writes == 0 and pickups == 0, "Opening WoW macros changed addon macros")
 ShowMacroFrame = oldShowMacroFrame
-SelectPreset("Autorun")
-assert(m_utilsMacroName:GetText() == "Autorun")
-assert(m_utilsMacroBody:GetText() == "/run ToggleAutoRun()")
+SelectPreset("Sit")
+assert(m_utilsMacroName:GetText() == "Sit")
+assert(m_utilsMacroBody:GetText() == "/sit")
 assert(writes == 0, "Preview created a macro")
 assert(pickups == 0, "Preview put a macro on the cursor")
 m_utilsMacroAddAccount.scripts.OnClick()
-assert(account[2].name == "Autorun" and account[2].body == "/run ToggleAutoRun()")
-assert(account[2].icon == 100001, "Autorun did not receive its running icon")
+assert(account[2].name == "Sit" and account[2].body == "/sit")
+assert(account[2].icon == 100004, "Sit did not receive its resting icon")
 assert(#character == 0 and writes == 1)
 assert(picked == 2 and pickups == 1, "Account macro was not put on the cursor")
 account[2].icon = 134400 -- upgrade existing macros that still have the default icon
 m_utilsMacroAddAccount.scripts.OnClick()
 assert(writes == 1, "Repeated addition consumed a slot")
 assert(picked == 2 and pickups == 2, "Existing identical macro was not put on the cursor")
-assert(account[2].icon == 100001 and account[2].body == "/run ToggleAutoRun()")
+assert(account[2].icon == 100004 and account[2].body == "/sit")
 test.lastMessageContains("already exists")
 account[2].icon = 135432
 m_utilsMacroAddAccount.scripts.OnClick()
@@ -136,7 +135,7 @@ assert(account[4].name == "Ping" and account[4].body == pingBody)
 assert(account[4].icon == 100003, "Ping did not receive the ping marker icon")
 before = writes
 Reject("account", "Extra", "/sit", "No free account")
-assert(account[1] == sit and sit.body == "/sit", "Existing Sit macro changed")
+assert(account[1] == existing and existing.body == "/sit", "Existing macro changed")
 
 assert(addon:DisableModule(mod))
 local priorPickups = pickups
@@ -153,7 +152,7 @@ assert(writes == before)
 local firstDB, firstCharacter = m_utilsDB, character
 mod, addon = test.reload(firstDB)
 assert(mod.enabled and writes == before and #character == 2)
-assert(mod:AddMacro("account", "Autorun", account[2].body) == 2 and writes == before)
+assert(mod:AddMacro("account", "Sit", account[2].body) == 2 and writes == before)
 character = {}
 mod, addon = test.reload(nil)
 assert(mod.enabled and #account == 4 and #character == 0 and writes == before)
@@ -230,9 +229,9 @@ for _, case in ipairs(newPresets) do
         "Clearing the input did not restore the selected preset's placeholder")
     assert(writes == spellWrites, "Live preview created a macro")
 end
-SelectPreset("Autorun")
+SelectPreset("Sit")
 SetArgument("Unrelated name")
-assert(m_utilsMacroName:GetText() == "Autorun" and m_utilsMacroBody:GetText() == "/run ToggleAutoRun()",
+assert(m_utilsMacroName:GetText() == "Sit" and m_utilsMacroBody:GetText() == "/sit",
     "Argument edits changed a preset without an argument")
 assert(m_utilsMacroSettingsScroll.child == m_utilsMacroSettings)
 assert(m_utilsMacroSettingsScroll.height == m_utilsMacroSettingsScroll.parent.height - 154,
@@ -248,9 +247,9 @@ assert(m_utilsMacroAddCharacter.point[2] + m_utilsMacroAddCharacter.width == set
 assert(m_utilsMacroAddAccount.point[3] <= m_utilsMacroBody.parent.point[3] - m_utilsMacroBody.height - 8,
     "Macro add buttons overlap the editor")
 local expectedGroups = {
-    { "Util", { "Sit", "Skull", "Autorun", "Ping" } },
+    { "Util", { "Sit", "Skull", "Ping" } },
     { "Spell", { "Spell", "Mouseover spell", "Interrupt spell", "Cancel aura", "Pet attack spell", "Cursor spell" } },
-    { "Consumables", { "Use item", "BestFood", "BestDrink", "BestHpPotion", "BestManaPotion" } },
+    { "Consumables", { "Use item", "BestFood", "BestDrink", "BestHpPotion", "BestManaPotion", "BestHealthstone" } },
     { "Equipment", { "Best1HandShield", "Best2Hand", "Best1HandOffhand", "BestStaff" } },
 }
 local menuWrites, menuPickups = writes, pickups
@@ -273,6 +272,7 @@ for index, group in ipairs(expectedGroups) do
     assert(dropdown.point[2] + dropdown.width <= categories.width)
     assert(dropdown.point[3] - dropdown.height >= -categories.height)
     for position, entry in ipairs(menu.entries) do
+        assert(entry.text ~= "Autorun", "Protected autorun action is offered as a macro preset")
         assert(entry.text == group[2][position], "Preset order or category changed")
         local tooltip = { lines = {} }
         function tooltip:SetText(text) self.title = text end

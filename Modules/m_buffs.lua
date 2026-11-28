@@ -796,15 +796,9 @@ function mod:BuildGroupPicker(parent, selectEntry)
         scroll:SetVerticalScroll(0)
         status:SetText(count == 0 and #entries > 0 and "No matching entries." or message)
     end
-    function picker:Open(blizzard)
-        if blizzard then
-            entries, message = addon.BuffPresets.GetBlizzardBuffs()
-            title:SetText("Blizzard buffs — select a spell to preview")
-        else
-            entries = mod:GetGroupPresets()
-            message = "Select a preset to preview its members. Nothing is added or tracked until you save."
-            title:SetText("Add preset — select a group to preview")
-        end
+    function picker:Open()
+        entries, message = addon.BuffPresets.GetBlizzardBuffs()
+        title:SetText("Blizzard buffs — select a spell to preview")
         search:SetText("")
         Refresh()
         self:Show()
@@ -938,37 +932,59 @@ function mod:BuildGroupEditor(parent)
     local status = Label("Save before switching groups. New groups are not tracked by default.", contentX, -height + 88)
     status:SetWidth(contentWidth)
     status:SetJustifyH("LEFT")
-    local index
-    local function Refresh(selected)
+    local index, resetPreset, reset
+    local function Refresh(selected, selectedPreset)
         local groups = self:GetGroups(self:CurrentParty())
         index = selected
-        local group = index and groups[index]
-        counter:SetText(group and ("Group " .. index .. " of " .. #groups) or "New group")
+        local group = index and groups[index] or selectedPreset
+        counter:SetText(index and ("Group " .. index .. " of " .. #groups) or (selectedPreset and "Preset" or "New group"))
         name:SetText(group and group.name or "")
         members = UniqueMembers(group and group.ids or {})
         RefreshMembers()
         scroll:SetVerticalScroll(0)
         tracked:SetChecked(group and group.tracked == true or false)
         name:ClearFocus()
-        status:SetText("Save before switching groups. New groups are not tracked by default.")
+        status:SetText(selectedPreset
+            and (selectedPreset.description .. " Choose Track this group, then Save.")
+            or "Save before switching groups. New groups are not tracked by default.")
+        -- Unsaved presets are sidebar choices, not saved/tracked rules. A saved
+        -- group with the same name takes its place without overwriting edits.
+        local entries, names = {}, {}
         for i, savedGroup in ipairs(groups) do
+            entries[#entries + 1] = { name = savedGroup.name, index = i }
+            names[savedGroup.name] = true
+            if savedGroup.preset then names[savedGroup.preset] = true end
+        end
+        resetPreset = nil
+        for _, preset in ipairs(self:GetGroupPresets()) do
+            if group and preset.name == (group.preset or group.name) then resetPreset = preset end
+            if not names[preset.name] then entries[#entries + 1] = { name = preset.name, preset = preset } end
+        end
+        reset:SetEnabled(resetPreset ~= nil)
+        local selectedRow
+        for i, entry in ipairs(entries) do
             local tab = tabs[i]
             if not tab then
                 tab = CreateFrame("Button", "m_utilsBuffGroupTab" .. i, groupContent, "UIPanelButtonTemplate")
                 tab:SetPoint("TOPLEFT", 0, -(i - 1) * 32)
                 tab:SetSize(sidebarWidth, 28)
-                tab.groupIndex = i
-                tab:SetScript("OnClick", function(button) Refresh(button.groupIndex) end)
+                tab:SetScript("OnClick", function(button) Refresh(button.groupIndex, button.preset) end)
                 tabs[i] = tab
             end
-            tab:SetText(savedGroup.name)
-            if i == index then tab:LockHighlight() else tab:UnlockHighlight() end
+            tab.groupIndex, tab.preset = entry.index, entry.preset
+            tab:SetText(entry.name)
+            if (index and entry.index == index) or (selectedPreset and entry.preset and entry.name == selectedPreset.name) then
+                tab:LockHighlight()
+                selectedRow = i
+            else
+                tab:UnlockHighlight()
+            end
             tab:Show()
         end
-        for i = #groups + 1, #tabs do tabs[i]:Hide() end
-        groupContent:SetSize(sidebarWidth, math.max(1, #groups * 32))
-        if index then
-            local top, current = (index - 1) * 32, groupScroll:GetVerticalScroll()
+        for i = #entries + 1, #tabs do tabs[i]:Hide() end
+        groupContent:SetSize(sidebarWidth, math.max(1, #entries * 32))
+        if selectedRow then
+            local top, current = (selectedRow - 1) * 32, groupScroll:GetVerticalScroll()
             if top < current then
                 groupScroll:SetVerticalScroll(top)
             elseif top + 28 > current + groupScroll:GetHeight() then
@@ -992,12 +1008,21 @@ function mod:BuildGroupEditor(parent)
             Refresh(count > 0 and math.min(index, count) or nil)
         end
     end)
-    Button("m_utilsBuffGroupPreset", "Add preset", contentX + 196, -72, 130, function() picker:Open(false) end)
-    Button("m_utilsBuffGroupBlizzard", "Blizzard buffs", contentX + 334, -72, 170, function() picker:Open(true) end)
+    reset = Button("m_utilsBuffGroupReset", "Reset", contentX + 196, -72, 90, function()
+        if not resetPreset then return end
+        name:SetText(resetPreset.name)
+        members = UniqueMembers(resetPreset.ids)
+        RefreshMembers()
+        scroll:SetVerticalScroll(0)
+        status:SetText("Preset name and members reset in the draft. Save to apply; tracking and conditions are unchanged.")
+    end)
+    reset:SetEnabled(false)
+    Button("m_utilsBuffGroupBlizzard", "Blizzard buffs", contentX + 294, -72, 170, function() picker:Open() end)
     Button("m_utilsBuffGroupSave", "Save", width - 330, -height + 40, 140, function()
         local saved, err = self:SaveGroup(index, name:GetText(), table.concat(members, ", "),
             tracked:GetChecked(), self:CurrentParty())
         if saved then
+            self:GetGroups(self:CurrentParty())[saved].preset = resetPreset and resetPreset.name or nil
             Refresh(saved)
             status:SetText("Group saved.")
         else
@@ -1012,7 +1037,10 @@ function mod:BuildGroupEditor(parent)
         name:ClearFocus()
         GameTooltip:Hide()
     end)
-    editor:SetScript("OnShow", function() Refresh(#self:GetGroups(self:CurrentParty()) > 0 and 1 or nil) end)
+    editor:SetScript("OnShow", function()
+        if #self:GetGroups(self:CurrentParty()) > 0 then Refresh(1)
+        else Refresh(nil, self:GetGroupPresets()[1]) end
+    end)
     return editor
 end
 

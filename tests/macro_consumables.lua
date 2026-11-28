@@ -261,6 +261,7 @@ local best = mod:FindBestConsumables()
 assert(best.BestHpPotion.id == 2200 and best.BestHpPotion.amount == 1400,
     "Healing potions were not ranked by average restoration")
 assert(best.BestManaPotion.id == 3800 and best.BestManaPotion.amount == 1900)
+assert(best.BestHealthstone.id == 9421, "Healthstone-only selection chose a stronger healing potion")
 assert(best.BestFood.id == 100 and best.BestDrink.id == 200, "Potions contaminated food/drink selection")
 assert(requested[3500], "Uncached potion data was not requested")
 local potionCreates = creates
@@ -320,6 +321,7 @@ for _, id in ipairs({ 5512, 5511, 5509, 5510, 9421,
     bags[0] = { Slot(id) }
     best = mod:FindBestConsumables()
     assert(best.BestHpPotion.id == id and not best.BestManaPotion, "Missed Healthstone " .. id)
+    assert(best.BestHealthstone.id == id, "Healthstone-only selection missed rank " .. id)
 end
 items[3500].unloaded = false
 bags[0] = { Slot(3500) }
@@ -336,6 +338,52 @@ assert(edits == unchanged, "Disabled module updated potion macros")
 assert(addon:EnableModule(mod))
 assert(account[hpIndex].body == Body("BestHpPotion") and character[manaIndex].body == Body("BestManaPotion"))
 assert(creates == potionCreates + 2 and next(mod._slashKeys) == nil)
+
+-- The separate Healthstone preset uses the same creation, ownership, and
+-- outside-combat updates, but never falls back to a healing potion.
+items[9421].text = "Use: Instantly restores 1200 life."
+items[19013].text = "Use: Instantly restores 1440 life."
+bags[0] = { Slot(2200), Slot(9421), Slot(3100) }
+local stoneCreates = creates
+test.selectPreset("BestHealthstone")
+assert(m_utilsMacroName:GetText() == "BestHealthstone"
+    and m_utilsMacroBody:GetText() == Body("BestHealthstone", 9421))
+assert(creates == stoneCreates, "Healthstone preview created a macro")
+bags[0][4] = Slot(19013)
+m_utilsMacroAddAccount.scripts.OnClick()
+local stoneIndex = #account
+assert(account[stoneIndex].body == Body("BestHealthstone", 19013) and picked == stoneIndex,
+    "Healthstone creation did not refresh the stale preview")
+m_utilsMacroAddCharacter.scripts.OnClick()
+local characterStoneIndex = #character
+assert(character[characterStoneIndex].body == Body("BestHealthstone", 19013)
+    and picked == MAX_ACCOUNT_MACROS + characterStoneIndex)
+assert(creates == stoneCreates + 2)
+account[stoneIndex].name = "Stone"
+account[#account + 1] = { name = "Edited stone", body = Body("BestHealthstone", 9421) .. "\n/say custom" }
+unchanged = edits
+test.fire("BAG_UPDATE_DELAYED")
+assert(edits == unchanged, "Unchanged Healthstone selection rewrote macros")
+combat = true
+bags[0] = { Slot(2200) }
+priorScans = scans
+test.fire("BAG_UPDATE_DELAYED")
+test.selectPreset("BestHealthstone")
+assert(scans == priorScans and edits == unchanged
+    and m_utilsMacroBody:GetText() == Body("BestHealthstone", 19013))
+combat = false
+test.fire("PLAYER_REGEN_ENABLED")
+assert(account[stoneIndex].body == Body("BestHealthstone")
+    and character[characterStoneIndex].body == Body("BestHealthstone"),
+    "Missing Healthstones fell back to a potion")
+assert(account[stoneIndex].name == "Stone" and account[#account].body:find("/say custom", 1, true))
+bags[0] = { Slot(9421), Slot(19013, true), Slot(2200) }
+test.fire("BAG_UPDATE_DELAYED")
+assert(account[stoneIndex].body == Body("BestHealthstone", 9421), "Locked Healthstone was selected")
+bags[0][2].isLocked = false
+test.fire("BAG_UPDATE_DELAYED")
+assert(account[stoneIndex].body == Body("BestHealthstone", 19013))
+assert(creates == stoneCreates + 2 and next(mod._slashKeys) == nil)
 
 C_Container, C_Item, C_TooltipInfo = oldContainer, oldItem, oldTooltip
 UnitLevel, InCombatLockdown = oldLevel, oldCombat

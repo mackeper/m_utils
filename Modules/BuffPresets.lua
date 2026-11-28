@@ -25,6 +25,9 @@ local presets = {
         description = "Shadow Protection or Prayer of Shadow Protection." },
     { name = "Mark of the Wild", ids = { 1126, 21849 },
         description = "Mark of the Wild or Gift of the Wild." },
+    -- https://www.wowhead.com/forever/spell=19705/well-fed
+    { name = "Well Fed", ids = { 19705 },
+        description = "Any food buff with the same localized name as Well Fed, regardless of spell ID or stat bonus." },
 }
 
 local catalog = {}

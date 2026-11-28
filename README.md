@@ -26,6 +26,10 @@ m_utils/
     MacroBuilder.lua       <- gameplay command/condition building blocks
     MacroConsumables.lua   <- managed food/drink/potion selection and updates
     MacroEquipment.lua     <- bound-only weapon/shield/caster off-hand selection
+    m_professions.lua       <- Fishing/Enchanting subtabs and one-key fishing
+    FishingRod.lua          <- fishing-bonus ranking and safe rod equipment
+    FishingSession.lua      <- current fishing-session timer and catch totals
+    ProfessionEnchanting.lua <- expected material values in item tooltips
 ```
 
 ## Using it
@@ -169,25 +173,28 @@ Enabled by default, but never creates macros automatically. Open `/mutils` and
 select **m_macro**. The **Predefined macros** subtab keeps the preset workflow;
 **Macro builder** provides category dropdowns for gameplay commands and conditions. Each subtab
 keeps its own editable draft while switching (drafts are not saved across reloads).
-Choose **Autorun**, **Skull**, or **Ping** in **Predefined macros** to preview a preset,
+Choose **Sit**, **Skull**, or **Ping** in **Predefined macros** to preview a preset,
 or type your own name and multiline body. Then click **Add to account** (shared
 across your characters) or **Add to character** (current character only).
 The added macro is placed on your cursor: click an action-bar slot to place it,
 or right-click to cancel placement. Re-adding an identical macro picks up the
 existing macro without creating another copy.
-Presets are grouped under **Util** (Sit, Skull, Autorun, Ping), **Spell**
+Presets are grouped under **Util** (Sit, Skull, Ping), **Spell**
 (casting and aura presets), **Consumables** (Use item, BestFood, BestDrink,
-BestHpPotion, BestManaPotion), and
+BestHpPotion, BestManaPotion, BestHealthstone), and
 **Equipment** (the four bound-equipment presets below).
 Each category uses the same compact dropdown style as the builder. Hover an
 entry for its description; selecting it only fills the editable preview.
 **Open WoW macros**, right-aligned beside the module heading, opens Blizzard's
 macro window using the same entry point as `/macro`.
 Names can contain up to 16 characters; bodies can contain up to 255 bytes.
-Autorun uses a running icon, Skull uses the raid skull marker, Ping uses
+Skull uses the raid skull marker, Ping uses
 the minimap ping marker, and Sit uses a resting icon. Re-adding an identical utility macro upgrades its
 default question-mark icon but preserves custom icons. Other macros keep the
 question-mark icon for automatic spell/item icons. You can change icons in `/macro`.
+Autorun requires WoW's **Toggle Autorun** key binding (default: Num Lock);
+`/run ToggleAutoRun()` is blocked by the client's protected-action restrictions.
+Previously created Autorun macros are not changed or deleted; remove them in `/macro`.
 
 Click any spell/item preset to preview it immediately. If **Spell or item name**
 is empty, the preview uses `SPELL_NAME` or `ITEM_NAME`. Changing or selecting a
@@ -320,6 +327,14 @@ normal cooldowns apply. It does not switch to a weaker item on cooldown or
 reselect after an item is depleted during combat. Selection refreshes afterward.
 With no suitable item, it becomes a harmless `/stopmacro`.
 
+#### BestHealthstone
+
+Select **BestHealthstone** under **Consumables** for a Healthstone-only macro.
+It chooses the carried usable Healthstone with the greatest healing, including
+all Classic ranks and Improved Healthstone variants. Healing potions are never
+selected, even if stronger. It uses the same managed-macro updates and creation
+workflow as the potion presets, and becomes `/stopmacro` when none is available.
+
 #### Bound-equipment presets
 
 Choose a preset in **Equipment**, then **Add to account** or **Add to character**:
@@ -358,6 +373,134 @@ bag, equipment, level, login, and item-data updates. The same marker/unchanged-b
 ownership rules apply as for BestFood/BestDrink. They require **m_macro** enabled
 to equip anything; refreshing, creating, or previewing a macro never equips gear.
 
+### m_professions
+
+Disabled by default. The module contains **Fishing** and **Enchanting** subtabs;
+switching pages does not enable/disable either feature or change settings.
+The module's main enable checkbox controls both.
+
+#### Fishing
+
+In `/mutils` → **m_professions** → **Fishing**, click the fishing-key
+button and press a keyboard key or modifier combination (for example `CTRL-G`).
+**Escape** cancels capture; **Clear key** removes the assignment. No key is
+assigned by default, and normal permanent bindings are never rewritten.
+
+Enable the module, learn Fishing, and carry a usable fishing rod:
+
+1. If needed, press your key to equip the best usable bound or non-bindable rod.
+2. Press again to cast, or cast immediately if the best rod is already equipped.
+3. When you see/hear the bobber splash, press the same key to reel in.
+4. Finish looting normally, then press again for the next cast.
+
+Rods are ranked by their permanent Fishing bonus, read from English tooltips;
+temporary lures do not affect ranking. Ties keep the equipped rod.
+Non-bindable rods, such as ordinary white fishing poles, can be equipped even
+though they are not soulbound. **Unbound rods that can become soulbound must be
+equipped manually**, including duplicate copies of a bound rod. Unknown binding
+types are not allowed unless the item is already bound.
+Each equipment press reselects and verifies the exact item's binding safety and GUID,
+and only changes gear outside combat. Polling and settings never equip anything.
+Level and red-tooltip requirements are respected, locked rods are skipped, and
+normal equipment/bag-space restrictions still apply. Your original weapons are
+not restored automatically.
+
+Your first Fishing cast opens a draggable **Fishing session** frame, including
+when casting from a normal action bar without a configured fishing key.
+It lists collected items with icons, quantities, and elapsed time since the first cast,
+including breaks between casts. Only collected fishing loot counts; unrelated
+loot and items left in the loot window are excluded. The item list scrolls.
+The frame displays at 70% scale and shows Fishing skill as **16/125 (+6)**: current base skill,
+skill cap, and skill gained since the first cast, excluding equipment and lure bonuses.
+Click **End session** to clear the totals and hide the frame; the next cast
+starts a fresh session. Removing your pole does not end it. Disabling the module
+hides the frame and stops collecting catches until re-enabled, without clearing
+the session or pausing elapsed time. Sessions are not saved across reloads or logouts.
+
+Hover an item's icon or row for the standard item tooltip, like hovering in a bag.
+Each row shows that item's total vendor value and, when available, auction
+estimate for the caught quantity. Prices use gold, silver, and copper icons.
+
+**Tightly Sealed Trunks** caught during the current session are tracked by item
+instance. When you collect the first item from one, the trunk is removed from
+the session totals and replaced by its collected contents, including their
+vendor and auction values. Opening and closing without collecting anything
+keeps the unopened trunk counted. Partially looted trunks can be reopened
+without subtracting the trunk twice. Older trunks and unrelated containers
+are excluded; opening and looting remain manual.
+
+The frame shows the total **vendor value** of collected items. If Auctionator's
+pricing API is available, it also shows an **estimated auction value** using its
+saved per-item prices multiplied by caught quantities. The item count, vendor
+total, and auction total appear directly above their matching table headers.
+These are alternative
+valuations, not combined income; the auction estimate excludes fees and deposits
+and does not guarantee a sale. No auction scans are started. Missing prices are
+excluded, with partial totals marked **\*** and missing row prices shown as
+**Unpriced**; uncached vendor data and
+Auctionator price changes refresh automatically.
+
+The key is temporarily borrowed with Fishing learned and either a pole equipped
+or an eligible bound or non-bindable rod in your bags. Typing, clearing the key, removing all
+eligible rods, or disabling the module releases
+the override. Combat releases it through a secure state driver; protected
+cleanup waits until combat ends, even if the module was disabled meanwhile.
+Key choices save per character.
+
+Casts use a secure action button; reeling uses the game's `INTERACTTARGET`
+binding. Soft-interact settings are temporarily adjusted while fishing so the
+game can select the bobber, then restored. A newer setting changed by you or
+another addon is not overwritten on restoration. Saved originals also allow
+cleanup after `/reload` or a normal logout; a crash cannot guarantee saving them.
+
+**Every equip, cast, and reel requires your own keypress.** This does not detect bites,
+fish automatically, apply lures, change sound, or enable auto-loot.
+Face the bobber: soft targeting can choose another nearby object, and normal
+interaction-range restrictions still apply.
+
+Implementation references:
+[KW One-Button Fishing](https://github.com/Krool/KroolWorldForever/blob/main/docs/features/fishing.md)
+and [One Button Fishing](https://www.curseforge.com/wow/addons/one-button-fishing)
+document the secure cast/temporary interact-binding approach on Forever 1.60.1.
+Actual bobber interaction and secure input behavior still require in-game testing.
+
+#### Enchanting
+
+With **m_professions** enabled, hovering disenchantable weapons or armor adds an
+**Expected disenchant (est.)** line to the normal item tooltip and clicked item links.
+The value is per item, using Auctionator's saved material prices:
+
+`expected value = sum(probability × quantity × material unit price)`
+
+There is **no Auction House cut**, setup/salvager cost, item purchase cost, or
+Arcane Salvager yield bonus in this estimate. It is the expected market value of
+ordinary disenchant materials, not guaranteed proceeds or profit.
+
+Drop probabilities come from the installed Auctionator's
+`Constants.DisenchantingProbability` tables, selected by the item's detailed
+item level, quality, and weapon/armor class. Separate quantity outcomes are
+weighted individually and combined by material; required character level is
+not used. Only Era materials are accepted, so later-expansion rows in the
+shared Auctionator database cannot produce a misleading TBC/Retail valuation.
+
+Auctionator is optional for Fishing but required for disenchant estimates.
+No auction scans, item destruction, or equipment changes are performed.
+Missing Auctionator, material prices, or supported probability data produce an
+unavailable message, never a partial sum presented as the full expected value.
+Hover again after item data or auction prices become available.
+Items explicitly marked **Cannot be disenchanted**, shirts, tabards, fishing
+poles, and non-equipment do not receive a value.
+
+**Probability research:** public Forever disenchant tools still describe their
+odds as estimates based on Classic tables, not published Blizzard Forever odds
+([wow.gg](https://wow.gg/auction-house/forever/disenchant)).
+[EnchantQuex](https://github.com/Zorgie/EnchantQuex) documents estimating
+probability and average quantity from observed disenchants, grouped by quality,
+class, and item level. An [open Forever report](https://github.com/ClassicWoWCommunity/forever-bugs/issues/351)
+also documents differences from historical Classic weapon results.
+The tooltip therefore always labels the result as an estimate; it does not
+claim exact server probabilities or attempt live web requests.
+
 ### m_buffs
 
 Open `/mutils` and select the **m_buffs** tab. Your active buffs appear in a
@@ -390,8 +533,10 @@ lack it. Aura updates for party members and group-roster changes refresh the
 reminders; non-party unit auras do not. Restricted aura data hides party
 reminders rather than treating unknown buffs as missing.
 
-Use **Edit groups** to create, rename, or delete buff groups. Each group has a
-**Track this group** checkbox. Use **Find spells** to search by name (partial,
+Use **Edit groups** to create, rename, or delete buff groups. The left-hand list
+contains your saved groups and all available built-in presets. Select one,
+check **Track this group**, then **Save** to enable reminders.
+Use **Find spells** to search by name (partial,
 case-insensitive matches) and click results to add members. Search includes your
 spellbook, active buffs, presets, and saved groups, not every spell in the game.
 An exact name or ID may also resolve through the client's spell lookup.
@@ -403,6 +548,10 @@ group. Buff tooltips in the main list also show their spell IDs. Select groups
 from the scrollable tabs on the left; the selected group's editor appears on the
 right. Use **New** to create a group and **Save** to apply edits.
 Save before switching groups or closing the editor; **Delete** applies immediately.
+For presets, **Reset** beside **New / Delete** restores the default name and
+members in the draft. Click **Save** to apply; tracking and conditions are kept.
+Reset stays available after renaming a preset saved through this editor and is
+disabled for custom groups.
 
 Groups show one reminder only when none of their members are active, using the
 first member with available spell information as the icon and spell tooltip.
@@ -415,24 +564,29 @@ in reminder tooltips. Groups can share members and are evaluated independently.
 Editable defaults are provided for paladin blessings, paladin auras, and warlock
 armor (Demon Skin/Demon Armor). Defaults and new groups start untracked. Existing
 selections belonging to the old automatic groups migrate to tracked default
-groups; other selections stay individual. Deleted defaults are not recreated.
+groups; other selections stay individual. Deleting a saved group removes its
+tracking and edits, but a matching built-in preset remains available untracked.
 Group edits, membership, and tracking persist across reloads and can be changed
 while the module is disabled.
 
-Use **Add preset** in the group editor to browse those three defaults plus
+The left-hand list includes those three defaults plus
 **Mage armor**, **Hunter aspects**, **Paladin seals**, **Shaman elemental shield**,
-**Intellect**, **Fortitude**, **Spirit**, **Shadow protection**, and **Mark of the
-Wild**. The latter five pair their single-target and group-wide versions.
+**Intellect**, **Fortitude**, **Spirit**, **Shadow protection**, **Mark of the
+Wild**, and **Well Fed**. Intellect through Mark of the Wild pair their
+single-target and group-wide versions.
 The shield preset includes Forever's Water Shield, and the seal preset includes
 Seal of Fury. An "any seal" reminder does not check seal twisting or require a
 particular seal; edit the members to accept only the buffs you want.
+The **Well Fed** preset uses one representative spell: any active buff with
+the same localized name satisfies it, regardless of spell ID or food stat bonus.
+It does not accept unrelated food buffs with different names.
 
-Selecting a preset starts a **new, untracked draft**, not an edit of the selected
-saved group. Review its name and member icons, remove unwanted members, then
-**Save**. Check **Track this group** only if you want reminders immediately.
-Nothing is saved merely by browsing or selecting. Existing edited/deleted groups
-are unchanged; new presets are never silently appended. Imports belong to the
-current **On me** or **On party** scope and persist per character.
+An unsaved preset opens as an **untracked draft**. Review its name and members,
+check **Track this group**, then **Save**. Nothing is saved merely by browsing
+or selecting, and there is no separate import step. A saved group with the same
+name replaces the preset's sidebar entry, preserving its members, conditions,
+and tracking state. Renamed/custom groups remain alongside the available presets.
+Edits belong to the current **On me** or **On party** scope and persist per character.
 
 **Blizzard buffs** opens an optional, read-only browser of the client's Group
 Buffs list and personal-aura entries from its cooldown-manager categories.
