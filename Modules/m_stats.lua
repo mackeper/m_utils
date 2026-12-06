@@ -4,7 +4,7 @@ if not addon then return end
 local mod = addon:RegisterModule({
     name = "m_stats",
     description = "Per-hour rates and long-term snapshots for gold, XP, kills and more, shown in this tab.",
-    defaultEnabled = false,
+    defaultEnabled = true,
 })
 
 -- Every counter is cumulative so a rate is just a difference divided by time.

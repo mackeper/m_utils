@@ -4,7 +4,7 @@ if not addon then return end
 local mod = addon:RegisterModule({
     name = "m_flight",
     description = "Flight timer with learned route estimates. Drag the timer while flying to reposition it.",
-    defaultEnabled = false,
+    defaultEnabled = true,
 })
 
 local function FormatTime(seconds)
@@ -58,7 +58,7 @@ function mod:UpdateFlight()
             self.pending = nil
             local flight = self.flight
             flight.startedAt = now
-            local routes = flight.origin and self.db.routes[flight.origin]
+            local routes = flight.origin and self.routes[flight.origin]
             if not flight.interrupted then
                 flight.duration = routes and routes[flight.destination]
             end
@@ -77,8 +77,8 @@ function mod:UpdateFlight()
         if flight and flight.origin and not flight.interrupted then
             local duration = now - flight.startedAt
             if duration > 0 then
-                local routes = self.db.routes[flight.origin] or {}
-                self.db.routes[flight.origin] = routes
+                local routes = self.routes[flight.origin] or {}
+                self.routes[flight.origin] = routes
                 routes[flight.destination] = duration
             end
         end
@@ -105,7 +105,18 @@ function mod:StopMoving()
 end
 
 function mod:OnEnable()
-    self.db.routes = self.db.routes or {}
+    m_utilsFlightDB = m_utilsFlightDB or { routes = {} }
+    self.routes = m_utilsFlightDB.routes
+    -- Import each character's old routes without replacing shared estimates.
+    for origin, destinations in pairs(self.db.routes or {}) do
+        self.routes[origin] = self.routes[origin] or {}
+        for destination, duration in pairs(destinations) do
+            if self.routes[origin][destination] == nil then
+                self.routes[origin][destination] = duration
+            end
+        end
+    end
+    self.db.routes = nil
     if not self.display then
         local frame = self:TrackFrame(CreateFrame("Frame", "m_utilsFlightFrame", UIParent, "BackdropTemplate"))
         frame:SetSize(320, 62)
@@ -182,5 +193,5 @@ function mod:BuildConfigUI(parent, offset)
     text:SetPoint("TOPLEFT", 24, offset)
     text:SetWidth(parent:GetWidth() - 48)
     text:SetJustifyH("LEFT")
-    text:SetText("New routes show elapsed time. Completed flights teach an estimated countdown for that direction next time.\n\nRoute times and the timer position save per character. Drag the timer during a flight to move it.\n\nReloading or enabling mid-flight starts an elapsed-only timer; that partial flight is not learned.")
+    text:SetText("New routes show elapsed time. Completed flights teach an estimated countdown for that direction next time.\n\nRoute times are shared across all characters. The timer position saves per character. Drag the timer during a flight to move it.\n\nReloading or enabling mid-flight starts an elapsed-only timer; that partial flight is not learned.")
 end

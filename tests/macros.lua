@@ -1,8 +1,8 @@
 local test = ...
 local mod, addon = test.mod, test.addon
 local SelectPreset = test.selectPreset
-local spellPresetNames = { "Spell", "Mouseover spell", "Interrupt spell", "Cancel aura",
-    "Use item", "Pet attack spell", "Cursor spell" }
+local spellPresetNames = { "Spell", "Mouseover (friendly)", "Interrupt spell", "Cancel aura",
+    "Use item", "Pet attack spell", "Cursor spell", "Mouseover (hostile)", "Mouseover (any)" }
 local account = { { name = "Existing", body = "/sit" } }
 local character = {}
 local combat, failure, writes = false, nil, 0
@@ -13,6 +13,16 @@ local icons = {
     ["Interface\\TargetingFrame\\UI-RaidTargetingIcon_8"] = 100002,
     ["Interface\\Minimap\\UI-Minimap-Ping-Center"] = 100003,
     ["Interface\\Icons\\Spell_Nature_Sleep"] = 100004,
+    ["Interface\\Icons\\Ability_GhoulFrenzy"] = 100005,
+    ["Interface\\Icons\\Ability_Hunter_Pet_Assist"] = 100006,
+    ["Interface\\Icons\\Ability_Seal"] = 100007,
+    ["Interface\\Icons\\Ability_Hunter_Pet_Goto"] = 100008,
+    ["Interface\\Icons\\Ability_Hunter_Pet_Follow"] = 100009,
+    ["Interface\\Icons\\Spell_Nature_TimeStop"] = 100010,
+    ["Interface\\Icons\\Ability_Defend"] = 100011,
+    ["Interface\\Icons\\INV_Misc_Spyglass_01"] = 100012,
+    ["Interface\\Buttons\\UI-PlusButton-Up"] = 100013,
+    ["Interface\\Buttons\\UI-MinusButton-Up"] = 100014,
 }
 GetFileIDFromPath = function(path) return assert(icons[path], "Unexpected icon path: " .. path) end
 EditMacro = function(index, name, icon, body)
@@ -176,16 +186,18 @@ local function SetArgument(text)
 end
 local placeholderBodies = {
     [4] = "#showtooltip\n/cast SPELL_NAME",
-    [5] = "#showtooltip\n/cast [@mouseover,help,nodead][@target,help,nodead][@player] SPELL_NAME",
+    [5] = "#showtooltip SPELL_NAME\n/cast [@mouseover,help,nodead][@target,help,nodead][@player] SPELL_NAME",
     [6] = "#showtooltip\n/stopcasting\n/cast [@mouseover,harm,nodead][@focus,harm,nodead][] SPELL_NAME",
     [7] = "#showtooltip\n/cancelaura SPELL_NAME",
     [8] = "#showtooltip\n/use ITEM_NAME",
     [9] = "#showtooltip\n/petattack\n/cast SPELL_NAME",
     [10] = "#showtooltip\n/cast [@cursor] SPELL_NAME",
+    [11] = "#showtooltip SPELL_NAME\n/cast [@mouseover,harm,nodead][@target,harm,nodead] SPELL_NAME",
+    [12] = "#showtooltip SPELL_NAME\n/cast [@mouseover,exists,nodead][] SPELL_NAME",
 }
 for _, value in ipairs({ "", "   " }) do
     SetArgument(value)
-    for i = 4, 10 do
+    for i = 4, 12 do
         m_utilsMacroSpell:ClearFocus()
         SelectPreset(spellPresetNames[i - 3])
         assert(m_utilsMacroBody:GetText() == placeholderBodies[i], "Empty input did not preview a placeholder")
@@ -196,7 +208,7 @@ for _, value in ipairs({ "", "   " }) do
 end
 local previewName, previewBody = m_utilsMacroName:GetText(), m_utilsMacroBody:GetText()
 SetArgument("Holy Light\n/sit")
-for i = 4, 10 do
+for i = 4, 12 do
     m_utilsMacroSpell:ClearFocus()
     SelectPreset(spellPresetNames[i - 3])
     test.lastMessageContains("Enter a spell or item name on a single line")
@@ -213,6 +225,10 @@ local newPresets = {
         body = "#showtooltip\n/petattack\n/cast Hunter's Mark" },
     { index = 10, argument = "Blizzard", name = "Blizzard",
         body = "#showtooltip\n/cast [@cursor] Blizzard" },
+    { index = 11, argument = "Frostbolt", name = "Frostbolt",
+        body = "#showtooltip Frostbolt\n/cast [@mouseover,harm,nodead][@target,harm,nodead] Frostbolt" },
+    { index = 12, argument = "Dispel Magic", name = "Dispel Magic",
+        body = "#showtooltip Dispel Magic\n/cast [@mouseover,exists,nodead][] Dispel Magic" },
 }
 for _, case in ipairs(newPresets) do
     SetArgument("  " .. case.argument .. "  ")
@@ -222,7 +238,11 @@ for _, case in ipairs(newPresets) do
     assert(writes == spellWrites, "New preset created a macro before Add")
     SetArgument("Updated Name")
     assert(m_utilsMacroName:GetText() == "Updated Name", "Typing did not update the default name")
-    assert(m_utilsMacroBody:GetText() == case.body:sub(1, #case.body - #case.argument) .. "Updated Name",
+    local updatedBody = case.body:sub(1, #case.body - #case.argument) .. "Updated Name"
+    if case.index == 11 or case.index == 12 then
+        updatedBody = updatedBody:gsub("^#showtooltip [^\n]+", "#showtooltip Updated Name")
+    end
+    assert(m_utilsMacroBody:GetText() == updatedBody,
         "Typing did not update the selected preset")
     SetArgument("")
     assert(m_utilsMacroBody:GetText() == placeholderBodies[case.index],
@@ -248,9 +268,13 @@ assert(m_utilsMacroAddAccount.point[3] <= m_utilsMacroBody.parent.point[3] - m_u
     "Macro add buttons overlap the editor")
 local expectedGroups = {
     { "Util", { "Sit", "Skull", "Ping" } },
-    { "Spell", { "Spell", "Mouseover spell", "Interrupt spell", "Cancel aura", "Pet attack spell", "Cursor spell" } },
+    { "Spell", { "Spell", "Mouseover (friendly)", "Mouseover (hostile)", "Mouseover (any)",
+        "Interrupt spell", "Cancel aura", "Pet attack spell", "Cursor spell" } },
     { "Consumables", { "Use item", "BestFood", "BestDrink", "BestHpPotion", "BestManaPotion", "BestHealthstone" } },
     { "Equipment", { "Best1HandShield", "Best2Hand", "Best1HandOffhand", "BestStaff" } },
+    { "Pet", { "petattack", "petassist", "petpassive", "petmoveto",
+        "petfollow", "petstay", "petdefensive", "petmouseover" } },
+    { "Camera", { "View 1", "View 2", "View 3", "View 4", "View 5", "Zoom in", "Zoom out" } },
 }
 local menuWrites, menuPickups = writes, pickups
 local menuName, menuBody = m_utilsMacroName:GetText(), m_utilsMacroBody:GetText()
@@ -264,7 +288,7 @@ for _, frame in ipairs(test.frames()) do
         dropdownCount = dropdownCount + 1
     end
 end
-assert(dropdownCount == 4, "Expected one dropdown per predefined category")
+assert(dropdownCount == #expectedGroups, "Expected one dropdown per predefined category")
 for index, group in ipairs(expectedGroups) do
     local menu, dropdown = test.presetMenu(index)
     assert(dropdown.defaultText == group[1] and #menu.entries == #group[2])
@@ -296,7 +320,7 @@ local spellCases = {
     { index = 4, spell = "Seal of the Crusader", name = "Seal of the Crus",
         body = "#showtooltip\n/cast Seal of the Crusader" },
     { index = 5, spell = "Holy Light", name = "Holy Light",
-        body = "#showtooltip\n/cast [@mouseover,help,nodead][@target,help,nodead][@player] Holy Light" },
+        body = "#showtooltip Holy Light\n/cast [@mouseover,help,nodead][@target,help,nodead][@player] Holy Light" },
     { index = 6, spell = "Hammer of Justice", name = "Hammer of Justic",
         body = "#showtooltip\n/stopcasting\n/cast [@mouseover,harm,nodead][@focus,harm,nodead][] Hammer of Justice" },
 }
@@ -309,11 +333,11 @@ for _, case in ipairs(spellCases) do
 end
 m_utilsMacroAddCharacter.scripts.OnClick()
 assert(character[1].name == "Hammer of Justic" and character[1].body == spellCases[3].body)
-SelectPreset("Mouseover spell")
+SelectPreset("Mouseover (friendly)")
 m_utilsMacroName:SetText("Heal")
 m_utilsMacroAddAccount.scripts.OnClick()
 assert(account[1].name == "Heal")
-assert(account[1].body == "#showtooltip\n/cast [@mouseover,help,nodead][@target,help,nodead][@player] Hammer of Justice",
+assert(account[1].body == "#showtooltip Hammer of Justice\n/cast [@mouseover,help,nodead][@target,help,nodead][@player] Hammer of Justice",
     "Spell input was not used verbatim across presets")
 assert(next(mod._slashKeys) == nil, "Spell presets added a slash command")
 local localizedSpell = string.rep("é", 17)
@@ -394,7 +418,7 @@ Result(635).scripts.OnClick(Result(635))
 m_utilsMacroSpell.scripts.OnTextChanged()
 assert(m_utilsMacroName:GetText() == "Holy Light" and m_utilsMacroBody:GetText() == "#showtooltip\n/cast Holy Light",
     "Selecting another spell required clicking the preset again")
-SelectPreset("Mouseover spell")
+SelectPreset("Mouseover (friendly)")
 assert(m_utilsMacroName:GetText() == "Holy Light", "Selected spell did not supply the default macro name")
 assert(m_utilsMacroBody:GetText() == spellCases[2].body, "Spell preset did not use the selected name")
 assert(writes == searchWrites)
@@ -419,6 +443,54 @@ assert(writes == sitWrites and picked == 1, "Existing Sit macro was duplicated o
 m_utilsMacroAddCharacter.scripts.OnClick()
 assert(character[1].name == "Sit" and character[1].icon == 100004 and character[1].body == "/sit")
 assert(picked == MAX_ACCOUNT_MACROS + 1)
+
+-- Pet presets preview exact commands and use the default pet-action icons.
+account, character = {}, {}
+for _, case in ipairs({
+    { name = "petattack", body = "/petattack", icon = 100005 },
+    { name = "petassist", body = "/petassist", icon = 100006 },
+    { name = "petpassive", body = "/petpassive\n/petfollow", icon = 100007 },
+    { name = "petmoveto", body = "/petmoveto", icon = 100008 },
+    { name = "petfollow", body = "/petfollow", icon = 100009 },
+    { name = "petstay", body = "/petstay", icon = 100010 },
+    { name = "petdefensive", body = "/petdefensive", icon = 100011 },
+    { name = "petmouseover", body = "/petattack [@mouseover,harm,nodead][@target,harm,nodead]", icon = 100005 },
+}) do
+    account = {}
+    local priorWrites, priorPickups = writes, pickups
+    SelectPreset(case.name)
+    assert(m_utilsMacroName:GetText() == case.name and m_utilsMacroBody:GetText() == case.body)
+    assert(writes == priorWrites and pickups == priorPickups, "Pet preview created or picked up a macro")
+    m_utilsMacroAddAccount.scripts.OnClick()
+    assert(account[1].name == case.name and account[1].body == case.body)
+    assert(account[1].icon == case.icon, "Pet macro did not receive its default pet-action icon")
+    assert(picked == 1 and pickups == priorPickups + 1)
+end
+
+-- Camera presets only store commands; previewing and creating do not execute them.
+local oldSetView, oldZoomIn, oldZoomOut = SetView, CameraZoomIn, CameraZoomOut
+local function UnexpectedCameraChange() error("Camera preset executed during preview or creation") end
+SetView, CameraZoomIn, CameraZoomOut = UnexpectedCameraChange, UnexpectedCameraChange, UnexpectedCameraChange
+for _, case in ipairs({
+    { name = "View 1", body = "/run SetView(1)", icon = 100012 },
+    { name = "View 2", body = "/run SetView(2)", icon = 100012 },
+    { name = "View 3", body = "/run SetView(3)", icon = 100012 },
+    { name = "View 4", body = "/run SetView(4)", icon = 100012 },
+    { name = "View 5", body = "/run SetView(5)", icon = 100012 },
+    { name = "Zoom in", body = "/run CameraZoomIn(5)", icon = 100013 },
+    { name = "Zoom out", body = "/run CameraZoomOut(5)", icon = 100014 },
+}) do
+    account, character = {}, {}
+    local priorWrites, priorPickups = writes, pickups
+    SelectPreset(case.name)
+    assert(m_utilsMacroName:GetText() == case.name and m_utilsMacroBody:GetText() == case.body)
+    assert(writes == priorWrites and pickups == priorPickups, "Camera preview created or picked up a macro")
+    m_utilsMacroAddAccount.scripts.OnClick()
+    assert(account[1].name == case.name and account[1].body == case.body)
+    assert(account[1].icon == case.icon, "Camera macro did not receive its icon")
+    assert(picked == 1 and pickups == priorPickups + 1)
+end
+SetView, CameraZoomIn, CameraZoomOut = oldSetView, oldZoomIn, oldZoomOut
 
 account, character = {}, {}
 assert(loadfile("tests/macro_builder.lua"))({

@@ -150,18 +150,19 @@ assert(mod.fishingButton:GetAttribute("macrotext") == '/run m_utils:GetModule("m
 local before = scans
 mod.updater.scripts.OnUpdate(mod.updater, 0.1)
 mod.updater.scripts.OnUpdate(mod.updater, 0.1)
-assert(scans == before and equips == 0 and not mod.fishingSession, "Idle polling scanned or equipped rods")
+assert(scans == before and equips == 0 and not mod.activitySession, "Idle polling scanned or equipped rods")
 mod:EquipFishingRod()
 assert(inventory[16] == best and bags[0][3] == sword and bags[0][1] == unbound and not cursor)
-assert(equips == 1 and mod.fishingAction == "cast" and not mod.fishingSession)
+assert(equips == 1 and mod.fishingAction == "cast" and not mod.activitySession)
 assert(mod.fishingButton:GetAttribute("macrotext") == "/cast [nocombat] Fishing")
 local tie = Rod(910, 20)
 bags[4][1] = tie
 test.fire("BAG_UPDATE_DELAYED")
 assert(mod.bestFishingRod.guid == best.guid and mod.fishingAction == "cast", "A tied rod replaced the equipped rod")
+mod:StartActivitySession()
 channel = "Fishing"
 test.fire("UNIT_SPELLCAST_CHANNEL_START", "player")
-local session = mod.fishingSession
+local session = mod.activitySession
 assert(session and mod.fishingAction == "reel" and bindings[mod.fishingOwner].action == "INTERACTTARGET")
 local better = Rod(911, 30, { lines = {
     { leftText = "Fishing Rod" }, { leftText = "Equip: Increases fishing skill by 30." },
@@ -175,7 +176,7 @@ channel = nil
 test.fire("UNIT_SPELLCAST_CHANNEL_STOP", "player")
 assert(mod.fishingAction == "equip")
 mod:EquipFishingRod()
-assert(inventory[16] == better and mod.fishingAction == "cast" and mod.fishingSession == session)
+assert(inventory[16] == better and mod.fishingAction == "cast" and mod.activitySession == session)
 assert(bags[4][2] == best and not cursor)
 
 -- Every equip press reselects and verifies binding/GUID before pickup.

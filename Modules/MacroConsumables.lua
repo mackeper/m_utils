@@ -137,7 +137,8 @@ function mod:OnEnable()
         self:RefreshConsumableMacros(level)
         self:RefreshEquipmentMacros(level)
     end
-    for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED" }) do
+    for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED",
+        "UPDATE_MACROS" }) do
         self:RegisterEvent(event, function(self) Refresh(self) end)
     end
     self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function(self) self:RefreshEquipmentMacros() end)

@@ -16,7 +16,7 @@ local presets = {
         body = "/ping [@mouseover,exists][@target,exists] Ping\n/stopmacro [@mouseover,exists][@target,exists]\n/ping" },
     { name = "Spell", description = "Casts the spell entered below, or previews an editable SPELL_NAME placeholder.",
         argument = "SPELL_NAME", body = "#showtooltip\n/cast " },
-    { name = "Mouseover spell", argument = "SPELL_NAME",
+    { name = "Mouseover (friendly)", argument = "SPELL_NAME", tooltipSpell = true,
         description = "Casts on a living friendly mouseover, then a friendly target, then yourself.",
         body = "#showtooltip\n/cast [@mouseover,help,nodead][@target,help,nodead][@player] " },
     { name = "Interrupt spell", argument = "SPELL_NAME",
@@ -50,13 +50,52 @@ local presets = {
         description = "Managed macro: selects the mana potion with the greatest average mana restoration. Updates outside combat." },
     { name = "BestHealthstone", consumable = true,
         description = "Managed macro: selects the usable Healthstone with the greatest healing. Never selects healing potions. Updates outside combat." },
+    { name = "petattack", icon = "Interface\\Icons\\Ability_GhoulFrenzy",
+        description = "Orders your pet to attack your target.", body = "/petattack" },
+    { name = "petassist", icon = "Interface\\Icons\\Ability_Hunter_Pet_Assist",
+        description = "Sets your pet to assist stance.", body = "/petassist" },
+    { name = "petpassive", icon = "Interface\\Icons\\Ability_Seal",
+        description = "Sets your pet to passive and orders it to follow you.", body = "/petpassive\n/petfollow" },
+    { name = "petmoveto", icon = "Interface\\Icons\\Ability_Hunter_Pet_Goto",
+        description = "Orders your pet to move to a chosen location.", body = "/petmoveto" },
+    { name = "petfollow", icon = "Interface\\Icons\\Ability_Hunter_Pet_Follow",
+        description = "Orders your pet to follow you without changing its stance.", body = "/petfollow" },
+    { name = "petstay", icon = "Interface\\Icons\\Spell_Nature_TimeStop",
+        description = "Orders your pet to stay at its current position.", body = "/petstay" },
+    { name = "petdefensive", icon = "Interface\\Icons\\Ability_Defend",
+        description = "Sets your pet to defensive stance.", body = "/petdefensive" },
+    { name = "petmouseover", icon = "Interface\\Icons\\Ability_GhoulFrenzy",
+        description = "Orders your pet to attack a living hostile mouseover, otherwise a living hostile target.",
+        body = "/petattack [@mouseover,harm,nodead][@target,harm,nodead]" },
+    { name = "View 1", icon = "Interface\\Icons\\INV_Misc_Spyglass_01",
+        description = "Switches to saved camera view 1.", body = "/run SetView(1)" },
+    { name = "View 2", icon = "Interface\\Icons\\INV_Misc_Spyglass_01",
+        description = "Switches to saved camera view 2.", body = "/run SetView(2)" },
+    { name = "View 3", icon = "Interface\\Icons\\INV_Misc_Spyglass_01",
+        description = "Switches to saved camera view 3.", body = "/run SetView(3)" },
+    { name = "View 4", icon = "Interface\\Icons\\INV_Misc_Spyglass_01",
+        description = "Switches to saved camera view 4.", body = "/run SetView(4)" },
+    { name = "View 5", icon = "Interface\\Icons\\INV_Misc_Spyglass_01",
+        description = "Switches to saved camera view 5.", body = "/run SetView(5)" },
+    { name = "Zoom in", icon = "Interface\\Buttons\\UI-PlusButton-Up",
+        description = "Zooms the camera in by five increments.", body = "/run CameraZoomIn(5)" },
+    { name = "Zoom out", icon = "Interface\\Buttons\\UI-MinusButton-Up",
+        description = "Zooms the camera out by five increments.", body = "/run CameraZoomOut(5)" },
+    { name = "Mouseover (hostile)", argument = "SPELL_NAME", tooltipSpell = true,
+        description = "Casts on a living hostile mouseover, then a living hostile target.",
+        body = "#showtooltip\n/cast [@mouseover,harm,nodead][@target,harm,nodead] " },
+    { name = "Mouseover (any)", argument = "SPELL_NAME", tooltipSpell = true,
+        description = "Casts on any living mouseover, friendly or hostile, then uses normal targeting.",
+        body = "#showtooltip\n/cast [@mouseover,exists,nodead][] " },
 }
 
 local presetGroups = {
     { name = "Util", presets = { 12, 1, 2 } },
-    { name = "Spell", presets = { 3, 4, 5, 6, 8, 9 } },
+    { name = "Spell", presets = { 3, 4, 35, 36, 5, 6, 8, 9 } },
     { name = "Consumables", presets = { 7, 10, 11, 17, 18, 19 } },
     { name = "Equipment", presets = { 13, 14, 15, 16 } },
+    { name = "Pet", presets = { 20, 21, 22, 23, 24, 25, 26, 27 } },
+    { name = "Camera", presets = { 28, 29, 30, 31, 32, 33, 34 } },
 }
 
 function mod:AddMacro(scope, name, body, iconPath)
@@ -208,6 +247,9 @@ function mod:BuildConfigUI(parent, offset)
             end
             if argument == "" then argument = selectedPreset.argument end
             text = text .. argument
+            if selectedPreset.tooltipSpell then
+                text = text:gsub("^#showtooltip\n", function() return "#showtooltip " .. argument .. "\n" end)
+            end
             macroName = argument
             -- Count UTF-8 characters without splitting a localized name.
             local letters = 0

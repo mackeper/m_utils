@@ -31,7 +31,7 @@ local function tick(seconds)
     mod.updater.scripts.OnUpdate(mod.updater, seconds)
 end
 
-assert(not mod.enabled, "m_stats should start opted out")
+assert(not mod.enabled, "Saved m_stats opt-out was ignored")
 assert(m_utilsConfigTab4.text == "m_stats", "m_stats tab missing")
 assert(m_utilsStatsReset.point[3] <= mod.rowValues[18].point[3] - 12,
     "Rate rows overlap the reset button")

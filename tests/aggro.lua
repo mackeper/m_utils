@@ -76,11 +76,13 @@ end
 for i = 1, 8 do plates[i] = Plate("nameplate" .. i) end
 C_NamePlate = { GetNamePlates = function() return plates end, GetNamePlateForUnit = Plate }
 
-assert(not mod.enabled and not mod.display, "Aggro tracking should be opt-in")
+assert(not mod.enabled and not mod.display, "Saved aggro opt-out was ignored")
 local includeSelf = m_utilsAggroIncludeSelf
 local portraits, highlights = m_utilsAggroShowPortraits, m_utilsAggroHighlightOthers
-assert(includeSelf:GetChecked(), "Include yourself should default to enabled")
-assert(portraits:GetChecked() and highlights:GetChecked(), "Portraits and highlights should default to enabled")
+local threat = m_utilsAggroShowThreat
+assert(not includeSelf:GetChecked(), "Include yourself should default to disabled")
+assert(not portraits:GetChecked() and not highlights:GetChecked(), "Portraits and highlights should default to disabled")
+assert(threat:GetChecked(), "Nameplate threat should default to enabled")
 portraits:SetChecked(false)
 portraits.scripts.OnClick(portraits)
 highlights:SetChecked(false)
@@ -97,6 +99,8 @@ includeSelf:SetChecked(true)
 includeSelf.scripts.OnClick(includeSelf)
 assert(addon:EnableModule("m_aggro"))
 assert(mod.display:IsShown() and #mod.entries == 2)
+assert(mod.display.template == nil and mod.display.backdrop == nil,
+    "Party aggro panel should have no background or border")
 local firstMarker = assert(mod.markers[Plate("nameplate1")])
 assert(firstMarker:IsShown() and firstMarker.label.text == "! Attacking Tank")
 assert(firstMarker.template == nil, "Party aggro highlight should be text-only without a backdrop")
@@ -104,12 +108,33 @@ assert(firstMarker.point[2] == Plate("nameplate1").UnitFrame and firstMarker.mou
 assert(not mod.markers[Plate("nameplate2")], "An enemy attacking you was flagged")
 assert(firstMarker.width == 140 and firstMarker.label.width == 132, "Warning marker was not narrowed")
 assert(firstMarker.point[5] == 0, "Warning marker was not moved down to the nameplate")
+assert(firstMarker.arrow.textureID == "Interface\\AddOns\\m_utils\\Textures\\AggroChevron",
+    "Party warning did not use the custom chevron")
+assert(firstMarker.arrow.width == 48 and firstMarker.arrow.height == 24)
+assert(firstMarker.arrow.point[1] == "BOTTOM" and firstMarker.arrow.point[2] == firstMarker
+    and firstMarker.arrow.point[3] == "TOP", "Chevron was not above the attacking text")
+firstMarker.scripts.OnUpdate(firstMarker, 0.25)
+assert(math.abs(firstMarker.arrow.alpha - 0.55) < 0.00001, "New party warning did not pulse")
+mod:UpdateTargets()
+assert(firstMarker.pulseElapsed == 0.25, "Polling restarted the chevron pulse")
+firstMarker.scripts.OnUpdate(firstMarker, 0.75)
+assert(firstMarker.arrow.alpha == 1 and not firstMarker.scripts.OnUpdate,
+    "Chevron did not settle after its brief pulse")
 local firstThreat = assert(mod.threatMarkers[Plate("nameplate2")])
 assert(firstThreat:IsShown() and firstThreat.label.text == "OK", "Safe lead badge was missing")
 assert(firstThreat.point[1] == "BOTTOM" and firstThreat.point[2] == Plate("nameplate2").UnitFrame
     and firstThreat.point[3] == "TOP" and firstThreat.point[4] == 0 and firstThreat.point[5] == 0,
     "Threat label was not centered above the nameplate at the party warning position")
 assert(firstThreat.mouseEnabled == false, "Threat label intercepted nameplate clicks")
+threat:SetChecked(false)
+threat.scripts.OnClick(threat)
+assert(mod.db.showThreat == false and not firstThreat:IsShown(), "Disabling nameplate threat left its badge visible")
+fire("UNIT_THREAT_SITUATION_UPDATE")
+assert(not firstThreat:IsShown() and firstMarker:IsShown() and mod.display:IsShown(),
+    "Threat toggle affected party highlights/portraits or polling restored a disabled badge")
+threat:SetChecked(true)
+threat.scripts.OnClick(threat)
+assert(firstThreat:IsShown(), "Re-enabling nameplate threat did not refresh its badge")
 local unitFrame = Plate("nameplate2").UnitFrame
 local healthBar = unitFrame.healthBar
 unitFrame.healthBar = nil
@@ -139,6 +164,12 @@ highlights:SetChecked(false)
 highlights.scripts.OnClick(highlights)
 assert(not firstMarker:IsShown(), "Disabling nameplate highlights left a marker")
 assert(firstThreat:IsShown(), "Disabling other-party highlights removed your threat label")
+includeSelf:SetChecked(false)
+includeSelf.scripts.OnClick(includeSelf)
+assert(firstThreat:IsShown() and not firstMarker:IsShown() and not mod.display:IsShown(),
+    "Threat-only tracking depended on Include yourself, highlights or portraits")
+includeSelf:SetChecked(true)
+includeSelf.scripts.OnClick(includeSelf)
 highlights:SetChecked(true)
 highlights.scripts.OnClick(highlights)
 assert(firstMarker:IsShown())
@@ -148,6 +179,8 @@ assert(mod.entries[1].guid == "Creature-2" and mod.entries[1].targetName == "Me"
 assert(mod.entries[2].guid == "Creature-1" and mod.entries[2].targetName == "Tank")
 assert(mod.icons[1].texture.portraitGUID == mod.entries[1].guid)
 assert(mod.icons[1].entry.targetName == "Me")
+assert(mod.icons[1].targetName.text == "Me" and mod.icons[2].targetName.text == "Tank",
+    "Portraits did not show the targeted party member's name")
 assert(mod.icons[1].width == 48 and mod.icons[1].height == 48)
 local tooltipTitle, tooltipLine
 local oldTooltipText, oldTooltipLine = GameTooltip.SetText, GameTooltip.AddLine
@@ -169,13 +202,18 @@ assert(tooltipTitle == "Raider" and tooltipLine == "Target: Me")
 units.nameplate1.target = units.party2
 fire("UNIT_TARGET", "nameplate1")
 assert(mod.entries[1].targetName == "Healer", "Enemy target changes were not reflected")
+assert(mod.icons[1].targetName.text == "Healer", "Portrait retained a stale party member name")
 assert(mod.icons[1].texture.portraitGUID == "Creature-1", "Reused portrait retained the previous mob")
 assert(tooltipLine == "Target: Healer", "Hovered portrait retained a stale target")
 assert(firstMarker.label.text == "! Attacking Healer")
+assert(firstMarker.pulseElapsed == 0 and firstMarker.scripts.OnUpdate,
+    "Switching party targets did not restart the chevron pulse")
 mod.icons[1].scripts.OnLeave(mod.icons[1])
 units.nameplate1.target = units.player
 fire("UNIT_TARGET", "nameplate1")
 assert(not firstMarker:IsShown(), "Recovering aggro did not clear the marker")
+assert(not firstMarker.scripts.OnUpdate and firstMarker.arrow.alpha == 1,
+    "Hidden chevron kept animating")
 assert(mod.threatMarkers[Plate("nameplate1")]:IsShown()
     and mod.threatMarkers[Plate("nameplate1")].label.text == "100%",
     "Recovering aggro did not show your hold on your target")
@@ -331,4 +369,6 @@ portraits:SetChecked(false)
 portraits.scripts.OnClick(portraits)
 highlights:SetChecked(false)
 highlights.scripts.OnClick(highlights)
+threat:SetChecked(false)
+threat.scripts.OnClick(threat)
 GameTooltip.SetText, GameTooltip.AddLine = oldTooltipText, oldTooltipLine

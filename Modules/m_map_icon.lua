@@ -7,12 +7,63 @@ local mod = addon:RegisterModule({
     defaultEnabled = true,
 })
 
+-- A secure right-click overlay is independent of the draggable button, so
+-- normal minimap clicks/dragging remain available during combat.
+local cleanup = CreateFrame("Frame")
+cleanup:SetScript("OnEvent", function() mod:SyncReloadButton() end)
+
+function mod:ShowMinimapTooltip(frame)
+    if self.dragging then return end
+    GameTooltip:SetOwner(frame, "ANCHOR_LEFT")
+    GameTooltip:SetText("m_utils")
+    GameTooltip:AddLine("Left-click to open settings.")
+    if self.db.rightClickReload then GameTooltip:AddLine("Right-click to reload UI (outside combat).") end
+    GameTooltip:AddLine("Drag to move around the minimap border.")
+    GameTooltip:Show()
+end
+
+function mod:SyncReloadButton()
+    if not self.reloadButton and not self.db.rightClickReload then return end
+    if InCombatLockdown() then
+        cleanup:RegisterEvent("PLAYER_REGEN_ENABLED")
+        return
+    end
+    cleanup:UnregisterEvent("PLAYER_REGEN_ENABLED")
+    if not self.reloadButton then
+        local button = CreateFrame("Button", "m_utilsMinimapReload", Minimap, "SecureActionButtonTemplate")
+        button:SetSize(31, 31)
+        button:SetFrameStrata("MEDIUM")
+        button:SetFrameLevel(9)
+        button:RegisterForClicks("RightButtonDown", "RightButtonUp")
+        button:SetPassThroughButtons("LeftButton", "MiddleButton", "Button4", "Button5")
+        button:SetAttribute("type2", "macro")
+        button:SetAttribute("macrotext2", "/reload")
+        button:SetScript("OnEnter", function(frame) self:ShowMinimapTooltip(frame) end)
+        button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        button:SetScript("OnHide", function()
+            if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+        end)
+        self.reloadButton = button
+    end
+    local angle = math.rad(self.db.angle or 225)
+    self.reloadButton:ClearAllPoints()
+    self.reloadButton:SetPoint("CENTER", Minimap, "CENTER",
+        math.cos(angle) * (Minimap:GetWidth() / 2 + 8),
+        math.sin(angle) * (Minimap:GetHeight() / 2 + 8))
+    local visibility = self.active and self.db.rightClickReload and "[combat] hide; show" or "hide"
+    if self.reloadVisibility ~= visibility then
+        RegisterStateDriver(self.reloadButton, "visibility", visibility)
+        self.reloadVisibility = visibility
+    end
+end
+
 function mod:UpdatePosition()
     local angle = math.rad(self.db.angle or 225)
     self.button:ClearAllPoints()
     self.button:SetPoint("CENTER", Minimap, "CENTER",
         math.cos(angle) * (Minimap:GetWidth() / 2 + 8),
         math.sin(angle) * (Minimap:GetHeight() / 2 + 8))
+    self:SyncReloadButton()
 end
 
 function mod:UpdateDragPosition()
@@ -33,12 +84,14 @@ function mod:StopDragging()
 end
 
 function mod:OnEnable()
+    self.active = true
+    if self.db.rightClickReload == nil then self.db.rightClickReload = false end
     if not self.button then
         local button = self:TrackFrame(CreateFrame("Button", "m_utilsMinimapButton", Minimap))
         button:SetSize(31, 31)
         button:SetFrameStrata("MEDIUM")
         button:SetFrameLevel(8)
-        button:RegisterForClicks("LeftButtonUp")
+        button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         button:RegisterForDrag("LeftButton")
         button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
         local icon = button:CreateTexture(nil, "ARTWORK")
@@ -58,8 +111,14 @@ function mod:OnEnable()
         border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
         button.border = border
         button:SetScript("OnMouseDown", function() self.suppressClick = false end)
-        button:SetScript("OnClick", function()
+        button:SetScript("OnClick", function(_, mouseButton)
             if self.suppressClick then self.suppressClick = false; return end
+            if mouseButton == "RightButton" then
+                if self.db.rightClickReload and InCombatLockdown() then
+                    self:Print("Reload the UI outside combat.")
+                end
+                return
+            end
             addon:ToggleConfigUI()
         end)
         button:SetScript("OnDragStart", function()
@@ -72,14 +131,7 @@ function mod:OnEnable()
             if self.dragging then self:UpdateDragPosition() end
             self:StopDragging()
         end)
-        button:SetScript("OnEnter", function(frame)
-            if self.dragging then return end
-            GameTooltip:SetOwner(frame, "ANCHOR_LEFT")
-            GameTooltip:SetText("m_utils")
-            GameTooltip:AddLine("Left-click to open settings.")
-            GameTooltip:AddLine("Drag to move around the minimap border.")
-            GameTooltip:Show()
-        end)
+        button:SetScript("OnEnter", function(frame) self:ShowMinimapTooltip(frame) end)
         button:SetScript("OnLeave", function() GameTooltip:Hide() end)
         button:SetScript("OnHide", function()
             self:StopDragging()
@@ -91,4 +143,22 @@ function mod:OnEnable()
     self:RegisterEvent("UI_SCALE_CHANGED", self.UpdatePosition)
     self:RegisterEvent("DISPLAY_SIZE_CHANGED", self.UpdatePosition)
     self.button:Show()
+end
+
+function mod:OnDisable()
+    self.active = false
+    self:SyncReloadButton()
+end
+
+function mod:BuildConfigUI(parent, offset)
+    local name = "m_utilsMinimapRightClickReload"
+    local check = CreateFrame("CheckButton", name, parent, "UICheckButtonTemplate")
+    check:SetPoint("TOPLEFT", 24, offset)
+    check:SetSize(28, 28)
+    _G[name .. "Text"]:SetText("Right-click minimap icon to reload UI (outside combat)")
+    check:SetChecked(self.db.rightClickReload == true)
+    check:SetScript("OnClick", function(button)
+        self.db.rightClickReload = button:GetChecked() == true
+        self:SyncReloadButton()
+    end)
 end

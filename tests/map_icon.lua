@@ -1,5 +1,33 @@
 local test = ...
 local mod, button = test.mod, test.mod.button
+local savedCombat = InCombatLockdown
+local combat = false
+InCombatLockdown = function() return combat end
+assert(mod.db.rightClickReload == false and not m_utilsMinimapRightClickReload:GetChecked())
+button.scripts.OnClick(button, "RightButton")
+assert(not m_utilsConfigFrame:IsShown(), "Default right-click opened settings")
+local check = m_utilsMinimapRightClickReload
+check:SetChecked(true)
+check.scripts.OnClick(check)
+assert(mod.db.rightClickReload == true)
+local reload = mod.reloadButton
+assert(reload.template == "SecureActionButtonTemplate" and reload.parent == Minimap)
+assert(reload:GetAttribute("type2") == "macro" and reload:GetAttribute("macrotext2") == "/reload")
+assert(reload.visibilityCondition == "[combat] hide; show" and reload:IsShown())
+assert(reload.passThroughButtons[1] == "LeftButton", "Reload overlay consumes left-click/drag")
+reload.scripts.OnEnter(reload)
+reload.scripts.OnLeave(reload)
+combat = true
+check:SetChecked(false)
+check.scripts.OnClick(check)
+assert(mod.db.rightClickReload == false and reload.visibilityCondition == "[combat] hide; show",
+    "Combat changed protected reload-button configuration")
+combat = false
+test.fire("PLAYER_REGEN_ENABLED")
+assert(reload.visibilityCondition == "hide" and not reload:IsShown(),
+    "Deferred reload-button cleanup did not run")
+check:SetChecked(true)
+check.scripts.OnClick(check)
 local function Near(actual, expected)
     assert(math.abs(actual - expected) < 0.00001, tostring(actual) .. " ~= " .. tostring(expected))
 end
@@ -7,6 +35,10 @@ local function Position(x, y)
     assert(button.point[1] == "CENTER" and button.point[2] == Minimap and button.point[3] == "CENTER")
     Near(button.point[4], x)
     Near(button.point[5], y)
+    if mod.reloadButton then
+        Near(mod.reloadButton.point[4], x)
+        Near(mod.reloadButton.point[5], y)
+    end
 end
 local radius = Minimap:GetWidth() / 2 + 8
 Position(-radius / math.sqrt(2), -radius / math.sqrt(2))
@@ -67,9 +99,11 @@ Cursor(300, 0)
 button.scripts.OnDragStart()
 assert(test.addon:DisableModule("m_map_icon"))
 assert(not button.scripts.OnUpdate and not mod.dragging and not button:IsShown())
+assert(not reload:IsShown() and reload.visibilityCondition == "hide")
 assert(test.addon:EnableModule("m_map_icon"))
 Position(radius, 0)
 assert(mod.button == button)
+assert(mod.reloadButton == reload and reload:IsShown() and mod.db.rightClickReload)
 Minimap:SetSize(180, 100)
 test.fire("DISPLAY_SIZE_CHANGED")
 Position(98, 0)
@@ -80,3 +114,13 @@ button.scripts.OnDragStop()
 Minimap:SetSize(140, 140)
 test.fire("UI_SCALE_CHANGED")
 Position(radius / math.sqrt(2), radius / math.sqrt(2))
+-- Disabling in combat queues cleanup; the secure driver itself hides in combat.
+combat = true
+assert(test.addon:DisableModule(mod))
+assert(reload.visibilityCondition == "[combat] hide; show")
+combat = false
+test.fire("PLAYER_REGEN_ENABLED")
+assert(reload.visibilityCondition == "hide" and not reload:IsShown())
+assert(test.addon:EnableModule(mod))
+assert(reload:IsShown() and mod.db.rightClickReload)
+InCombatLockdown = savedCombat

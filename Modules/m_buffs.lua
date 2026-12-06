@@ -3,8 +3,8 @@ if not addon then return end
 
 local mod = addon:RegisterModule({
     name = "m_buffs",
-    description = "Show reminders for missing buffs or buff groups, with optional conditions.",
-    defaultEnabled = false,
+    description = "Show missing-buff reminders and reactive proc alerts.",
+    defaultEnabled = true,
 })
 local conditions = addon.BuffConditions
 local spellSearch = addon.SpellSearch
@@ -394,8 +394,8 @@ local function AttachReminderDrag(self, icon, display, isParty)
     end)
 end
 
-local function CreateReminderIcon(self, isParty)
-    local display = isParty and self.partyDisplay or self.display
+local function CreateReminderIcon(self, isParty, display)
+    display = display or (isParty and self.partyDisplay or self.display)
     local icon = CreateFrame("Frame", nil, display)
     icon.texture = icon:CreateTexture(nil, "ARTWORK")
     icon.texture:SetAllPoints()
@@ -538,7 +538,142 @@ function mod:UpdatePartyBuffs()
     if #missing > 0 then self.partyDisplay:Show() else self.partyDisplay:Hide() end
 end
 
+-- Mongoose Bite is a reactive ability, not an aura. Let the client decide when
+-- its dodge window is open (including Forever talent changes), rather than
+-- predicting it from combat messages. Check every rank, highest first.
+local mongooseRanks = { 14271, 14270, 14269, 1495 }
+
+local function Public(value)
+    return not issecretvalue or not issecretvalue(value)
+end
+
+function mod:FindMongooseSpell()
+    self.mongooseSpellID = nil
+    local _, class = UnitClass("player")
+    if class ~= "HUNTER" then return end
+    local isKnown = C_SpellBook and C_SpellBook.IsSpellKnown or IsSpellKnown
+    for _, id in ipairs(mongooseRanks) do
+        if (isKnown and isKnown(id)) or (IsPlayerSpell and IsPlayerSpell(id)) then
+            self.mongooseSpellID = id
+            return
+        end
+    end
+end
+
+local function MongooseReady(id)
+    local usable
+    if C_Spell and C_Spell.IsSpellUsable then
+        usable = C_Spell.IsSpellUsable(id)
+    elseif IsUsableSpell then
+        usable = IsUsableSpell(id)
+    end
+    if not Public(usable) or usable ~= true then return false end
+    local start, duration, enabled
+    if C_Spell and C_Spell.GetSpellCooldown then
+        local info = C_Spell.GetSpellCooldown(id)
+        if not Public(info) or not info then return false end
+        -- Forever exposes these flags even when combat hides the times.
+        if Public(info.isActive) and type(info.isActive) == "boolean" then
+            return not info.isActive or (Public(info.isOnGCD) and info.isOnGCD == true)
+        end
+        start, duration, enabled = info.startTime, info.duration, info.isEnabled
+    elseif GetSpellCooldown then
+        start, duration, enabled = GetSpellCooldown(id)
+    end
+    if not Public(start) or not Public(duration) or not Public(enabled) then return false end
+    if type(start) ~= "number" or type(duration) ~= "number"
+        or enabled == false or enabled == 0 then return false end
+    -- The shared global cooldown is not Mongoose Bite's own cooldown.
+    return duration <= 1.5 or start + duration <= GetTime()
+end
+
+function mod:UpdateProcs()
+    if not self.procDisplay then return end
+    local id = self.mongooseSpellID
+    local ok, ready = false, false
+    if self.db.mongooseTracked ~= false and id then
+        ok, ready = pcall(MongooseReady, id)
+    end
+    if not ok or not ready then
+        self.procDisplay:Hide()
+        return
+    end
+    local _, texture = SpellInfo(id)
+    self.procIcon.spellID = id
+    self.procIcon.texture:SetTexture(texture or 134400)
+    local size = self.db.iconSize or 36
+    self.procDisplay:SetSize(size, size)
+    self.procIcon:SetSize(size, size)
+    self.procIcon.glow:SetSize(size * 1.8, size * 1.8)
+    self.procDisplay:Show()
+end
+
+function mod:StopProcMoving()
+    if not self.procDragging then return end
+    self.procDisplay:StopMovingOrSizing()
+    self.procDragging = false
+    local x, y = self.procDisplay:GetCenter()
+    local parentX, parentY = UIParent:GetCenter()
+    self.db.procPosition = { x = x - parentX, y = y - parentY }
+    self.procDisplay:ClearAllPoints()
+    self.procDisplay:SetPoint("CENTER", UIParent, "CENTER", self.db.procPosition.x, self.db.procPosition.y)
+end
+
 function mod:OnEnable()
+    if not self.procDisplay then
+        self.procDisplay = self:TrackFrame(CreateFrame("Frame", nil, UIParent))
+        self.procDisplay:SetClampedToScreen(true)
+        self.procDisplay:SetScript("OnHide", function()
+            self:StopProcMoving()
+            self.procIcon:SetScript("OnUpdate", nil)
+            self.procIcon:SetScale(1)
+        end)
+        self.procIcon = CreateReminderIcon(self, false, self.procDisplay)
+        self.procIcon:SetPoint("CENTER")
+        self.procDisplay:SetScript("OnShow", function()
+            local elapsed = 0
+            self.procIcon:SetScale(3)
+            self.procIcon:SetScript("OnUpdate", function(icon, delta)
+                elapsed = math.min(0.25, elapsed + delta)
+                local remaining = 1 - elapsed / 0.25
+                icon:SetScale(1 + 2 * remaining * remaining)
+                if elapsed >= 0.25 then icon:SetScript("OnUpdate", nil) end
+            end)
+        end)
+        self.procIcon.glow = self.procIcon:CreateTexture(nil, "OVERLAY")
+        self.procIcon.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+        self.procIcon.glow:SetBlendMode("ADD")
+        self.procIcon.glow:SetVertexColor(1, 0.8, 0.2)
+        self.procIcon.glow:SetPoint("CENTER")
+        self.procIcon:SetScript("OnDragStart", function()
+            if self.db.procPositionLocked then return end
+            self.procDisplay:StartMoving()
+            self.procDragging = true
+            GameTooltip:Hide()
+        end)
+        self.procIcon:SetScript("OnDragStop", function() self:StopProcMoving() end)
+    end
+    self.procDisplay:SetMovable(not self.db.procPositionLocked)
+    local procPosition = self.db.procPosition or { x = 0, y = -70 }
+    self.procDisplay:ClearAllPoints()
+    self.procDisplay:SetPoint("CENTER", UIParent, "CENTER", procPosition.x, procPosition.y)
+    self:FindMongooseSpell()
+    for _, event in ipairs({ "SPELL_UPDATE_USABLE", "SPELL_UPDATE_COOLDOWN",
+        "SPELLS_CHANGED", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED" }) do
+        self:RegisterEvent(event, function(self, event)
+            if event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then self:FindMongooseSpell() end
+            self:UpdateProcs()
+        end)
+    end
+    -- Usability events alone need not fire when a reactive window expires.
+    local elapsed = 0
+    self._eventFrame:SetScript("OnUpdate", function(_, delta)
+        elapsed = elapsed + delta
+        if elapsed < 0.1 then return end
+        elapsed = 0
+        self:UpdateProcs()
+    end)
+    self:UpdateProcs()
     if not self.display then
         self.display = self:TrackFrame(CreateFrame("Frame", nil, UIParent))
         self.display:SetClampedToScreen(true)
@@ -580,6 +715,8 @@ function mod:OnEnable()
 end
 
 function mod:OnDisable()
+    self._eventFrame:SetScript("OnUpdate", nil)
+    if self.procDisplay then self.procDisplay:Hide() end
     self.display:Hide()
     if self.partyDisplay then self.partyDisplay:Hide() end
     GameTooltip:Hide()
@@ -1061,6 +1198,10 @@ function mod:BuildConfigUI(parent, offset)
     partyTab:SetPoint("TOPLEFT", 186, offset)
     partyTab:SetSize(154, 28)
     partyTab:SetText("On party")
+    local procTab = CreateFrame("Button", "m_utilsBuffScopeProcs", parent, "UIPanelButtonTemplate")
+    procTab:SetPoint("TOPLEFT", 348, offset)
+    procTab:SetSize(154, 28)
+    procTab:SetText("Procs")
 
     local sizeLabel = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     sizeLabel:SetPoint("TOPLEFT", 24, offset - 36)
@@ -1083,6 +1224,7 @@ function mod:BuildConfigUI(parent, offset)
         if self.enabled then
             self:UpdateBuffs()
             self:UpdatePartyBuffs()
+            self:UpdateProcs()
         end
     end)
     slider:SetValue(self.db.iconSize or 36)
@@ -1092,11 +1234,16 @@ function mod:BuildConfigUI(parent, offset)
     lock:SetSize(182, 28)
     local function UpdateLockText()
         local locked
-        if self:CurrentParty() then locked = self.db.partyPositionLocked else locked = self.db.positionLocked end
+        if self.configProcs then locked = self.db.procPositionLocked
+        elseif self:CurrentParty() then locked = self.db.partyPositionLocked else locked = self.db.positionLocked end
         lock:SetText(locked and "Unlock position" or "Lock position")
     end
     lock:SetScript("OnClick", function()
-        if self:CurrentParty() then
+        if self.configProcs then
+            self.db.procPositionLocked = not self.db.procPositionLocked
+            if self.db.procPositionLocked then self:StopProcMoving() end
+            if self.procDisplay then self.procDisplay:SetMovable(not self.db.procPositionLocked) end
+        elseif self:CurrentParty() then
             self.db.partyPositionLocked = not self.db.partyPositionLocked
             if self.db.partyPositionLocked then self:StopPartyMoving() end
             if self.partyDisplay then self.partyDisplay:SetMovable(not self.db.partyPositionLocked) end
@@ -1152,6 +1299,7 @@ function mod:BuildConfigUI(parent, offset)
 
     local rows = {}
     local function Refresh()
+        if self.configProcs then return end
         local party = self:CurrentParty()
         local units, readable = ScanUnits(party)
         if not readable then return end
@@ -1316,9 +1464,45 @@ function mod:BuildConfigUI(parent, offset)
     end
     self.RefreshConfigBuffs = Refresh
 
-    local function SelectScope(party)
+    local procPanel = CreateFrame("Frame", nil, parent)
+    procPanel:SetPoint("TOPLEFT", 24, offset - 122)
+    procPanel:SetSize(listWidth, listHeight)
+    local mongoose = CreateFrame("CheckButton", "m_utilsBuffMongoose", procPanel, "UICheckButtonTemplate")
+    mongoose:SetPoint("TOPLEFT")
+    mongoose:SetSize(26, 26)
+    local mongooseLabel = mongoose:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    mongooseLabel:SetPoint("LEFT", mongoose, "RIGHT", 8, 0)
+    mongooseLabel:SetText(SpellInfo(1495) or "Mongoose Bite")
+    mongoose:SetChecked(self.db.mongooseTracked ~= false)
+    mongoose:SetScript("OnClick", function(check)
+        self.db.mongooseTracked = check:GetChecked() == true
+        if self.enabled then self:UpdateProcs() end
+    end)
+    mongoose:SetScript("OnEnter", function(check)
+        GameTooltip:SetOwner(check, "ANCHOR_RIGHT")
+        GameTooltip:SetSpellByID(1495)
+        GameTooltip:Show()
+    end)
+    mongoose:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    local procHelp = procPanel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    procHelp:SetPoint("TOPLEFT", 0, -38)
+    procHelp:SetWidth(listWidth)
+    procHelp:SetJustifyH("LEFT")
+    procHelp:SetText("Hunter only. Shows Mongoose Bite while the game marks it usable after a dodge, "
+        .. "with enough mana and its own cooldown ready. All ranks are supported. "
+        .. "Unavailable or restricted ability data hides the alert.")
+    procPanel:Hide()
+
+    local function SelectScope(party, procs)
+        self.configProcs = procs == true
         self.configParty = party
-        if party then
+        procTab:UnlockHighlight()
+        if procs then procTab:LockHighlight() end
+        if procs then
+            selfTab:UnlockHighlight()
+            partyTab:UnlockHighlight()
+            label:SetText("Reactive abilities")
+        elseif party then
             selfTab:UnlockHighlight()
             partyTab:LockHighlight()
             label:SetText("Buffs / groups on party members")
@@ -1331,11 +1515,21 @@ function mod:BuildConfigUI(parent, offset)
         end
         editor:Hide()
         self.conditionEditor:Hide()
+        if procs then
+            scroll:Hide()
+            groups:Hide()
+            procPanel:Show()
+        else
+            procPanel:Hide()
+            groups:Show()
+            scroll:Show()
+        end
         UpdateLockText()
         Refresh()
     end
     selfTab:SetScript("OnClick", function() SelectScope(false) end)
     partyTab:SetScript("OnClick", function() SelectScope(true) end)
+    procTab:SetScript("OnClick", function() SelectScope(false, true) end)
     SelectScope(false)
 
     -- Configuration stays usable even when the reminder module is disabled.

@@ -4,6 +4,7 @@
 ## Author: marcus
 ## Version: 0.2.0
 ## SavedVariablesPerCharacter: m_utilsDB
+## SavedVariables: m_utilsFlightDB
 
 Core.lua
 Lib/SpellSearch.lua
@@ -14,7 +15,7 @@ Modules/m_buffs.lua
 Modules/m_map_icon.lua
 Modules/m_aggro.lua
 Modules/m_stats.lua
-Modules/m_frames.lua
+Modules/m_userinterface.lua
 Modules/m_flight.lua
 Modules/m_macro.lua
 Modules/MacroBuilder.lua
@@ -22,5 +23,10 @@ Modules/MacroConsumables.lua
 Modules/MacroEquipment.lua
 Modules/m_professions.lua
 Modules/FishingRod.lua
-Modules/FishingSession.lua
+Modules/ActivitySession.lua
+Modules/ActivityTracking.lua
+Modules/ActivityHistory.lua
 Modules/ProfessionEnchanting.lua
+Modules/m_navigate.lua
+Modules/m_addon_extender.lua
+Modules/m_action_ring.lua

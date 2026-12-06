@@ -3,8 +3,8 @@ if not addon then return end
 
 local mod = addon:RegisterModule({
     name = "m_aggro",
-    description = "Highlight enemies targeting other party members, with an optional portrait panel.",
-    defaultEnabled = false,
+    description = "Show threat on nameplates, with optional party-member highlights and a portrait panel.",
+    defaultEnabled = true,
 })
 
 function mod:SeedNameplates()
@@ -23,7 +23,7 @@ function mod:CollectTargets()
         local guid = UnitGUID(unit)
         if guid then members[guid] = UnitName(unit) or unit end
     end
-    if self.db.includeSelf ~= false then AddMember("player") end
+    if self.db.includeSelf == true then AddMember("player") end
     for i = 1, 4 do AddMember("party" .. i) end
 
     local candidates = { "target", "targettarget", "focus", "focustarget", "mouseover", "mouseovertarget" }
@@ -83,11 +83,21 @@ local function HoldPercentage(unit)
     return math.max(0, 100 - math.min(100, 10000 / pct / 1.1))
 end
 
+local function PulseChevron(marker, elapsed)
+    marker.pulseElapsed = marker.pulseElapsed + elapsed
+    if marker.pulseElapsed >= 1 then
+        marker.arrow:SetAlpha(1)
+        marker:SetScript("OnUpdate", nil)
+        return
+    end
+    marker.arrow:SetAlpha(0.775 + 0.225 * math.cos(marker.pulseElapsed * math.pi * 4))
+end
+
 function mod:UpdateNameplateMarkers()
     local active, threatActive = {}, {}
     local playerGUID = UnitGUID("player")
     local wanted = {}
-    if self.db.highlightOthers ~= false then
+    if self.db.highlightOthers == true then
         for _, entry in ipairs(self.entries) do
             if entry.targetGUID ~= playerGUID then wanted[entry.guid] = entry end
         end
@@ -110,16 +120,30 @@ function mod:UpdateNameplateMarkers()
                         marker.label:SetPoint("CENTER")
                         marker.label:SetSize(132, 20)
                         marker.label:SetTextColor(1, 0.25, 0.25)
+                        marker.arrow = marker:CreateTexture(nil, "OVERLAY")
+                        marker.arrow:SetTexture("Interface\\AddOns\\m_utils\\Textures\\AggroChevron")
+                        marker.arrow:SetSize(48, 24)
+                        marker.arrow:SetPoint("BOTTOM", marker, "TOP", 0, 0)
+                        marker:SetScript("OnHide", function(frame)
+                            frame:SetScript("OnUpdate", nil)
+                            frame.arrow:SetAlpha(1)
+                            frame.guid, frame.targetGUID = nil, nil
+                        end)
                         self.markers[plate] = marker
                     end
                     marker:ClearAllPoints()
                     marker:SetPoint("BOTTOM", plate.UnitFrame or plate, "TOP", 0, 0)
+                    if marker.guid ~= entry.guid or marker.targetGUID ~= entry.targetGUID then
+                        marker.pulseElapsed = 0
+                        marker.arrow:SetAlpha(1)
+                        marker:SetScript("OnUpdate", PulseChevron)
+                    end
                     marker.guid, marker.targetGUID = entry.guid, entry.targetGUID
                     marker.label:SetText("! Attacking " .. entry.targetName)
                     marker:Show()
                     active[marker] = true
                 end
-                if targetGUID and targetGUID == playerGUID and not UnitIsDeadOrGhost("player")
+                if self.db.showThreat ~= false and targetGUID and targetGUID == playerGUID and not UnitIsDeadOrGhost("player")
                     and UnitThreatLeadSituation then
                     local state = UnitThreatLeadSituation("player", unit)
                     local hold = HoldPercentage(unit)
@@ -182,7 +206,7 @@ end
 function mod:UpdateTargets()
     self.entries = self:CollectTargets()
     self:UpdateNameplateMarkers()
-    if self.db.showPortraits == false then
+    if self.db.showPortraits ~= true then
         self.display:Hide()
         return
     end
@@ -194,6 +218,9 @@ function mod:UpdateTargets()
             icon:SetPoint("TOPLEFT", (i - 1) % 6 * 52, -math.floor((i - 1) / 6) * 52)
             icon.texture = icon:CreateTexture(nil, "ARTWORK")
             icon.texture:SetAllPoints()
+            icon.targetName = icon:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            icon.targetName:SetPoint("TOP", 0, -2)
+            icon.targetName:SetWidth(48)
             icon:EnableMouse(true)
             icon:SetScript("OnEnter", function(frame)
                 frame.hovered = true
@@ -210,6 +237,7 @@ function mod:UpdateTargets()
             self.icons[i] = icon
         end
         icon.entry = entry
+        icon.targetName:SetText(entry.targetName)
         icon.texture:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
         SetPortraitTexture(icon.texture, entry.unit)
         if icon.hovered then ShowPortraitTooltip(icon) end
@@ -237,16 +265,9 @@ end
 
 function mod:OnEnable()
     if not self.display then
-        self.display = self:TrackFrame(CreateFrame("Frame", "m_utilsAggroFrame", UIParent, "BackdropTemplate"))
+        self.display = self:TrackFrame(CreateFrame("Frame", "m_utilsAggroFrame", UIParent))
         self.display:SetMovable(true)
         self.display:SetClampedToScreen(true)
-        self.display:SetBackdrop({
-            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-            tile = true, tileSize = 16, edgeSize = 16,
-            insets = { left = 4, right = 4, top = 4, bottom = 4 },
-        })
-        self.display:SetBackdropColor(0.06, 0.06, 0.10, 0.9)
         self.display:SetScript("OnHide", function() self:StopMoving() end)
         local handle = CreateFrame("Frame", nil, self.display)
         handle:SetPoint("TOPLEFT", 8, -4)
@@ -316,7 +337,7 @@ function mod:BuildConfigUI(parent, offset)
     includeSelf:SetPoint("TOPLEFT", 18, offset)
     includeSelf:SetSize(36, 36)
     _G.m_utilsAggroIncludeSelfText:SetText("Include yourself")
-    includeSelf:SetChecked(self.db.includeSelf ~= false)
+    includeSelf:SetChecked(self.db.includeSelf == true)
     includeSelf:SetScript("OnClick", function(check)
         self.db.includeSelf = check:GetChecked() == true
         if self.enabled then self:UpdateTargets() end
@@ -325,7 +346,7 @@ function mod:BuildConfigUI(parent, offset)
     portraits:SetPoint("TOPLEFT", 18, offset - 44)
     portraits:SetSize(36, 36)
     _G.m_utilsAggroShowPortraitsText:SetText("Show portrait panel")
-    portraits:SetChecked(self.db.showPortraits ~= false)
+    portraits:SetChecked(self.db.showPortraits == true)
     portraits:SetScript("OnClick", function(check)
         self.db.showPortraits = check:GetChecked() == true
         if self.enabled then self:UpdateTargets() end
@@ -334,20 +355,30 @@ function mod:BuildConfigUI(parent, offset)
     highlight:SetPoint("TOPLEFT", 18, offset - 88)
     highlight:SetSize(36, 36)
     _G.m_utilsAggroHighlightOthersText:SetText("Highlight enemies targeting other party members")
-    highlight:SetChecked(self.db.highlightOthers ~= false)
+    highlight:SetChecked(self.db.highlightOthers == true)
     highlight:SetScript("OnClick", function(check)
         self.db.highlightOthers = check:GetChecked() == true
         if self.enabled then self:UpdateTargets() end
     end)
+    local threat = CreateFrame("CheckButton", "m_utilsAggroShowThreat", parent, "UICheckButtonTemplate")
+    threat:SetPoint("TOPLEFT", 18, offset - 132)
+    threat:SetSize(36, 36)
+    _G.m_utilsAggroShowThreatText:SetText("Show threat on nameplates")
+    threat:SetChecked(self.db.showThreat ~= false)
+    threat:SetScript("OnClick", function(check)
+        self.db.showThreat = check:GetChecked() == true
+        if self.enabled then self:UpdateTargets() end
+    end)
     local help = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    help:SetPoint("TOPLEFT", 24, offset - 136)
+    help:SetPoint("TOPLEFT", 24, offset - 180)
     help:SetWidth(parent:GetWidth() - 48)
     help:SetJustifyH("LEFT")
     help:SetText("Red nameplate markers identify mobs attacking another party member and show their target. "
-        .. "Mobs attacking you instead show how close you are to losing them: a percentage on your current "
+        .. "Show threat on nameplates independently displays how close you are to losing mobs attacking you: a percentage on your current "
         .. "target (100% safe, 0% lost) and a colored OK/!/!! badge on other nameplates.\n\n"
         .. "Enable enemy nameplates (V). Markers do not block normal nameplate clicks. "
         .. "WoW cannot expose every nearby mob, and some clients hide threat numbers outside your target.\n\n"
-        .. "Turn off Show portrait panel for nameplate-only tracking. Hover portraits for details; "
+        .. "Only threat indicators are enabled by default; the panel, party-member highlights, and Include yourself are optional. "
+        .. "Hover portraits for details; "
         .. "drag the panel title to move it.")
 end

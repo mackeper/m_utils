@@ -178,8 +178,18 @@ assert(account[2].body == "/say mine" and account[3].body == "/sit")
 local firstCharacter = character
 character = {}
 bags[0] = { Slot(100), Slot(400) }
+-- Macro data can arrive after both addon enable and entering the world.
+local loadedMacroInfo = GetMacroInfo
+GetMacroInfo = function() end
 mod, addon = test.reload(nil)
+test.fire("PLAYER_ENTERING_WORLD", true, false)
+assert(account[1].body == Body("BestFood"), "Unavailable macros were refreshed before loading")
+GetMacroInfo = loadedMacroInfo
+test.fire("UPDATE_MACROS")
 assert(account[1].body == Body("BestFood", 100) and account[5].body == Body("BestFood", 100))
+unchanged = edits
+test.fire("UPDATE_MACROS")
+assert(edits == unchanged, "Macro updates repeatedly rewrote unchanged BestFood macros")
 assert(#character == 0 and firstCharacter[1].body == Body("BestDrink"))
 test.selectPreset("BestDrink")
 assert(m_utilsMacroBody:GetText() == Body("BestDrink", 400))

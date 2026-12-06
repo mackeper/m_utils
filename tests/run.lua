@@ -7,6 +7,17 @@ UISpecialFrames = {}
 UIParent = { GetCenter = function() return 960, 540 end }
 GetMacroInfo = function() end
 InCombatLockdown = function() return false end
+ClearOverrideBindings = function(frame) frame.bindings = {} end
+SetOverrideBindingClick = function(frame, _, key, target, button)
+    frame.bindings = frame.bindings or {}
+    frame.bindings[key] = { target = target, button = button }
+end
+RegisterStateDriver = function(frame, state, condition)
+    if state == "visibility" then
+        frame.visibilityCondition = condition
+        if condition == "hide" then frame:Hide() else frame:Show() end
+    end
+end
 
 local Frame = {}
 Frame.__index = Frame
@@ -51,12 +62,24 @@ function Frame:SetAttribute(name, value)
     self.attributes = self.attributes or {}
     self.attributes[name] = value
 end
+function Frame:SetPassThroughButtons(...) self.passThroughButtons = { ... } end
 function Frame:GetAttribute(name) return self.attributes and self.attributes[name] end
+function Frame:SetFrameRef(name, frame)
+    self.frameRefs = self.frameRefs or {}
+    self.frameRefs[name] = frame
+end
+function Frame:GetFrameRef(name) return self.frameRefs[name] end
+function Frame:WrapScript(frame, script, pre, post)
+    frame.secureWrap = { header = self, script = script, pre = pre, post = post }
+end
 function Frame:EnableKeyboard(enabled) self.keyboardEnabled = enabled end
 function Frame:SetPropagateKeyboardInput(enabled) self.propagateKeyboard = enabled end
 function Frame:SetDefaultText(text) self.defaultText = text end
 function Frame:SetupMenu(generator) self.menuGenerator = generator end
 function Frame:SetTexture(value) self.textureID = value end
+function Frame:SetDesaturated(value) self.desaturated = value end
+function Frame:SetAlpha(value) self.alpha = value end
+function Frame:SetBlendMode(value) self.blendMode = value end
 function Frame:SetStatusBarColor(r, g, b, a) self.statusBarColor = { r, g, b, a } end
 function Frame:GetStatusBarColor()
     local c = self.statusBarColor or { 0, 1, 0, 1 }
@@ -71,11 +94,21 @@ function Frame:GetVerticalScroll() return self.verticalScroll or 0 end
 function Frame:CreateTexture()
     return setmetatable({}, Frame)
 end
+function Frame:CreateMaskTexture()
+    local mask = self:CreateTexture()
+    mask.isMask = true
+    return mask
+end
+function Frame:AddMaskTexture(mask) self.mask = mask end
+function Frame:SetVertexColor(...) self.vertexColor = { ... } end
+function Frame:SetTexCoord(...) self.texCoord = { ... } end
 function Frame:SetPoint(...) self.point = { ... } end
 function Frame:SetSize(w, h) self.width, self.height = w, h end
 function Frame:SetWidth(w) self.width = w end
 function Frame:GetWidth() return self.width or 0 end
 function Frame:GetHeight() return self.height or 0 end
+function Frame:GetFrameLevel() return self.frameLevel or 0 end
+function Frame:SetFrameLevel(level) self.frameLevel = level end
 function Frame:SetScale(value) self.scale = value end
 function Frame:GetEffectiveScale() return self.scale or 1 end
 function Frame:GetCenter() return self.centerX or 960, self.centerY or 420 end
@@ -91,6 +124,10 @@ function Frame:SetValue(value)
     if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, self.value) end
 end
 function Frame:SetJustifyH(value) self.justify = value end
+function Frame:SetTextHeight(value) self.textHeight = value end
+GetRealZoneText = function() return "Elwynn Forest" end
+function Frame:GetFont() return self.fontFile or "Fonts\\FRIZQT__.TTF", self.textHeight or 12, self.fontFlags or "" end
+function Frame:SetFont(file, size, flags) self.fontFile, self.textHeight, self.fontFlags = file, size, flags end
 function Frame:CreateFontString()
     local font = setmetatable({}, Frame)
     self.fonts[#self.fonts + 1] = font
@@ -100,7 +137,7 @@ local function noop() end
 for _, name in ipairs({ "RegisterForDrag", "SetBackdropColor",
     "SetBackdropBorderColor", "SetTextColor", "SetAllPoints", "ClearAllPoints",
     "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetFrameStrata", "SetWordWrap",
-    "RegisterForClicks", "SetHighlightTexture", "SetFrameLevel" }) do
+    "RegisterForClicks", "SetHighlightTexture" }) do
     Frame[name] = noop
 end
 
@@ -151,6 +188,7 @@ local partyNames = {
 }
 local knownSpells = true
 IsSpellKnown = function(id) return knownSpells == true or (type(knownSpells) == "table" and knownSpells[id] == true) end
+C_EventUtils = { IsEventValid = function(event) return event ~= "TRADE_SKILL_UPDATE" end }
 C_Spell = { GetSpellInfo = function(id) return spells[id] end }
 C_UnitAuras = {
     GetBuffDataByIndex = function(unit, index)
@@ -163,6 +201,7 @@ UnitExists = function(unit) return unit == "player" or partyAuras[unit] ~= nil e
 UnitName = function(unit) return partyNames[unit] or unit end
 GameTooltip = {
     SetOwner = noop, SetSpellByID = noop, SetText = noop, AddLine = noop, Show = noop, Hide = noop,
+    IsOwned = function() return false end,
 }
 
 local unitClasses = { player = { "Warrior", "WARRIOR" } }
@@ -265,7 +304,9 @@ assert(m_utilsDB == nil and example.db == nil, "DB initialized before SavedVaria
 assert(not addon:EnableModule("Example"), "Enabled before settings loaded")
 
 -- Simulate the client loading SavedVariables after all addon files execute.
-m_utilsDB = { version = 1, modules = { Example = { enabled = true, custom = 42 } } }
+m_utilsDB = { version = 1, modules = {
+    Example = { enabled = true, custom = 42 }, m_buffs = { enabled = false },
+} }
 fire("ADDON_LOADED", "OtherAddon")
 assert(example.db == nil)
 fire("ADDON_LOADED", "m_utils")
@@ -819,6 +860,9 @@ assert(loadfile("tests/buff_party.lua"))({
 assert(loadfile("tests/buff_presets.lua"))({
     mod = missing, addon = addon, fire = fire, spells = spells, frames = function() return frames end,
 })
+assert(loadfile("tests/buff_procs.lua"))({
+    mod = missing, addon = addon, fire = fire,
+})
 
 -- Simulate a reload while preserving the SavedVariables table.
 frames = {}
@@ -881,16 +925,25 @@ UISpecialFrames = {}
 local perCharacterVariables, accountVariables = false, false
 for line in io.lines("m_utils.toc") do
     if line:match("^## SavedVariablesPerCharacter:%s*m_utilsDB%s*$") then perCharacterVariables = true end
-    if line:match("^## SavedVariables:") then accountVariables = true end
+    if line:match("^## SavedVariables:%s*m_utilsFlightDB%s*$") then accountVariables = true end
     local path = line:match("^%s*(.-%.lua)%s*$")
     if path then load(path) end
 end
-assert(perCharacterVariables and not accountVariables, "Settings are not declared per-character")
-assert(#m_utils:GetModules() == 8 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
-    and m_utils:GetModule("m_aggro") and m_utils:GetModule("m_stats") and m_utils:GetModule("m_frames")
-    and m_utils:GetModule("m_flight") and m_utils:GetModule("m_macro") and m_utils:GetModule("m_professions"))
+assert(perCharacterVariables and accountVariables, "Character settings or shared flight data are not declared")
+assert(#m_utils:GetModules() == 11 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
+    and m_utils:GetModule("m_aggro") and m_utils:GetModule("m_stats") and m_utils:GetModule("m_userinterface")
+    and m_utils:GetModule("m_flight") and m_utils:GetModule("m_macro") and m_utils:GetModule("m_professions")
+    and m_utils:GetModule("m_navigate") and m_utils:GetModule("m_addon_extender")
+    and m_utils:GetModule("m_action_ring"))
 assert(not m_utils:GetModule("Example"), "Example template loaded in production")
+-- These behavior tests explicitly exercise saved opt-outs; defaults are
+-- checked separately below without activating APIs before their mocks exist.
+for _, name in ipairs({ "m_aggro", "m_stats", "m_flight", "m_professions" }) do
+    m_utilsDB.modules[name] = m_utilsDB.modules[name] or { enabled = false }
+end
 -- Seed the client color before the module first paints the bars.
+m_utilsDB.modules.m_frames = { enabled = true, colorPlayer = true, colorTarget = true }
+local oldFramesSettings = m_utilsDB.modules.m_frames
 PlayerFrame.healthbar:SetStatusBarColor(0, 1, 0, 1)
 TargetFrame.healthbar:SetStatusBarColor(0, 1, 0, 1)
 fire("ADDON_LOADED", "m_utils")
@@ -900,13 +953,21 @@ assert(m_utilsConfigCheck1:GetChecked() == m_utils:GetModule("m_buffs").enabled)
 assert(m_utilsConfigTab2.text == "m_map_icon")
 assert(m_utilsConfigTab3.text == "m_aggro")
 assert(m_utilsConfigTab4.text == "m_stats")
-assert(m_utilsConfigTab5.text == "m_frames")
+assert(m_utilsConfigTab5.text == "m_userinterface")
+assert(m_utils:GetModule("m_userinterface").db == oldFramesSettings and not m_utilsDB.modules.m_frames,
+    "Renaming the UI module lost existing frame settings")
 assert(m_utilsConfigTab6.text == "m_flight")
 assert(m_utilsConfigTab7.text == "m_macro")
 assert(m_utilsConfigTab8.text == "m_professions")
+assert(m_utilsConfigTab9.text == "m_navigate")
+assert(m_utilsConfigTab10.text == "m_addon_extender")
+assert(m_utilsConfigTab11.text == "m_action_ring")
+assert(loadfile("tests/addon_extender.lua"))({
+    addon = m_utils, mod = m_utils:GetModule("m_addon_extender"), fire = fire,
+})
 assert(loadfile("tests/config_layout.lua"))({ addon = m_utils, frames = frames })
 assert(loadfile("tests/frames.lua"))({
-    mod = m_utils:GetModule("m_frames"), addon = m_utils, fire = fire,
+    mod = m_utils:GetModule("m_userinterface"), addon = m_utils, fire = fire,
     setClass = function(unit, name, token)
         npcUnits[unit] = nil
         unitClasses[unit] = name and { name, token } or nil
@@ -956,12 +1017,17 @@ assert(m_utilsDB.modules["Map icon"] == nil)
 assert(m_utils:EnableModule("m_map_icon"))
 assert(m_utils:GetModule("m_map_icon").button:IsShown())
 assert(m_utils:GetModule("m_map_icon").db.angle == mapIcon.db.angle, "Reload lost the saved minimap angle")
+assert(m_utils:GetModule("m_map_icon").db.rightClickReload == true
+    and m_utils:GetModule("m_map_icon").reloadButton:GetAttribute("macrotext2") == "/reload",
+    "Reload lost the opted-in minimap reload action")
 assert(math.abs(m_utils:GetModule("m_map_icon").button.point[4] - originalMapButton.point[4]) < 0.00001)
 assert(math.abs(m_utils:GetModule("m_map_icon").button.point[5] - originalMapButton.point[5]) < 0.00001)
 assert(m_utils:GetModule("m_aggro").enabled and not m_utils:GetModule("m_aggro").display:IsShown())
 assert(m_utils:GetModule("m_aggro").db.includeSelf == false and not m_utilsAggroIncludeSelf:GetChecked())
 assert(m_utils:GetModule("m_aggro").db.showPortraits == false and not m_utilsAggroShowPortraits:GetChecked())
 assert(m_utils:GetModule("m_aggro").db.highlightOthers == false and not m_utilsAggroHighlightOthers:GetChecked())
+assert(m_utils:GetModule("m_aggro").db.showThreat == false and not m_utilsAggroShowThreat:GetChecked(),
+    "Reload lost the disabled nameplate-threat setting")
 m_utilsAggroShowPortraits:SetChecked(true)
 m_utilsAggroShowPortraits.scripts.OnClick(m_utilsAggroShowPortraits)
 m_utilsAggroIncludeSelf:SetChecked(true)
@@ -984,8 +1050,19 @@ do
     fire("PLAYER_LOGIN")
     assert(m_utilsDB ~= firstCharacterDB)
     assert(m_utils:GetModule("m_map_icon").db.angle == nil, "New character inherited another character's position")
-    assert(not m_utils:GetModule("m_aggro").enabled, "New character inherited module state")
+    assert(m_utils:GetModule("m_map_icon").db.rightClickReload == false,
+        "New character inherited right-click reload")
+    assert(m_utils:GetModule("m_aggro").enabled, "New character did not enable aggro tracking by default")
     assert(m_utils:GetModule("m_aggro").db.showPortraits == nil and m_utils:GetModule("m_aggro").db.highlightOthers == nil)
+    assert(not m_utilsAggroIncludeSelf:GetChecked() and not m_utilsAggroShowPortraits:GetChecked()
+        and not m_utilsAggroHighlightOthers:GetChecked() and m_utilsAggroShowThreat:GetChecked(),
+        "New character did not use threat-only aggro defaults")
+    local aggro = m_utils:GetModule("m_aggro")
+    local plate = C_NamePlate.GetNamePlateForUnit("nameplate1")
+    assert(not aggro.display:IsShown() and next(aggro.markers) == nil,
+        "Default aggro settings showed the portrait panel or party warnings")
+    assert(aggro.threatMarkers[plate] and aggro.threatMarkers[plate]:IsShown(),
+        "Default aggro settings did not show nameplate threat")
     m_utils:GetModule("m_map_icon").db.angle = 123
     m_utils:GetModule("m_aggro").db.includeSelf = false
     assert(firstCharacterDB.modules.m_map_icon.angle == firstAngle)
@@ -1033,7 +1110,7 @@ local function presetMenu(index)
 end
 
 local function selectPreset(name)
-    for index = 1, 4 do
+    for index = 1, 6 do
         local menu = presetMenu(index)
         for _, entry in ipairs(menu.entries) do
             if entry.text == name then return entry.callback() end
@@ -1070,12 +1147,14 @@ assert(loadfile("tests/macro_equipment.lua"))({
     selectPreset = selectPreset,
 })
 local function reloadProfessions(db)
-    frames, m_utilsDB = {}, db
+    frames, m_utilsDB = {}, db or { version = 1, modules = { m_professions = { enabled = false } } }
     load("Core.lua")
     load("Config.lua")
     load("Modules/m_professions.lua")
     load("Modules/FishingRod.lua")
-    load("Modules/FishingSession.lua")
+    load("Modules/ActivitySession.lua")
+    load("Modules/ActivityTracking.lua")
+    load("Modules/ActivityHistory.lua")
     load("Modules/ProfessionEnchanting.lua")
     fire("ADDON_LOADED", "m_utils")
     fire("PLAYER_LOGIN")
@@ -1083,7 +1162,56 @@ local function reloadProfessions(db)
 end
 assert(loadfile("tests/professions.lua"))({ fire = fire, reload = reloadProfessions })
 assert(loadfile("tests/fishing_rod.lua"))({ fire = fire, reload = reloadProfessions })
+assert(loadfile("tests/activity_session.lua"))({ fire = fire, reload = reloadProfessions })
+assert(loadfile("tests/activity_history.lua"))({ fire = fire, reload = reloadProfessions })
 assert(loadfile("tests/enchanting.lua"))({ fire = fire, reload = reloadProfessions })
+local function reloadNavigate(db)
+    frames, m_utilsDB = {}, db or { version = 1, modules = {} }
+    load("Core.lua")
+    load("Config.lua")
+    load("Modules/m_navigate.lua")
+    fire("ADDON_LOADED", "m_utils")
+    fire("PLAYER_LOGIN")
+    return m_utils:GetModule("m_navigate"), m_utils
+end
+local navigate, navigateAddon = reloadNavigate()
+assert(loadfile("tests/navigate.lua"))({
+    mod = navigate, addon = navigateAddon, reload = reloadNavigate,
+    command = function(input) SlashCmdList[commandKey("way")](input) end,
+    lastMessageContains = lastMessageContains,
+})
+
+local function reloadActionRing(db)
+    frames, m_utilsDB = {}, db or { version = 1, modules = {} }
+    load("Core.lua")
+    load("Config.lua")
+    load("Modules/m_action_ring.lua")
+    fire("ADDON_LOADED", "m_utils")
+    fire("PLAYER_LOGIN")
+    return m_utils:GetModule("m_action_ring"), m_utils
+end
+assert(loadfile("tests/action_ring.lua"))({ reload = reloadActionRing, fire = fire })
+
+-- Every production module opts in by default, but explicit saved opt-outs win.
+frames, m_utilsDB = {}, nil
+for line in io.lines("m_utils.toc") do
+    local path = line:match("^%s*(.-%.lua)%s*$")
+    if path then load(path) end
+end
+fire("ADDON_LOADED", "m_utils")
+for _, mod in ipairs(m_utils:GetModules()) do
+    assert(mod.defaultEnabled and mod.db.enabled, mod.name .. " is not enabled by default")
+    mod.db.enabled = false
+end
+frames = {}
+for line in io.lines("m_utils.toc") do
+    local path = line:match("^%s*(.-%.lua)%s*$")
+    if path then load(path) end
+end
+fire("ADDON_LOADED", "m_utils")
+for _, mod in ipairs(m_utils:GetModules()) do
+    assert(mod.db.enabled == false, mod.name .. " lost its saved opt-out")
+end
 
 print = output
-print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, party buffs, presets, Blizzard discovery, conditions, minimap icon, party aggro, stats, frames, flight timer, macros, macro builder, best food/drink/potions, bound equipment, one-button fishing, fishing sessions, and disenchant tooltips")
+print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, party buffs, presets, Blizzard discovery, conditions, minimap icon, party aggro, stats, frames, flight timer, macros, macro builder, best food/drink/potions, bound equipment, one-button fishing, activity sessions/history, disenchant tooltips, navigation waypoints, LayerSwap auto-accept, and action ring")

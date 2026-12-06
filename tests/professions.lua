@@ -6,7 +6,7 @@ local globals = { "C_Spell", "C_SpellBook", "IsSpellKnown", "C_Item", "C_CVar", 
     "IsAltKeyDown", "IsControlKeyDown", "IsShiftKeyDown", "CreateFrame",
     "GetTime", "IsFishingLoot", "GetLootSlotInfo", "GetLootSlotLink", "Auctionator",
     "GetCoinTextureString", "GameTooltip", "GetProfessions", "GetProfessionInfo",
-    "C_Container", "ItemLocation", "GetLootSourceInfo" }
+    "C_Container", "ItemLocation", "GetLootSourceInfo", "LOOT_ITEM_SELF", "LOOT_ITEM_SELF_MULTIPLE" }
 for _, name in ipairs(globals) do saved[name] = _G[name] end
 
 local combat, focus, channel, pole, learned, loot = false, nil, nil, true, true, 0
@@ -33,7 +33,7 @@ GetProfessions = function() return 1, nil, nil, 4 end
 GetProfessionInfo = function(index)
     if index == 1 then return "Mining", nil, 50, 75, nil, nil, 186 end
     assert(index == 4)
-    return "Localized Fishing", nil, fishingRank, fishingMaximum, nil, nil, 356, nil, fishingBonus
+    return "Fishing", nil, fishingRank, fishingMaximum, nil, nil, 356, nil, fishingBonus
 end
 GetCoinTextureString = nil -- unavailable on the Forever client
 local goldIcon = "|TInterface\\MoneyFrame\\UI-GoldIcon:12:12|t"
@@ -51,12 +51,15 @@ GameTooltip = {
     SetOwner = function(self, owner, anchor) self.owner, self.anchor = owner, anchor end,
     IsOwned = function(self, owner) return self.owner == owner end,
     SetHyperlink = function(self, link) self.link = link end,
+    SetText = function(self, text) self.lines = { text } end,
+    AddLine = function(self, text) self.lines[#self.lines + 1] = text end,
     Show = function(self) self.shown = true end,
     Hide = function(self) self.shown, self.owner = false, nil end,
 }
 Auctionator = nil
 GetTime = function() return now end
 IsFishingLoot = function() return fishingLoot end
+LOOT_ITEM_SELF, LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %s.", "You receive loot: %sx%d."
 GetLootSlotLink = function(slot) return lootSlots[slot] and lootSlots[slot].link end
 GetLootSlotInfo = function(slot)
     local item = lootSlots[slot]
@@ -160,6 +163,13 @@ end
 local function EndCombat()
     combat = false
     test.fire("PLAYER_REGEN_ENABLED")
+end
+local function Collect(slot)
+    local item = lootSlots[slot]
+    assert(item)
+    local format = item.quantity == 1 and LOOT_ITEM_SELF or LOOT_ITEM_SELF_MULTIPLE
+    test.fire("CHAT_MSG_LOOT", string.format(format, item.link, item.quantity))
+    test.fire("LOOT_SLOT_CLEARED", slot)
 end
 
 -- Binding through the module UI does not change module state or take a key
@@ -296,32 +306,34 @@ test.fire("PLAYER_LOGOUT")
 assert(not Bound() and not mod.db.fishingCVars)
 assert(cvars.SoftTargetInteract == "0" and cvars.SoftTargetInteractRange == "42")
 
--- Session tracking also works for Fishing cast from a normal action bar,
--- without assigning the module's fishing key.
+-- Opted-in Fishing auto-start also works from a normal action bar, without
+-- assigning the module's fishing key.
 channel, loot, fishingLoot, lootSlots, bindings = nil, 0, false, {}, {}
 mod, addon = test.reload(nil)
 assert(addon:EnableModule(mod))
-assert(not mod.fishingSession and not mod.sessionFrame)
+mod.activityAutoChecks.fishing:SetChecked(true)
+mod.activityAutoChecks.fishing.scripts.OnClick(mod.activityAutoChecks.fishing)
+assert(not mod.activitySession and not mod.sessionFrame)
 channel = "First Aid"
 test.fire("UNIT_SPELLCAST_CHANNEL_START", "player")
-assert(not mod.fishingSession, "An unrelated channel started a fishing session")
+assert(not mod.activitySession, "An unrelated channel started an activity session")
 channel = "Fishing"
 test.fire("UNIT_SPELLCAST_CHANNEL_START", "party1")
-assert(not mod.fishingSession, "Another player's cast started a session")
+assert(not mod.activitySession, "Another player's cast started a session")
 now = 100
-test.fire("UNIT_SPELLCAST_CHANNEL_START", "player")
-local session = mod.fishingSession
+test.fire("UNIT_SPELLCAST_CHANNEL_START", "player", "cast-session", 7620)
+local session = mod.activitySession
 assert(session.startedAt == 100 and session.total == 0 and mod.sessionFrame:IsShown())
-assert(mod.sessionFrame:GetWidth() == 500 and mod.sessionScroll:GetWidth() == 446)
-assert(mod.sessionFrame:GetEffectiveScale() == 0.7, "Fishing session frame was not scaled to 70%")
-assert(mod.sessionSkill.text == "Skill: 10/75 (+0)" and session.startSkill == 10)
+assert(mod.sessionFrame:GetWidth() == 350 and mod.sessionScroll:GetWidth() == 312.2)
+assert(mod.sessionFrame:GetEffectiveScale() == 1, "Activity session frame was scaled")
+assert(mod.sessionSkill.text == "Fishing: 10/75 (+0)" and session.startSkills[356] == 10)
 fishingRank, fishingMaximum = 16, 125
 test.fire("SKILL_LINES_CHANGED")
-assert(mod.sessionSkill.text == "Skill: 16/125 (+6)", "Skill gains or training cap were not updated")
+assert(mod.sessionSkill.text == "Fishing: 16/125 (+6)", "Skill gains or training cap were not updated")
 fishingBonus = 25
 test.fire("SKILL_LINES_CHANGED")
-assert(mod.sessionSkill.text == "Skill: 16/125 (+6)", "Equipment bonuses counted as session skill gains")
-assert(mod.sessionRows[1].name.text == "No items caught yet.")
+assert(mod.sessionSkill.text == "Fishing: 16/125 (+6)", "Equipment bonuses counted as session skill gains")
+assert(mod.sessionRows[1].name.text == "No items acquired yet.")
 assert(not mod.sessionRows[1].icon:IsShown() and not mod.sessionRows[1].item)
 mod.sessionRows[1].scripts.OnEnter(mod.sessionRows[1])
 assert(not GameTooltip.shown, "An empty row opened an item tooltip")
@@ -335,15 +347,23 @@ assert(mod.sessionItemCount.point[1] == "BOTTOMLEFT" and mod.sessionItemCount.po
 assert(mod.sessionVendorValue.point[1] == "BOTTOMRIGHT" and mod.sessionVendorValue.point[3] == "TOPRIGHT")
 assert(mod.sessionAuctionValue.point[2] == mod.sessionAuctionHeader)
 assert(mod.sessionAuctionValue.point[1] == "BOTTOMRIGHT" and mod.sessionAuctionValue.point[3] == "TOPRIGHT")
-assert(mod.sessionItemCount.point[5] == 8 and mod.sessionVendorValue.point[5] == 8
-    and mod.sessionAuctionValue.point[5] == 8, "Totals are not aligned above the headers")
+assert(mod.sessionItemCount.point[5] == 2 and mod.sessionVendorValue.point[5] == 2
+    and mod.sessionAuctionValue.point[5] == 2, "Totals are not aligned above the headers")
 assert(not mod.sessionAuctionValue:IsShown(), "Auction total appeared without Auctionator")
+assert(not mod.sessionAuctionHover:IsShown() and not mod.sessionRates.auction,
+    "AH/hour appeared without Auctionator")
+mod.sessionRateToggle.scripts.OnClick()
+assert(not mod.sessionAuctionValue:IsShown() and not mod.sessionAuctionHover:IsShown(),
+    "Hourly display exposed unavailable AH values")
+mod.sessionRateToggle.scripts.OnClick()
 now = 225
 Tick()
-assert(mod.sessionTimer.text == "Elapsed: 2:05")
-test.fire("UNIT_SPELLCAST_CHANNEL_START", "player")
-assert(mod.fishingSession == session and session.startedAt == 100, "A new cast reset the session")
-assert(session.startSkill == 10 and mod.sessionSkill.text == "Skill: 16/125 (+6)")
+assert(mod.sessionTimer.text == "Auto-paused: 1:00")
+mod.activityInput.scripts.OnKeyDown(mod.activityInput, "1")
+test.fire("UNIT_SPELLCAST_CHANNEL_START", "player", "cast-next", 7620)
+assert(mod.activitySession == session and session.startedAt == 225 and session.elapsed == 60,
+    "A new cast failed to resume the idle session")
+assert(session.startSkills[356] == 10 and mod.sessionSkill.text == "Fishing: 16/125 (+6)")
 channel = nil
 test.fire("UNIT_SPELLCAST_CHANNEL_STOP", "player")
 local fish = "|cffFFFFFF|Hitem:6291:0:0:0|h[Raw Brilliant Smallfish]|h|r"
@@ -356,13 +376,13 @@ lootSlots = {
 }
 test.fire("LOOT_READY")
 assert(session.total == 0, "Items were counted before being collected")
-test.fire("LOOT_SLOT_CLEARED", 1) -- auto-loot before LOOT_OPENED
+Collect(1) -- auto-loot before LOOT_OPENED
 assert(session.total == 2 and session.byID[6291].quantity == 2)
 assert(mod.sessionVendorValue.text == coins[506], "Vendor price did not use caught quantity")
 assert(mod.sessionItemCount.text == "2")
 local fishRow = mod.sessionRows[1]
 assert(fishRow.name.text == fish and fishRow.quantity.text == "2")
-assert(fishRow:GetWidth() == 446 and fishRow.auction.point[2] + fishRow.auction:GetWidth() <= fishRow:GetWidth())
+assert(fishRow:GetWidth() == 312.2 and fishRow.auction.point[2] + fishRow.auction:GetWidth() <= fishRow:GetWidth())
 assert(fishRow.icon.textureID == 133894 and fishRow.icon:IsShown())
 assert(fishRow.vendor.text == coins[506] and not fishRow.auction:IsShown())
 fishRow.scripts.OnEnter(fishRow)
@@ -373,7 +393,7 @@ assert(not GameTooltip.shown)
 lootSlots[1] = nil
 test.fire("LOOT_OPENED")
 test.fire("LOOT_SLOT_CLEARED", 1)
-test.fire("LOOT_SLOT_CLEARED", 2)
+Collect(2)
 assert(session.total == 3 and session.byID[6354].quantity == 1)
 assert(mod.sessionVendorValue.text == coins[506] .. "*")
 assert(#session.items == 2 and fishRow.name.text == fish and fishRow.quantity.text == "2")
@@ -392,7 +412,7 @@ assert(session.total == 3, "Stale loot was counted after closing")
 loot = 1
 lootSlots = { { link = "|Hitem:6291:0:1:0|h[Raw Brilliant Smallfish]|h", quantity = 3 } }
 test.fire("LOOT_OPENED")
-test.fire("LOOT_SLOT_CLEARED", 1)
+Collect(1)
 assert(session.total == 6 and #session.items == 2 and session.byID[6291].quantity == 5)
 assert(mod.sessionVendorValue.text == coins[1265] .. "*")
 assert(mod.sessionItemCount.text == "6")
@@ -428,6 +448,14 @@ assert(vendorHeader.point[3] == mod.sessionAuctionHeader.point[3], "Total header
 local callsBefore = priceCalls
 Tick()
 assert(priceCalls == callsBefore, "Auction prices were queried every timer tick")
+local rateBefore = mod.sessionRates.auction
+mod.sessionAuctionHover.scripts.OnEnter(mod.sessionAuctionHover)
+now = 230.5
+Tick()
+assert(priceCalls == callsBefore and mod.sessionRates.auction ~= rateBefore,
+    "Hourly rates did not update independently of cached item prices")
+assert(GameTooltip.lines[#GameTooltip.lines] == mod.sessionRates.auction,
+    "Hovered rates did not update while the tooltip stayed open")
 auctionPrices[6354] = 50000
 now = 231
 Tick()
@@ -439,11 +467,22 @@ now = 232
 Tick()
 assert(mod.sessionAuctionValue.text == coins[0] .. "*")
 assert(mod.sessionVendorValue.text == coins[0] .. "*")
+assert(mod.sessionRates.vendor == "Vendor/h: " .. mod:FormatProfessionMoney(0, 1)
+    and mod.sessionRates.auction == "AH est./h: " .. mod:FormatProfessionMoney(0, 1),
+    "Hourly valuations lost their partial-price marker")
+local togglePriceCalls = priceCalls
+mod.sessionRateToggle.scripts.OnClick()
+assert(priceCalls == togglePriceCalls, "Changing display mode re-queried item prices")
+assert(mod.sessionVendorValue.text == mod:FormatProfessionMoney(0, 1)
+    and mod.sessionAuctionValue.text == mod:FormatProfessionMoney(0, 1))
+mod.sessionRateToggle.scripts.OnClick()
 assert(fishRow.vendor.text == "Unpriced" and fishRow.auction.text == "Unpriced")
 Auctionator = { API = { v1 = {} } }
 now = 233
 Tick()
 assert(not mod.sessionAuctionValue:IsShown(), "An unavailable Auctionator API caused a fake auction total")
+assert(not mod.sessionAuctionHover:IsShown() and not mod.sessionRates.auction and not GameTooltip.shown,
+    "An unavailable Auctionator API left a fake AH/hour tooltip")
 assert(not fishRow.auction:IsShown() and not chestRow.auction:IsShown() and not mod.sessionAuctionHeader:IsShown())
 Auctionator = nil
 vendorPrices[6291] = 253
@@ -452,72 +491,73 @@ pole = false
 test.fire("PLAYER_EQUIPMENT_CHANGED", 16)
 now = 3700
 Tick()
-assert(mod.fishingSession == session and mod.sessionTimer.text == "Elapsed: 60:00")
+assert(mod.activitySession == session and mod.sessionTimer.text == "Auto-paused: 2:00")
 assert(mod.sessionItemCount.text == "6")
 assert(mod.sessionFrame:IsShown(), "Removing the pole ended a manual session")
 combat = true
 test.fire("PLAYER_REGEN_DISABLED")
 now = 3710
 Tick()
-assert(mod.sessionTimer.text == "Elapsed: 60:10", "Combat stopped the session timer")
+assert(mod.sessionTimer.text == "Auto-paused: 2:00", "Combat changed an idle session's elapsed time")
 combat = false
 test.fire("PLAYER_REGEN_ENABLED")
 assert(addon:DisableModule(mod))
-assert(not mod.sessionFrame:IsShown() and mod.fishingSession == session)
+assert(not mod.sessionFrame:IsShown() and mod.activitySession == session)
 assert(addon:EnableModule(mod))
-assert(mod.sessionFrame:IsShown() and mod.fishingSession == session)
-assert(mod.sessionSkill.text == "Skill: 16/125 (+6)", "Re-enabling reset session skill gains")
+assert(mod.sessionFrame:IsShown() and mod.activitySession == session)
+assert(mod.sessionSkill.text == "Fishing: 16/125 (+6)", "Re-enabling reset session skill gains")
 
 -- Scrollable rows retain every catch, then clear on a manual session end.
+test.fire("GLOBAL_MOUSE_DOWN", "RightButton")
 fishingLoot, loot, lootSlots = true, 14, {}
 for i = 1, loot do lootSlots[i] = { link = "|Hitem:" .. (10000 + i) .. "|h[Catch " .. i .. "]|h", quantity = 1 } end
 test.fire("LOOT_READY")
-for i = 1, loot do test.fire("LOOT_SLOT_CLEARED", i) end
+for i = 1, loot do Collect(i) end
 assert(#session.items == 16 and session.total == 20 and #mod.sessionRows == 16)
 assert(mod.sessionItemCount.text == "20", "The total count shows unique items instead of quantity")
 assert(mod.sessionContent:GetHeight() > mod.sessionScroll:GetHeight())
 fishRow.scripts.OnEnter(fishRow)
-m_utilsFishingEndSession.scripts.OnClick()
-assert(not mod.fishingSession and not mod.fishingLoot and not mod.sessionFrame:IsShown())
+m_utilsActivityEndSession.scripts.OnClick()
+assert(not mod.activitySession and not mod.sessionFrame:IsShown())
 assert(not GameTooltip.shown, "Ending a session left its item tooltip visible")
 test.fire("LOOT_SLOT_CLEARED", 1)
 channel = "Fishing"
 test.fire("UNIT_SPELLCAST_CHANNEL_UPDATE", "player")
 Tick()
-assert(not mod.fishingSession, "Ending a session restarted it without a new cast")
+assert(not mod.activitySession, "Ending a session restarted it without a new cast")
 test.fire("LOOT_CLOSED")
 now = 3800
-test.fire("UNIT_SPELLCAST_CHANNEL_START", "player")
-assert(mod.fishingSession.startedAt == 3800 and mod.fishingSession.total == 0)
-assert(mod.sessionSkill.text == "Skill: 16/125 (+0)", "A new session retained old skill gains")
+test.fire("UNIT_SPELLCAST_CHANNEL_START", "player", "cast-fresh", 7620)
+assert(mod.activitySession.startedAt == 3800 and mod.activitySession.total == 0)
+assert(mod.sessionSkill.text == "Fishing: 16/125 (+0)", "A new session retained old skill gains")
 fishingRank = 17
 now = 3801
 Tick()
-assert(mod.sessionSkill.text == "Skill: 17/125 (+1)", "Polling missed a skill update")
+assert(mod.sessionSkill.text == "Fishing: 17/125 (+1)", "Polling missed a skill update")
 GetProfessions = nil
 test.fire("SKILL_LINES_CHANGED")
-assert(mod.sessionSkill.text == "Skill: unavailable")
+assert(mod.sessionSkill.text == "")
 GetProfessions = function() return nil, nil, nil, 4 end
 test.fire("SKILL_LINES_CHANGED")
-assert(mod.sessionSkill.text == "Skill: 17/125 (+1)", "Temporary unavailable data reset session skill gains")
+assert(mod.sessionSkill.text == "Fishing: 17/125 (+1)", "Temporary unavailable data reset session skill gains")
 assert(mod.sessionVendorValue.text == coins[0], "A new session retained the old value")
 assert(mod.sessionItemCount.text == "0", "A new session retained the old count")
-assert(mod.sessionRows[1].name.text == "No items caught yet." and not mod.sessionRows[2]:IsShown())
+assert(mod.sessionRows[1].name.text == "No items acquired yet." and not mod.sessionRows[2]:IsShown())
 assert(not mod.sessionRows[1].icon:IsShown() and mod.sessionRows[1].quantity.text == "")
 mod.sessionRows[1].scripts.OnEnter(mod.sessionRows[1])
 assert(not GameTooltip.shown, "A recycled empty row showed the previous catch's tooltip")
 assert(mod.sessionScroll:GetVerticalScroll() == 0)
 local sessionDB = m_utilsDB
-assert(not sessionDB.modules.m_professions.fishingSession, "Session history was saved unexpectedly")
+assert(not sessionDB.modules.m_professions.activitySession, "Session history was saved unexpectedly")
 mod, addon = test.reload(sessionDB)
-assert(not mod.fishingSession and not mod.sessionFrame, "Reload retained an old session")
+assert(not mod.activitySession and not mod.sessionFrame, "Reload retained an old session")
 
--- Only trunks acquired from this session's fishing are followed by instance
--- GUID; opening an old/mailed trunk or another container must remain unrelated.
+-- Acquired trunks are followed by instance GUID. A loot window or slot-clear
+-- without a self-receipt must not count contents or replace an acquired trunk.
 bagItems = { [1] = { id = 20708, guid = "Item-OldTrunk" } }
 channel, fishingLoot, loot, lootSlots = "Fishing", false, 0, {}
-test.fire("UNIT_SPELLCAST_CHANNEL_START", "player")
-session = mod.fishingSession
+test.fire("UNIT_SPELLCAST_CHANNEL_START", "player", "cast-trunks", 7620)
+session = mod.activitySession
 local trunkLink = "|Hitem:20708|h[Tightly Sealed Trunk]|h"
 local clothLink = "|Hitem:2996|h[Bolt of Linen Cloth]|h"
 local gemLink = "|Hitem:818|h[Tigerseye]|h"
@@ -538,11 +578,11 @@ local function CloseWindow()
 end
 Window(false, { { link = clothLink, quantity = 2, source = "Item-OldTrunk" } })
 test.fire("LOOT_SLOT_CLEARED", 1)
-assert(session.total == 0, "An old trunk's contents started counting as fishing")
+assert(session.total == 0, "A slot-clear without a self-receipt counted contents")
 CloseWindow()
 Window(true, { { link = trunkLink, quantity = 1 }, { link = trunkLink, quantity = 1 } })
-test.fire("LOOT_SLOT_CLEARED", 1)
-test.fire("LOOT_SLOT_CLEARED", 2)
+Collect(1)
+Collect(2)
 assert(session.total == 2 and session.byID[20708].quantity == 2 and session.pendingTrunks == 2)
 CloseWindow()
 bagItems[2] = { id = 20708, guid = "Item-FishedTrunk1" }
@@ -575,7 +615,7 @@ lootSlots = {
     { link = gemLink, quantity = 1, source = "Item-FishedTrunk1" },
 }
 test.fire("LOOT_READY")
-test.fire("LOOT_SLOT_CLEARED", 1) -- auto-loot before LOOT_OPENED
+Collect(1) -- auto-loot before LOOT_OPENED
 lootSlots[1] = nil
 test.fire("LOOT_OPENED")
 test.fire("LOOT_SLOT_CLEARED", 1)
@@ -585,7 +625,7 @@ assert(mod.sessionVendorValue.text == mod:FormatProfessionMoney(82), "Trunk and 
 assert(mod.sessionAuctionValue.text == mod:FormatProfessionMoney(2200))
 CloseWindow() -- gem left inside, then reopened in a newly numbered loot slot
 Window(false, { { link = gemLink, quantity = 1, source = "Item-FishedTrunk1" } })
-test.fire("LOOT_SLOT_CLEARED", 1)
+Collect(1)
 assert(session.byID[20708].quantity == 1 and session.byID[818].quantity == 1 and session.total == 4,
     "Reopening a partially looted trunk removed a second trunk")
 assert(mod.sessionVendorValue.text == mod:FormatProfessionMoney(182))
@@ -593,7 +633,7 @@ assert(mod.sessionAuctionValue.text == mod:FormatProfessionMoney(2700))
 CloseWindow()
 bagItems[6] = nil -- the first trunk is now empty and gone
 Window(false, { { link = clothLink, quantity = 1, source = "Item-FishedTrunk2" } })
-test.fire("LOOT_SLOT_CLEARED", 1)
+Collect(1)
 test.fire("LOOT_SLOT_CLEARED", 1)
 assert(not session.byID[20708] and session.byID[2996].quantity == 3 and session.total == 4)
 assert(#session.items == 2 and not mod.sessionRows[3]:IsShown(), "The empty trunk row remained in the list")
@@ -604,23 +644,23 @@ bagItems[3] = nil
 Window(false, {})
 CloseWindow()
 assert(session.total == 4, "An empty loot window changed catch totals")
-m_utilsFishingEndSession.scripts.OnClick()
-test.fire("UNIT_SPELLCAST_CHANNEL_START", "player")
-assert(mod.fishingSession.total == 0 and not next(mod.fishingSession.trunks))
+m_utilsActivityEndSession.scripts.OnClick()
+test.fire("UNIT_SPELLCAST_CHANNEL_START", "player", "cast-trunk-next", 7620)
+assert(mod.activitySession.total == 0 and not next(mod.activitySession.trunks))
 Window(false, { { link = clothLink, quantity = 2, source = "Item-FishedTrunk1" } })
 test.fire("LOOT_SLOT_CLEARED", 1)
-assert(mod.fishingSession.total == 0, "Trunk contents leaked into a later session")
+assert(mod.activitySession.total == 0, "Trunk contents leaked into a later session")
 CloseWindow()
 Window(true, { { link = trunkLink, quantity = 1 } })
-test.fire("LOOT_SLOT_CLEARED", 1)
+Collect(1)
 CloseWindow()
-assert(mod.fishingSession.pendingTrunks == 1)
+assert(mod.activitySession.pendingTrunks == 1)
 bagItems[2] = { id = 20708, guid = "Item-FishedTrunk3" }
 -- Opening can beat BAG_UPDATE_DELAYED; the loot snapshot must resolve the
 -- newly arrived GUID before attributing the contents.
 Window(false, { { link = gemLink, quantity = 1, source = "Item-FishedTrunk3" } })
-test.fire("LOOT_SLOT_CLEARED", 1)
-assert(not mod.fishingSession.byID[20708] and mod.fishingSession.byID[818].quantity == 1)
-assert(mod.fishingSession.total == 1 and mod.fishingSession.pendingTrunks == 0)
+Collect(1)
+assert(not mod.activitySession.byID[20708] and mod.activitySession.byID[818].quantity == 1)
+assert(mod.activitySession.total == 1 and mod.activitySession.pendingTrunks == 0)
 CloseWindow()
 for _, name in ipairs(globals) do _G[name] = saved[name] end

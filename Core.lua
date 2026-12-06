@@ -28,6 +28,10 @@ end
 
 local function GetModuleDB(name)
     local db = InitDB()
+    if name == "m_userinterface" and db.modules[name] == nil and type(db.modules.m_frames) == "table" then
+        db.modules[name] = db.modules.m_frames
+        db.modules.m_frames = nil
+    end
     if name == "m_map_icon" and db.modules[name] == nil and type(db.modules["Map icon"]) == "table" then
         db.modules[name] = db.modules["Map icon"]
         db.modules["Map icon"] = nil
@@ -121,6 +125,7 @@ function addon:RegisterModule(def)
         name = def.name,
         description = def.description or "",
         defaultEnabled = def.defaultEnabled == true,
+        requiresOutOfCombat = def.requiresOutOfCombat == true,
         OnEnable = def.OnEnable,
         OnDisable = def.OnDisable,
         enabled = false,
@@ -160,6 +165,9 @@ function addon:EnableModule(name, silent)
     if not mod then return false, "Unknown module: " .. tostring(name) end
     if not dbReady then return false, "Settings are not loaded yet." end
     if mod.enabled then return true, "already enabled" end
+    if mod.requiresOutOfCombat and InCombatLockdown() then
+        return false, "Change " .. mod.name .. " outside combat."
+    end
 
     local ok = SafeCall(mod.OnEnable, mod)
     if not ok then
@@ -185,6 +193,9 @@ function addon:DisableModule(name, silent)
     if not mod.enabled then
         mod.db.enabled = false
         return true, "already disabled"
+    end
+    if mod.requiresOutOfCombat and InCombatLockdown() then
+        return false, "Change " .. mod.name .. " outside combat."
     end
 
     SafeCall(mod.OnDisable, mod)

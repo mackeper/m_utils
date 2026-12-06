@@ -3,8 +3,8 @@ if not addon then return end
 
 local mod = addon:RegisterModule({
     name = "m_professions",
-    description = "Fishing and Enchanting helpers, with one-button fishing and expected disenchant values in item tooltips.",
-    defaultEnabled = false,
+    description = "Profession helpers and shared Activity sessions for loot, gathering, crafting, and skill gains.",
+    defaultEnabled = true,
 })
 
 function mod:FormatProfessionMoney(copper, unpriced)
@@ -150,6 +150,9 @@ end
 
 function mod:OnEnable()
     self.active = true
+    self:EnableActivityTracking()
+    self:RestoreActivitySession()
+    self:RefreshActivityZone()
     self.lootOpen = GetNumLootItems() > 0
     self:RefreshFishingRod()
     if not InCombatLockdown() then self:RestoreFishingCVars() end
@@ -165,39 +168,37 @@ function mod:OnEnable()
     end)
     for _, event in ipairs({ "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP",
         "UNIT_SPELLCAST_CHANNEL_UPDATE" }) do
-        self:RegisterEvent(event, function(self, event, unit)
+        self:RegisterEvent(event, function(self, _, unit)
             if not InCombatLockdown() and unit == "player" then
-                if event == "UNIT_SPELLCAST_CHANNEL_START" then
-                    local spell = FishingSpell()
-                    if spell and UnitChannelInfo("player") == spell then self:StartFishingSession() end
-                end
                 self:SyncFishing()
             end
         end)
     end
-    self:RegisterEvent("LOOT_READY", self.CaptureFishingLoot)
+    self:RegisterEvent("LOOT_READY", self.CaptureActivityLoot)
     self:RegisterEvent("BAG_UPDATE_DELAYED", function(self)
-        self:TrackFishingTrunks()
+        self:TrackSessionTrunks()
         self:RefreshFishingRod()
         self:SyncFishing()
     end)
     self:RegisterEvent("SKILL_LINES_CHANGED", function(self)
-        self:RefreshFishingSkill()
+        self:RefreshActivitySkills()
         self:RefreshFishingRod()
         self:SyncFishing()
     end)
     self:RegisterEvent("LOOT_OPENED", function(self)
-        self:CaptureFishingLoot()
+        self:CaptureActivityLoot()
         self.lootOpen = true
         self:SyncFishing()
     end)
-    self:RegisterEvent("LOOT_SLOT_CLEARED", function(self, _, slot) self:CollectFishingLoot(slot) end)
+    self:RegisterEvent("LOOT_SLOT_CLEARED", self.ClearActivityLootSlot)
     self:RegisterEvent("LOOT_CLOSED", function(self)
-        self.fishingLoot = nil
+        self:CloseActivityLoot()
         self.lootOpen = false
         self:SyncFishing()
     end)
     self:RegisterEvent("PLAYER_LOGOUT", function(self)
+        self:PauseActivitySession()
+        self:SaveActivitySession()
         self.active = false
         self:SyncFishing()
     end)
@@ -208,23 +209,24 @@ function mod:OnEnable()
         if elapsed >= 0.1 then
             elapsed = 0
             self:SyncFishing() -- keyboard focus has no general change event
-            self:UpdateFishingSession()
+            self:UpdateActivitySession()
         end
     end)
     self.updater:Show()
     self:SyncFishing()
-    self:UpdateFishingSession()
+    self:UpdateActivitySession()
     self:EnableEnchantingTooltips()
 end
 
 function mod:OnDisable()
+    self:SaveActivitySession()
     self.active = false
     self.capturing = false
     if self.bindButton then self.bindButton:EnableKeyboard(false) end
     if self.updater then self.updater:SetScript("OnUpdate", nil) end
-    self.fishingLoot = nil
+    self.activityLoot, self.activityAction, self.pendingActivityLoot = nil, nil, {}
     self:SyncFishing()
-    self:UpdateFishingSession()
+    self:UpdateActivitySession()
 end
 
 function mod:BuildFishingConfigUI(parent, offset)
@@ -282,46 +284,39 @@ function mod:BuildFishingConfigUI(parent, offset)
         .. "Press again when you hear or see the splash to reel in. Nothing fishes automatically.\n\n"
         .. "Soft-interact settings are adjusted while your line is out, then restored. Face your bobber: "
         .. "another nearby object can be selected by the game's interact targeting. Normal interaction range and loot settings apply.\n\n"
-        .. "Your first cast opens a draggable session frame with caught items and elapsed time, including breaks. "
-        .. "It shows total vendor value and, when available, an Auctionator estimate; missing prices are marked. "
-        .. "Looting a Tightly Sealed Trunk caught this session replaces the trunk with its collected contents. "
-        .. "Click End session to clear it; your next cast starts fresh. Sessions reset on reload or logout.\n\n"
+        .. "Use the Activity session tab to start shared loot/profession tracking, or enable Auto-start on Fishing there. "
+        .. "The session includes collected items, elapsed time, skill gains, vendor value and Auctionator estimates. "
+        .. "Trunks acquired this session are replaced by their collected contents without double-counting value.\n\n"
         .. "Equipment only changes on your keypress outside combat; original weapons are not restored automatically. "
         .. "No automatic lures, sound changes, or extra slash commands.")
     self:SyncFishing() -- also restores saved CVar leftovers when the module is off
 end
 
 function mod:BuildConfigUI(parent, offset)
-    local fishingTab = CreateFrame("Button", "m_utilsProfessionsFishingTab", parent, "UIPanelButtonTemplate")
-    fishingTab:SetPoint("TOPLEFT", 24, offset)
-    fishingTab:SetSize(180, 28)
-    fishingTab:SetText("Fishing")
-    local enchantingTab = CreateFrame("Button", "m_utilsProfessionsEnchantingTab", parent, "UIPanelButtonTemplate")
-    enchantingTab:SetPoint("TOPLEFT", 212, offset)
-    enchantingTab:SetSize(180, 28)
-    enchantingTab:SetText("Enchanting")
-    local fishing = CreateFrame("Frame", "m_utilsProfessionsFishing", parent)
-    fishing:SetPoint("TOPLEFT", 0, offset - 38)
-    fishing:SetSize(parent:GetWidth(), parent:GetHeight() + offset - 48)
-    local enchanting = CreateFrame("Frame", "m_utilsProfessionsEnchanting", parent)
-    enchanting:SetPoint("TOPLEFT", 0, offset - 38)
-    enchanting:SetSize(fishing:GetWidth(), fishing:GetHeight())
-    self:BuildFishingConfigUI(fishing, 0)
-    self:BuildEnchantingConfigUI(enchanting, 0)
-    local function SelectPage(isFishing)
-        if isFishing then
-            enchanting:Hide()
-            fishing:Show()
-            fishingTab:LockHighlight()
-            enchantingTab:UnlockHighlight()
-        else
-            fishing:Hide()
-            enchanting:Show()
-            fishingTab:UnlockHighlight()
-            enchantingTab:LockHighlight()
+    local definitions = {
+        { id = "Fishing", name = "Fishing", build = self.BuildFishingConfigUI },
+        { id = "Enchanting", name = "Enchanting", build = self.BuildEnchantingConfigUI },
+        { id = "Activity", name = "Activity session", build = self.BuildActivityConfigUI },
+        { id = "ActivityHistory", name = "Activity history", build = self.BuildActivityHistoryConfigUI },
+    }
+    local tabs, pages = {}, {}
+    local function SelectPage(selected)
+        for i, page in ipairs(pages) do
+            if i == selected then page:Show(); tabs[i]:LockHighlight()
+            else page:Hide(); tabs[i]:UnlockHighlight() end
         end
     end
-    fishingTab:SetScript("OnClick", function() SelectPage(true) end)
-    enchantingTab:SetScript("OnClick", function() SelectPage(false) end)
-    SelectPage(true)
+    for i, definition in ipairs(definitions) do
+        local tab = CreateFrame("Button", "m_utilsProfessions" .. definition.id .. "Tab", parent, "UIPanelButtonTemplate")
+        tab:SetPoint("TOPLEFT", 24 + (i - 1) * 188, offset)
+        tab:SetSize(180, 28)
+        tab:SetText(definition.name)
+        tab:SetScript("OnClick", function() SelectPage(i) end)
+        local page = CreateFrame("Frame", "m_utilsProfessions" .. definition.id, parent)
+        page:SetPoint("TOPLEFT", 0, offset - 38)
+        page:SetSize(parent:GetWidth(), parent:GetHeight() + offset - 48)
+        definition.build(self, page, 0)
+        tabs[i], pages[i] = tab, page
+    end
+    SelectPage(1)
 end
