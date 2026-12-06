@@ -94,7 +94,8 @@ m_utilsMacroAddAccount.scripts.OnClick()
 assert(account[2].icon == 135432, "Re-adding a macro overwrote its custom icon")
 
 SelectPreset("Skull")
-assert(m_utilsMacroBody:GetText():find('UnitExists("mouseover")', 1, true))
+assert(m_utilsMacroBody:GetText() == "/tm [@mouseover,exists][@target,exists] 8",
+    "Skull must use secure marking instead of calling SetRaidTarget through /run")
 m_utilsMacroAddCharacter.scripts.OnClick()
 assert(character[1].name == "Skull" and #account == 2)
 assert(character[1].icon == 100002, "Skull did not receive the raid marker icon")

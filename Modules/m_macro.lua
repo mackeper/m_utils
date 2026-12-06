@@ -10,7 +10,7 @@ local mod = addon:RegisterModule({
 local presets = {
     { name = "Skull", icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8",
         description = "Marks your mouseover or current target with a skull, subject to normal marking permissions.",
-        body = '/run SetRaidTarget(UnitExists("mouseover") and "mouseover" or "target",8)' },
+        body = "/tm [@mouseover,exists][@target,exists] 8" },
     { name = "Ping", icon = "Interface\\Minimap\\UI-Minimap-Ping-Center",
         description = "Pings your mouseover or current target, or sends a normal cursor ping if neither exists.",
         body = "/ping [@mouseover,exists][@target,exists] Ping\n/stopmacro [@mouseover,exists][@target,exists]\n/ping" },

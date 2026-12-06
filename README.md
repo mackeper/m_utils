@@ -318,7 +318,10 @@ before choosing **Add to account** or **Add to character**. This picker does
 not require the **m_buffs** module to be enabled.
 
 Skull prefers mouseover, then target; raid marking still requires the usual
-permissions. Ping prefers mouseover, then target, then a normal cursor ping.
+permissions. It uses `/tm [@mouseover,exists][@target,exists] 8` rather than a
+blocked `/run SetRaidTarget(...)` call. Existing Skull macros using `/run`
+must be edited manually; presets do not overwrite different macro bodies.
+Ping prefers mouseover, then target, then a normal cursor ping.
 **Sit** previews `/sit`. Adding it reuses an identical existing Sit macro and
 upgrades its question-mark icon without changing its commands.
 
