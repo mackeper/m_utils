@@ -137,6 +137,83 @@ local function Escape(text)
     return (text:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1"))
 end
 
+-- Match Blizzard's localized money formats, not arbitrary money receipts.
+local function MatchMoneyFormat(message, format)
+    if type(format) ~= "string" then return end
+    local parts, fields, offset = { "^" }, {}, 1
+    while true do
+        local first, last = format:find("%%%d*%$?[sd]", offset)
+        if not first then break end
+        parts[#parts + 1] = Escape(format:sub(offset, first - 1))
+        parts[#parts + 1] = format:sub(last, last) == "d" and "(%d+)" or "(.-)"
+        fields[#fields + 1] = tonumber(format:sub(first, last):match("%%(%d+)%$")) or (#fields + 1)
+        offset = last + 1
+    end
+    parts[#parts + 1] = Escape(format:sub(offset)) .. "$"
+    local captures, values = { message:match(table.concat(parts)) }, {}
+    for i, index in ipairs(fields) do
+        values[index] = captures[i]
+    end
+    return values[1], values[2]
+end
+
+local function MoneyFormatVariants(format)
+    local variants = { format }
+    local function Expand(text)
+        local first, last, words = text:find("|4([^;]*);")
+        local a, b, one, two = text:find("|1([^;]*);([^;]*);")
+        if a and (not first or a < first) then first, last, words = a, b, one .. ":" .. two end
+        if not first then variants[#variants + 1] = text; return end
+        for word in words:gmatch("[^:]+") do Expand(text:sub(1, first - 1) .. word .. text:sub(last + 1)) end
+    end
+    Expand(format)
+    return variants
+end
+
+local function MoneyTextToCopper(money)
+    local total, found = 0, false
+    for _, coin in ipairs({ { GOLD_AMOUNT, 10000 }, { SILVER_AMOUNT, 100 }, { COPPER_AMOUNT, 1 } }) do
+        local format = coin[1]
+        if type(format) == "string" then
+            for _, variant in ipairs(MoneyFormatVariants(format)) do
+                local first, last = variant:find("%%%d*%$?d")
+                if first then
+                    local pattern = Escape(variant:sub(1, first - 1)) .. "(%d+)" .. Escape(variant:sub(last + 1))
+                    local amount = money:match(pattern)
+                    if amount then total, found = total + tonumber(amount) * coin[2], true; break end
+                end
+            end
+        end
+    end
+    if not found then
+        for _, coin in ipairs({ { "UI%-GoldIcon", 10000 }, { "UI%-SilverIcon", 100 }, { "UI%-CopperIcon", 1 } }) do
+            local amount = money:match("(%d+)%s*|T[^|]*" .. coin[1])
+            if amount then total, found = total + tonumber(amount) * coin[2], true end
+        end
+    end
+    if found then return total end
+end
+
+local function ParseActivityMoney(message)
+    for _, name in ipairs({ "YOU_LOOT_MONEY_GUILD", "YOU_LOOT_MONEY_MOD",
+        "LOOT_MONEY_SPLIT_GUILD", "LOOT_MONEY_SPLIT_MOD", "YOU_LOOT_MONEY", "LOOT_MONEY_SPLIT" }) do
+        local money, extra = MatchMoneyFormat(message, _G[name])
+        if money then
+            local total = MoneyTextToCopper(money)
+            if total and name:match("_MOD$") and extra then total = total + (MoneyTextToCopper(extra) or 0) end
+            if total and total > 0 then return total end
+            return
+        end
+    end
+end
+
+function mod:OnActivityMoneyMessage(_, message)
+    if (issecretvalue and issecretvalue(message)) or type(message) ~= "string" then return end
+    local copper = ParseActivityMoney(message)
+    if not copper then return end
+    self:CollectActivityGold(copper)
+end
+
 -- Match the client's localized self-only formats, including positional printf
 -- arguments; never accept another player's loot or infer gains from bag deltas.
 local function ParseSelfLoot(message)
@@ -229,7 +306,14 @@ end
 function mod:EnableActivityTracking()
     if type(self.db.autoStart) ~= "table" then self.db.autoStart = {} end
     if self.db.sessionAutoPause == nil then self.db.sessionAutoPause = true end
-    if self.db.sessionHourlyRates == nil then self.db.sessionHourlyRates = false end
+    if self.db.sessionShowTotals == nil and self.db.sessionShowRates == nil
+        and type(self.db.sessionHourlyRates) == "boolean" then
+        self.db.sessionShowTotals = not self.db.sessionHourlyRates
+        self.db.sessionShowRates = self.db.sessionHourlyRates
+    else
+        if type(self.db.sessionShowTotals) ~= "boolean" then self.db.sessionShowTotals = true end
+        if type(self.db.sessionShowRates) ~= "boolean" then self.db.sessionShowRates = true end
+    end
     self.pendingActivityLoot, self.activityLoot, self.activityAction = {}, nil, nil
     self.activityInput:Show()
     self:RegisterEvent("GLOBAL_MOUSE_DOWN", self.OnActivityInput)
@@ -247,6 +331,7 @@ function mod:EnableActivityTracking()
         end
     end
     self:RegisterEvent("CHAT_MSG_LOOT", self.OnActivityLootMessage)
+    self:RegisterEvent("CHAT_MSG_MONEY", self.OnActivityMoneyMessage)
     for _, event in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }) do
         self:RegisterEvent(event, self.RefreshActivityZone)
     end
@@ -261,7 +346,7 @@ function mod:RefreshActivityControls()
     self.activityPauseButton:SetText(paused and "Resume session" or "Pause session")
     self.activityStatus:SetText(not self.active and "Enable m_professions to track a session."
         or (self.activitySession and self.activitySession.autoPaused
-            and "Session auto-paused after 60 seconds idle; input, loot, or profession activity resumes it."
+            and "Session auto-paused after 60 seconds idle; input, loot, XP, or profession activity resumes it."
             or paused and "Session paused; resume manually or begin the same activity again."
             or self.activitySession and "Session running; all supported activities are tracked."
             or "No session running. Start manually, or enable an auto-start activity below."))
@@ -300,6 +385,23 @@ function mod:BuildActivityConfigUI(parent, offset)
         self:ApplyActivityFontSize()
     end)
     fontSlider:SetValue(self.db.sessionFontSize or 12)
+    local scaleSlider = CreateFrame("Slider", "m_utilsActivityScale", parent, "OptionsSliderTemplate")
+    scaleSlider:SetPoint("TOPLEFT", 680, offset - 12)
+    scaleSlider:SetSize(150, 16)
+    scaleSlider:SetMinMaxValues(50, 150)
+    scaleSlider:SetValueStep(5)
+    scaleSlider:SetObeyStepOnDrag(true)
+    _G.m_utilsActivityScaleLow:SetText("50%")
+    _G.m_utilsActivityScaleHigh:SetText("150%")
+    scaleSlider:SetScript("OnValueChanged", function(_, value)
+        local percent = math.max(50, math.min(150, math.floor(value / 5 + 0.5) * 5))
+        self.db.sessionScale = percent / 100
+        _G.m_utilsActivityScaleText:SetText("Session scale: " .. percent .. "%")
+        self:ApplyActivityScale()
+    end)
+    local savedScale = self.db.sessionScale
+    if type(savedScale) ~= "number" or savedScale ~= savedScale or savedScale == math.huge or savedScale == -math.huge then savedScale = 1 end
+    scaleSlider:SetValue(savedScale * 100)
     self.activityStatus = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     self.activityStatus:SetPoint("TOPLEFT", 182, offset - 42)
     self.activityStatus:SetWidth(parent:GetWidth() - 206)
@@ -317,15 +419,35 @@ function mod:BuildActivityConfigUI(parent, offset)
         check:SetScript("OnClick", function(button) self.db.autoStart[kind.key] = button:GetChecked() == true end)
         self.activityAutoChecks[kind.key] = check
     end
+    local providerTitle = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    providerTitle:SetPoint("TOPLEFT", 24, offset - 350)
+    providerTitle:SetText("AH price provider (per character)")
+    self.activityAuctionProviderChecks = {}
+    for i, provider in ipairs({
+        { key = "tsm_min_buyout", name = "TSM Min Buyout" },
+        { key = "auctionator", name = "Auctionator" },
+    }) do
+        local check = CreateFrame("CheckButton", "m_utilsActivityAuctionProvider" .. i, parent, "UICheckButtonTemplate")
+        check:SetPoint("TOPLEFT", 24 + (i - 1) * 220, offset - 370)
+        check:SetSize(28, 28)
+        _G["m_utilsActivityAuctionProvider" .. i .. "Text"]:SetText(provider.name)
+        check:SetChecked(self:GetActivityAuctionProvider() == provider.key)
+        check:SetScript("OnClick", function() self:SetActivityAuctionProvider(provider.key) end)
+        self.activityAuctionProviderChecks[provider.key] = check
+    end
     local help = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    help:SetPoint("TOPLEFT", 24, offset - 366)
+    help:SetPoint("TOPLEFT", 24, offset - 404)
     help:SetWidth(parent:GetWidth() - 48)
     help:SetJustifyH("LEFT")
-    help:SetText("Auto-start choices only start a session; they do not filter its items. Ordinary loot means mobs and containers, "
+    help:SetText("TSM Min Buyout is the default and uses TSM's last available realm minimum buyout. "
+        .. "The selected provider has no automatic fallback.\n\n"
+        .. "Auto-start choices only start a session; they do not filter its items. Ordinary loot means mobs and containers, "
         .. "not profession loot. Crafting recipes are recognized from your opened profession windows.\n\n"
         .. "Items are counted only when received, using your own loot/crafting messages. Purchases, mail, trades, and bank transfers "
         .. "are excluded. Values are gross output values, not profit after materials. Hover the skill display for all profession gains.\n\n"
-        .. "After 60 seconds without input, loot, or profession activity, sessions auto-pause. "
+        .. "Use the Total and Rate/h icons independently. Click item, vendor, or AH headers to sort; right-click an item to exclude "
+        .. "or include it in summaries. Exclusions stay with the session. History keeps excluded items in gray, read-only.\n\n"
+        .. "After 60 seconds without input, loot, XP, or profession activity, sessions auto-pause. "
         .. "Any key/mouse press or tracked activity resumes them. "
         .. "Manual Pause freezes time and tracking; the same activity resumes it, or use Resume. Sessions are saved per character "
         .. "and restored paused after reload/logout. End session archives it in Activity history.")

@@ -1,11 +1,18 @@
 local test = ...
 local mod, addon = test.mod, test.addon
+local fire = test.fire
 local SelectPreset = test.selectPreset
-local spellPresetNames = { "Spell", "Mouseover (friendly)", "Interrupt spell", "Cancel aura",
-    "Use item", "Pet attack spell", "Cursor spell", "Mouseover (hostile)", "Mouseover (any)" }
+local spellPresetNames = { "Spell", "Spell (no toggle)", "Mouseover (friendly)", "Interrupt spell", "Cancel aura",
+    "Use item", "Pet attack spell", "Cursor spell", "Mouseover (hostile)", "Mouseover (any)",
+    "Spell (pet attack)", "Spell (pet attack, mouseover)" }
 local account = { { name = "Existing", body = "/sit" } }
 local character = {}
 local combat, failure, writes = false, nil, 0
+-- SaveExistingMacro tests count edits separately and inject client failures:
+-- error, nil, zero, wrongscope, mismatch, or managedswitch.
+local edits, editFailure, reorderEdits, managedRefresh = 0, nil, false, false
+local synchronousEvent = false
+local lastEdit
 local oldCombat = InCombatLockdown
 local oldPickup = PickupMacro
 local oldFileID, oldEdit = GetFileIDFromPath, EditMacro
@@ -24,11 +31,52 @@ local icons = {
     ["Interface\\Buttons\\UI-PlusButton-Up"] = 100013,
     ["Interface\\Buttons\\UI-MinusButton-Up"] = 100014,
 }
+for index = 1, 7 do
+    icons["Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. index] = 100100 + index
+end
 GetFileIDFromPath = function(path) return assert(icons[path], "Unexpected icon path: " .. path) end
+local function MacroList(index)
+    if index <= MAX_ACCOUNT_MACROS then return account, index end
+    return character, index - MAX_ACCOUNT_MACROS
+end
 EditMacro = function(index, name, icon, body)
-    assert(not combat and name == nil and body == nil, "Icon upgrade changed macro content")
-    local macro = index <= MAX_ACCOUNT_MACROS and account[index] or character[index - MAX_ACCOUNT_MACROS]
-    macro.icon = icon
+    assert(not combat, "Edited a macro during combat")
+    local list, slot = MacroList(index)
+    local macro = assert(list[slot], "Edited a nonexistent macro")
+    edits = edits + 1
+    lastEdit = { index = index, name = name, icon = icon, body = body }
+    if icon ~= nil then
+        assert(name == nil and body == nil, "Icon upgrade changed macro content")
+        macro.icon = icon
+        return index
+    end
+    assert(name ~= nil or body ~= nil, "Empty macro edit")
+    if editFailure == "error" then error("Client refused macro edit") end
+    if editFailure == "nil" then return nil end
+    if editFailure == "zero" then return 0 end
+    if editFailure == "wrongscope" then
+        return index <= MAX_ACCOUNT_MACROS and MAX_ACCOUNT_MACROS + 1 or 1
+    end
+    if name ~= nil then macro.name = name end
+    if body ~= nil then macro.body = body end
+    if managedRefresh then macro.body = (macro.body or "") .. "\n" end
+    if editFailure == "managedswitch" then
+        macro.body = "#showtooltip\n# m_utils:BestDrink\n/stopmacro"
+    end
+    if editFailure == "mismatch" then
+        macro.body = (macro.body or "") .. " (unverified)"
+    end
+    -- The client can dispatch UPDATE_MACROS from inside EditMacro.
+    if synchronousEvent then fire("UPDATE_MACROS") end
+    if reorderEdits then
+        table.sort(list, function(a, b) return a.name < b.name end)
+        for position = 1, #list do
+            if list[position] == macro then
+                return position + (list == character and MAX_ACCOUNT_MACROS or 0)
+            end
+        end
+    end
+    return index
 end
 local picked, pickups = nil, 0
 PickupMacro = function(index)
@@ -187,29 +235,32 @@ local function SetArgument(text)
 end
 local placeholderBodies = {
     [4] = "#showtooltip\n/cast SPELL_NAME",
-    [5] = "#showtooltip SPELL_NAME\n/cast [@mouseover,help,nodead][@target,help,nodead][@player] SPELL_NAME",
-    [6] = "#showtooltip\n/stopcasting\n/cast [@mouseover,harm,nodead][@focus,harm,nodead][] SPELL_NAME",
-    [7] = "#showtooltip\n/cancelaura SPELL_NAME",
-    [8] = "#showtooltip\n/use ITEM_NAME",
-    [9] = "#showtooltip\n/petattack\n/cast SPELL_NAME",
-    [10] = "#showtooltip\n/cast [@cursor] SPELL_NAME",
-    [11] = "#showtooltip SPELL_NAME\n/cast [@mouseover,harm,nodead][@target,harm,nodead] SPELL_NAME",
-    [12] = "#showtooltip SPELL_NAME\n/cast [@mouseover,exists,nodead][] SPELL_NAME",
+    [5] = "#showtooltip\n/cast !SPELL_NAME",
+    [6] = "#showtooltip SPELL_NAME\n/cast [@mouseover,help,nodead][@target,help,nodead][@player] SPELL_NAME",
+    [7] = "#showtooltip\n/stopcasting\n/cast [@mouseover,harm,nodead][@focus,harm,nodead][] SPELL_NAME",
+    [8] = "#showtooltip\n/cancelaura SPELL_NAME",
+    [9] = "#showtooltip\n/use ITEM_NAME",
+    [10] = "#showtooltip\n/petattack\n/cast SPELL_NAME",
+    [11] = "#showtooltip\n/cast [@cursor] SPELL_NAME",
+    [12] = "#showtooltip SPELL_NAME\n/cast [@mouseover,harm,nodead][@target,harm,nodead] SPELL_NAME",
+    [13] = "#showtooltip SPELL_NAME\n/cast [@mouseover,exists,nodead][] SPELL_NAME",
+    [14] = "#showtooltip SPELL_NAME\n/petattack [@pettarget,noexists]\n/cast SPELL_NAME",
+    [15] = "#showtooltip SPELL_NAME\n/petattack [@pettarget,noexists]\n/cast [@mouseover,harm,nodead][@target,harm,nodead] SPELL_NAME",
 }
 for _, value in ipairs({ "", "   " }) do
     SetArgument(value)
-    for i = 4, 12 do
+    for i = 4, 15 do
         m_utilsMacroSpell:ClearFocus()
         SelectPreset(spellPresetNames[i - 3])
         assert(m_utilsMacroBody:GetText() == placeholderBodies[i], "Empty input did not preview a placeholder")
-        assert(m_utilsMacroName:GetText() == (i == 8 and "ITEM_NAME" or "SPELL_NAME"))
+        assert(m_utilsMacroName:GetText() == (i == 9 and "ITEM_NAME" or "SPELL_NAME"))
         assert(not m_utilsMacroSpell.focused, "Placeholder preview treated empty input as an error")
         assert(writes == spellWrites, "Placeholder preview created a macro before Add")
     end
 end
 local previewName, previewBody = m_utilsMacroName:GetText(), m_utilsMacroBody:GetText()
 SetArgument("Holy Light\n/sit")
-for i = 4, 12 do
+for i = 4, 15 do
     m_utilsMacroSpell:ClearFocus()
     SelectPreset(spellPresetNames[i - 3])
     test.lastMessageContains("Enter a spell or item name on a single line")
@@ -218,18 +269,23 @@ for i = 4, 12 do
         "Invalid spell name replaced the current draft")
 end
 local newPresets = {
-    { index = 7, argument = "Divine Shield", name = "Divine Shield",
+    { index = 5, argument = "Auto Shot", name = "Auto Shot", body = "#showtooltip\n/cast !Auto Shot" },
+    { index = 8, argument = "Divine Shield", name = "Divine Shield",
         body = "#showtooltip\n/cancelaura Divine Shield" },
-    { index = 8, argument = "Heavy Runecloth Bandage", name = "Heavy Runecloth ",
+    { index = 9, argument = "Heavy Runecloth Bandage", name = "Heavy Runecloth ",
         body = "#showtooltip\n/use Heavy Runecloth Bandage" },
-    { index = 9, argument = "Hunter's Mark", name = "Hunter's Mark",
+    { index = 10, argument = "Hunter's Mark", name = "Hunter's Mark",
         body = "#showtooltip\n/petattack\n/cast Hunter's Mark" },
-    { index = 10, argument = "Blizzard", name = "Blizzard",
+    { index = 11, argument = "Blizzard", name = "Blizzard",
         body = "#showtooltip\n/cast [@cursor] Blizzard" },
-    { index = 11, argument = "Frostbolt", name = "Frostbolt",
+    { index = 12, argument = "Frostbolt", name = "Frostbolt",
         body = "#showtooltip Frostbolt\n/cast [@mouseover,harm,nodead][@target,harm,nodead] Frostbolt" },
-    { index = 12, argument = "Dispel Magic", name = "Dispel Magic",
+    { index = 13, argument = "Dispel Magic", name = "Dispel Magic",
         body = "#showtooltip Dispel Magic\n/cast [@mouseover,exists,nodead][] Dispel Magic" },
+    { index = 14, argument = "Serpent Sting", name = "Serpent Sting",
+        body = "#showtooltip Serpent Sting\n/petattack [@pettarget,noexists]\n/cast Serpent Sting" },
+    { index = 15, argument = "Serpent Sting", name = "Serpent Sting",
+        body = "#showtooltip Serpent Sting\n/petattack [@pettarget,noexists]\n/cast [@mouseover,harm,nodead][@target,harm,nodead] Serpent Sting" },
 }
 for _, case in ipairs(newPresets) do
     SetArgument("  " .. case.argument .. "  ")
@@ -240,7 +296,7 @@ for _, case in ipairs(newPresets) do
     SetArgument("Updated Name")
     assert(m_utilsMacroName:GetText() == "Updated Name", "Typing did not update the default name")
     local updatedBody = case.body:sub(1, #case.body - #case.argument) .. "Updated Name"
-    if case.index == 11 or case.index == 12 then
+    if case.index == 12 or case.index == 13 or case.index == 14 or case.index == 15 then
         updatedBody = updatedBody:gsub("^#showtooltip [^\n]+", "#showtooltip Updated Name")
     end
     assert(m_utilsMacroBody:GetText() == updatedBody,
@@ -268,14 +324,17 @@ assert(m_utilsMacroAddCharacter.point[2] + m_utilsMacroAddCharacter.width == set
 assert(m_utilsMacroAddAccount.point[3] <= m_utilsMacroBody.parent.point[3] - m_utilsMacroBody.height - 8,
     "Macro add buttons overlap the editor")
 local expectedGroups = {
-    { "Util", { "Sit", "Skull", "Ping" } },
-    { "Spell", { "Spell", "Mouseover (friendly)", "Mouseover (hostile)", "Mouseover (any)",
-        "Interrupt spell", "Cancel aura", "Pet attack spell", "Cursor spell" } },
+    { "Util", { "Sit", "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull", "Ping" } },
+    { "Spell", { "Spell", "Spell (no toggle)", "Mouseover (friendly)", "Mouseover (hostile)", "Mouseover (any)",
+        "Interrupt spell", "Cancel aura", "Pet attack spell", "Cursor spell", "Spell (pet attack)",
+        "Spell (pet attack, mouseover)" } },
     { "Consumables", { "Use item", "BestFood", "BestDrink", "BestHpPotion", "BestManaPotion", "BestHealthstone" } },
     { "Equipment", { "Best1HandShield", "Best2Hand", "Best1HandOffhand", "BestStaff" } },
     { "Pet", { "petattack", "petassist", "petpassive", "petmoveto",
-        "petfollow", "petstay", "petdefensive", "petmouseover" } },
+        "petfollow", "petstay", "petdefensive", "petmouseover", "Spell (pet attack)",
+        "Spell (pet attack, mouseover)" } },
     { "Camera", { "View 1", "View 2", "View 3", "View 4", "View 5", "Zoom in", "Zoom out" } },
+    { "AddOns", { "Layer Swap", "Activity Start", "Activity Stop", "Activity Pause" } },
 }
 local menuWrites, menuPickups = writes, pickups
 local menuName, menuBody = m_utilsMacroName:GetText(), m_utilsMacroBody:GetText()
@@ -317,12 +376,54 @@ assert(writes == menuWrites and pickups == menuPickups
     and m_utilsMacroName:GetText() == menuName and m_utilsMacroBody:GetText() == menuBody,
     "Opening or hovering preset menus modified the draft or created a macro")
 assert(m_utilsMacroBody.height > 100, "Compact categories did not leave more room for the body")
+do
+    local originalAccount, originalCharacter = account, character
+    local originalWrites, originalPickups, originalPicked = writes, pickups, picked
+    for index, marker in ipairs({ "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross" }) do
+        account, character = {}, {}
+        SelectPreset(marker)
+        local expectedBody = "/tm [@mouseover,exists][@target,exists] " .. index
+        assert(m_utilsMacroName:GetText() == marker and m_utilsMacroBody:GetText() == expectedBody,
+            marker .. " preset preview is incorrect")
+        m_utilsMacroAddAccount.scripts.OnClick()
+        assert(account[1].name == marker and account[1].body == expectedBody
+            and account[1].icon == 100100 + index, marker .. " preset creation is incorrect")
+    end
+    account, character = originalAccount, originalCharacter
+    writes, pickups, picked = originalWrites, originalPickups, originalPicked
+end
+do
+    local originalAccount, originalCharacter = account, character
+    local originalWrites, originalPickups, originalPicked = writes, pickups, picked
+    local previousSwap = LayerSwap_SwapKey
+    LayerSwap_SwapKey = function() error("Preview or creation executed the LayerSwap macro") end
+    local cases = {
+        { "Layer Swap", "/run LayerSwap_SwapKey()" },
+        { "Activity Start", '/run m_utils:GetModule("m_professions"):StartActivitySession()' },
+        { "Activity Stop", '/run m_utils:GetModule("m_professions"):EndActivitySession()' },
+        { "Activity Pause", '/run m_utils:GetModule("m_professions"):ToggleActivityPause()' },
+    }
+    for _, case in ipairs(cases) do
+        account, character = {}, {}
+        local beforeWrites, beforePickups = writes, pickups
+        SelectPreset(case[1])
+        assert(m_utilsMacroName:GetText() == case[1] and m_utilsMacroBody:GetText() == case[2],
+            case[1] .. " preset preview is incorrect")
+        assert(writes == beforeWrites and pickups == beforePickups, "Preview created or picked up a macro")
+        m_utilsMacroAddAccount.scripts.OnClick()
+        assert(account[1].name == case[1] and account[1].body == case[2]
+            and picked == 1 and pickups == beforePickups + 1, case[1] .. " preset creation is incorrect")
+    end
+    LayerSwap_SwapKey = previousSwap
+    account, character = originalAccount, originalCharacter
+    writes, pickups, picked = originalWrites, originalPickups, originalPicked
+end
 local spellCases = {
     { index = 4, spell = "Seal of the Crusader", name = "Seal of the Crus",
         body = "#showtooltip\n/cast Seal of the Crusader" },
-    { index = 5, spell = "Holy Light", name = "Holy Light",
+    { index = 6, spell = "Holy Light", name = "Holy Light",
         body = "#showtooltip Holy Light\n/cast [@mouseover,help,nodead][@target,help,nodead][@player] Holy Light" },
-    { index = 6, spell = "Hammer of Justice", name = "Hammer of Justic",
+    { index = 7, spell = "Hammer of Justice", name = "Hammer of Justic",
         body = "#showtooltip\n/stopcasting\n/cast [@mouseover,harm,nodead][@focus,harm,nodead][] Hammer of Justice" },
 }
 for _, case in ipairs(spellCases) do
@@ -493,12 +594,290 @@ for _, case in ipairs({
 end
 SetView, CameraZoomIn, CameraZoomOut = oldSetView, oldZoomIn, oldZoomOut
 
+-- SaveExistingMacro edits a captured live slot in place, never by name.
+local function Snapshot(index)
+    local name, icon, body = GetMacroInfo(index)
+    assert(name, "Snapshot requires an occupied macro slot")
+    return { index = index, name = name, icon = icon, body = body or "" }
+end
+local function Save(snapshot, name, body)
+    local before = edits
+    local index, message, outcome = mod:SaveExistingMacro(snapshot, name, body)
+    return index, message, outcome, edits - before
+end
+local function Blocked(snapshot, name, body, expected, label)
+    local index, message, outcome, delta = Save(snapshot, name, body)
+    assert(not index and outcome == "blocked", label .. ": " .. tostring(outcome))
+    assert(message == expected, label .. ": " .. tostring(message))
+    assert(delta == 0, label .. " changed a macro")
+end
+local function Stale(snapshot, label)
+    local index, message, outcome, delta = Save(snapshot, "Changed", "/changed")
+    assert(not index and outcome == "stale", label .. ": " .. tostring(outcome))
+    assert(message == "Macro changed. Cancel and select it again.", label .. ": " .. tostring(message))
+    assert(delta == 0, label .. " changed a macro")
+end
+local unverifiedMessage = "Could not verify the save. Changes may have applied. Cancel and select the macro again."
+local function Unverified(snapshot, name, body, label)
+    local index, message, outcome, delta = Save(snapshot, name, body)
+    assert(not index and outcome == "unverified", label .. ": " .. tostring(outcome))
+    assert(message == unverifiedMessage, label .. ": " .. tostring(message))
+    assert(delta == 1, label .. " did not attempt exactly one write")
+end
+
+-- FR-03: body-only saves update in place and preserve icon and scope.
+account = { { name = "Existing", body = "/sit", icon = 100004 } }
+character = {}
+local saveWrites, savePickups, savePicked = writes, pickups, picked
+local index, message, outcome, delta = Save(Snapshot(1), "Existing", "/stand")
+assert(index == 1 and outcome == "saved", tostring(message))
+assert(message == "Saved changes to Existing.")
+assert(delta == 1, "Body save did not write exactly once")
+assert(lastEdit.index == 1 and lastEdit.name == nil and lastEdit.icon == nil and lastEdit.body == "/stand",
+    "Body save did not pass nil for unchanged fields")
+assert(account[1].name == "Existing" and account[1].body == "/stand")
+assert(select(2, GetMacroInfo(1)) == 100004, "Body save changed the icon")
+assert(#character == 0 and writes == saveWrites and pickups == savePickups and picked == savePicked,
+    "Body save created, deleted, or picked up a macro")
+
+local noopIndex, noopMessage, noopOutcome, noopDelta = Save(Snapshot(1), "Existing", "/stand")
+assert(noopIndex == 1 and noopMessage == "No changes to save." and noopOutcome == "unchanged")
+assert(noopDelta == 0, "No-op save called EditMacro")
+
+-- A rename may move the macro; the returned index must be verified.
+account = {
+    { name = "Zulu", body = "/z", icon = 100004 },
+    { name = "Alpha", body = "/a" },
+    { name = "Bravo", body = "/b", icon = 100005 },
+}
+character = {}
+reorderEdits = true
+index, message, outcome, delta = Save(Snapshot(3), "Aardvark", "/b")
+reorderEdits = false
+assert(index == 1 and outcome == "saved", tostring(message))
+assert(message == "Saved changes to Aardvark." and delta == 1)
+assert(lastEdit.index == 3 and lastEdit.name == "Aardvark" and lastEdit.icon == nil and lastEdit.body == nil,
+    "Rename did not pass the old index and nil for unchanged icon and body")
+assert(account[1].name == "Aardvark" and account[1].body == "/b" and account[1].icon == 100005)
+assert(account[2].name == "Alpha" and account[3].name == "Zulu")
+
+-- Character saves keep their scope and default/custom icon.
+account = {}
+character = { { name = "CharMacro", body = "/c", icon = 100004 } }
+index, message, outcome, delta = Save(Snapshot(MAX_ACCOUNT_MACROS + 1), "CharMacro", "/c2")
+assert(index == MAX_ACCOUNT_MACROS + 1 and outcome == "saved" and delta == 1)
+assert(character[1].body == "/c2" and character[1].icon == 100004 and #account == 0)
+assert(lastEdit.index == MAX_ACCOUNT_MACROS + 1 and lastEdit.body == "/c2")
+
+-- Full account and character lists still permit edits.
+account = {
+    { name = "One", body = "/1" }, { name = "Two", body = "/2" },
+    { name = "Three", body = "/3" }, { name = "Four", body = "/4" },
+}
+character = { { name = "Five", body = "/5" }, { name = "Six", body = "/6" } }
+index, message, outcome = Save(Snapshot(4), "Four", "/four")
+assert(index == 4 and outcome == "saved", tostring(message))
+index, message, outcome = Save(Snapshot(MAX_ACCOUNT_MACROS + 2), "Six", "/six")
+assert(index == MAX_ACCOUNT_MACROS + 2 and outcome == "saved", tostring(message))
+assert(account[4].body == "/four" and character[2].body == "/six")
+
+-- Draft names are trimmed only for changed names; raw equality keeps legacy names intact.
+account = { { name = "Trim", body = "/trim" } }
+index, message, outcome = Save(Snapshot(1), "  Trimmed  ", "/trim")
+assert(index == 1 and outcome == "saved" and account[1].name == "Trimmed")
+assert(lastEdit.name == "Trimmed" and lastEdit.body == nil)
+account = { { name = "Keep", body = "/keep" } }
+index, message, outcome = Save(Snapshot(1), " Keep ", "/kept")
+assert(index == 1 and outcome == "saved" and account[1].name == "Keep")
+assert(lastEdit.name == nil and lastEdit.body == "/kept")
+account = { { name = "Legacy ", body = "/legacy" } }
+index, message, outcome = Save(Snapshot(1), "Legacy ", "/legacy2")
+assert(index == 1 and outcome == "saved" and account[1].name == "Legacy ")
+assert(lastEdit.name == nil and lastEdit.body == "/legacy2")
+
+-- FR-04: validation and state checks block without writing.
+account = { { name = "Disabled", body = "/d" } }
+local disabledSnapshot = Snapshot(1)
+assert(addon:DisableModule(mod))
+Blocked(disabledSnapshot, "Disabled", "/new", "Enable m_macro first.", "disabled save")
+assert(account[1].body == "/d")
+assert(addon:EnableModule(mod))
+
+combat = true
+Blocked(Snapshot(1), "Disabled", "/new",
+    "Cannot edit macros in combat. Try again afterward.", "combat save")
+combat = false
+index, message, outcome = Save(Snapshot(1), "Disabled", "/new")
+assert(index == 1 and outcome == "saved", "Retry after combat failed: " .. tostring(message))
+
+account = { { name = "Name", body = "/n" } }
+Blocked(Snapshot(1), string.rep("n", 17), "/n",
+    "Macro names must contain 1-16 characters and no line breaks.", "17-character name")
+Blocked(Snapshot(1), "   ", "/n",
+    "Macro names must contain 1-16 characters and no line breaks.", "blank trimmed name")
+Blocked(Snapshot(1), "Line\nBreak", "/n",
+    "Macro names must contain 1-16 characters and no line breaks.", "control character name")
+index, message, outcome = Save(Snapshot(1), string.rep("n", 16), "/n")
+assert(index == 1 and outcome == "saved" and account[1].name == string.rep("n", 16))
+
+account = { { name = "Body", body = "/b" } }
+local maxBody = string.rep("x", 255)
+index, message, outcome = Save(Snapshot(1), "Body", maxBody)
+assert(index == 1 and outcome == "saved" and account[1].body == maxBody)
+Blocked(Snapshot(1), "Body", string.rep("x", 256),
+    "Macro bodies cannot exceed 255 bytes.", "256-byte body")
+Blocked(Snapshot(1), "Body", string.rep("é", 128),
+    "Macro bodies cannot exceed 255 bytes.", "256-byte UTF-8 body")
+local utf8Body = string.rep("é", 127) .. "x"
+assert(#utf8Body == 255)
+index, message, outcome = Save(Snapshot(1), "Body", utf8Body)
+assert(index == 1 and outcome == "saved" and account[1].body == utf8Body)
+Blocked(Snapshot(1), "Body", " \n ", "Enter a macro body.", "whitespace-only body")
+Blocked(Snapshot(1), "Body", "", "Enter a macro body.", "cleared body")
+
+-- Unchanged blank bodies do not block a rename; clearing a nonempty body does.
+account = { { name = "Blank", body = "" } }
+index, message, outcome = Save(Snapshot(1), "Blank renamed", "")
+assert(index == 1 and outcome == "saved" and account[1].name == "Blank renamed" and account[1].body == "")
+assert(lastEdit.name == "Blank renamed" and lastEdit.body == nil)
+account = { { name = "NilBody" } }
+index, message, outcome = Save(Snapshot(1), "NilBody renamed", "")
+assert(index == 1 and outcome == "saved" and account[1].name == "NilBody renamed" and account[1].body == nil)
+assert(lastEdit.name == "NilBody renamed" and lastEdit.body == nil)
+
+account = { { name = "Alpha", body = "/a" }, { name = "Bravo", body = "/b" } }
+Blocked(Snapshot(2), "Alpha", "/b",
+    "Alpha already exists in account macros.", "account rename collision")
+account = { { name = "Dup", body = "/one" }, { name = "Dup", body = "/two" } }
+index, message, outcome = Save(Snapshot(2), "Dup", "/three")
+assert(index == 2 and outcome == "saved" and account[2].body == "/three" and account[1].body == "/one")
+
+account = { { name = "Sit", body = "/sit" } }
+character = { { name = "Stand", body = "/stand" } }
+index, message, outcome = Save(Snapshot(MAX_ACCOUNT_MACROS + 1), "Sit", "/stand")
+assert(index == MAX_ACCOUNT_MACROS + 1 and outcome == "saved")
+assert(character[1].name == "Sit" and character[1].body == "/stand")
+assert(account[1].name == "Sit" and account[1].body == "/sit")
+
+-- FR-05: stale snapshots are rejected by index or live tuple mismatch.
+account = { { name = "Live", body = "/live", icon = 100004 } }
+character = {}
+local live = Snapshot(1)
+Stale({}, "missing index")
+Stale({ index = 0, name = live.name, icon = live.icon, body = live.body }, "zero index")
+Stale({ index = -1, name = live.name, icon = live.icon, body = live.body }, "negative index")
+Stale({ index = 1.5, name = live.name, icon = live.icon, body = live.body }, "fractional index")
+Stale({ index = MAX_ACCOUNT_MACROS + MAX_CHARACTER_MACROS + 1, name = live.name,
+    icon = live.icon, body = live.body }, "out-of-bounds index")
+Stale({ index = 2, name = "Ghost", icon = 134400, body = "/ghost" }, "missing slot")
+Stale({ index = 1, name = "Other", icon = live.icon, body = live.body }, "name mismatch")
+Stale({ index = 1, name = live.name, icon = 100005, body = live.body }, "icon mismatch")
+Stale({ index = 1, name = live.name, icon = live.icon, body = "/other" }, "body mismatch")
+index, message, outcome = Save(Snapshot(1), "Live", "/fresh")
+assert(index == 1 and outcome == "saved", "Fresh selection after stale failed: " .. tostring(message))
+
+-- FR-06: managed recognizers and managed-body save rules.
+local managedConsumable = "#showtooltip\n# m_utils:BestFood\n/stopmacro"
+local managedEquipment = '#showtooltip\n# m_utils:Best2Hand\n/run m_utils:GetModule("m_macro"):EquipBest("Best2Hand")'
+local lookalikeConsumable = "#showtooltip\n# m_utils:BestFood\n/use item:notanumber"
+local lookalikeEquipment = '#showtooltip\n# m_utils:BestWeapon\n/run m_utils:GetModule("m_macro"):EquipBest("BestWeapon")'
+local recognizerWrites, recognizerEdits = writes, edits
+assert(mod:GetManagedConsumableMacroKind(managedConsumable) == "BestFood")
+assert(mod:GetManagedEquipmentMacroKind(managedEquipment) == "Best2Hand")
+assert(not mod:GetManagedConsumableMacroKind(lookalikeConsumable), "Mislabeled a consumable lookalike")
+assert(not mod:GetManagedEquipmentMacroKind(lookalikeEquipment), "Mislabeled an equipment lookalike")
+assert(not mod:GetManagedConsumableMacroKind(managedEquipment))
+assert(not mod:GetManagedEquipmentMacroKind(managedConsumable))
+assert(not mod:GetManagedConsumableMacroKind(nil))
+assert(not mod:GetManagedEquipmentMacroKind(nil))
+assert(writes == recognizerWrites and edits == recognizerEdits,
+    "Managed recognizers wrote or picked up a macro")
+
+account = { { name = "Food", body = managedConsumable, icon = 100004 } }
+character = {}
+index, message, outcome = Save(Snapshot(1), "Food macro", managedConsumable)
+assert(index == 1 and outcome == "saved", tostring(message))
+assert(account[1].body == managedConsumable and account[1].icon == 100004)
+assert(lastEdit.name == "Food macro" and lastEdit.body == nil)
+assert(mod:GetManagedConsumableMacroKind(account[1].body) == "BestFood")
+
+account = { { name = "Food", body = managedConsumable } }
+managedRefresh = true
+index, message, outcome = Save(Snapshot(1), "Food refreshed", managedConsumable)
+managedRefresh = false
+assert(index == 1 and outcome == "saved", "Same-kind managed refresh was rejected: " .. tostring(message))
+assert(account[1].body == managedConsumable .. "\n")
+assert(mod:GetManagedConsumableMacroKind(account[1].body) == "BestFood")
+
+account = { { name = "Gear", body = managedEquipment } }
+managedRefresh = true
+index, message, outcome = Save(Snapshot(1), "Gear refreshed", managedEquipment)
+managedRefresh = false
+assert(index == 1 and outcome == "saved", "Equipment rewrite during rename was rejected: " .. tostring(message))
+assert(mod:GetManagedEquipmentMacroKind(account[1].body) == "Best2Hand")
+
+account = { { name = "Food", body = managedConsumable } }
+editFailure = "managedswitch"
+local switchIndex, switchMessage, switchOutcome, switchDelta =
+    Save(Snapshot(1), "Food switched", managedConsumable)
+editFailure = nil
+assert(not switchIndex and switchOutcome == "unverified" and switchMessage == unverifiedMessage)
+assert(switchDelta == 1 and mod:GetManagedConsumableMacroKind(account[1].body) == "BestDrink")
+
+account = { { name = "Food", body = managedConsumable } }
+Blocked(Snapshot(1), "Food", "#showtooltip\n# m_utils:BestDrink\n/stopmacro",
+    "Remove the # m_utils: marker before saving a custom body.", "managed body change")
+Blocked(Snapshot(1), "Food", managedEquipment,
+    "Remove the # m_utils: marker before saving a custom body.", "conversion to equipment-managed body")
+
+local unmanagedBody = "#showtooltip\n/stopmacro"
+index, message, outcome = Save(Snapshot(1), "Food", unmanagedBody)
+assert(index == 1 and outcome == "saved" and account[1].body == unmanagedBody)
+assert(not mod:GetManagedConsumableMacroKind(account[1].body))
+
+account = { { name = "Custom", body = "/say custom" } }
+index, message, outcome = Save(Snapshot(1), "Custom", lookalikeConsumable)
+assert(index == 1 and outcome == "saved" and account[1].body == lookalikeConsumable)
+assert(not mod:GetManagedConsumableMacroKind(account[1].body))
+
+-- FR-07: uncertain writes report the outcome and never retry or fall back.
+for _, mode in ipairs({ "error", "nil", "zero", "wrongscope", "mismatch" }) do
+    account = { { name = "Risk", body = "/risk", icon = 100004 } }
+    character = {}
+    editFailure = mode
+    Unverified(Snapshot(1), "Risk", "/risky", "save failure " .. mode)
+    editFailure = nil
+    if mode == "mismatch" then
+        assert(account[1].body == "/risky (unverified)", "Mismatched readback was not simulated")
+    else
+        assert(account[1].name == "Risk" and account[1].body == "/risk",
+            mode .. " changed the macro before failing")
+    end
+end
+
+-- FR-08: same-scope creation conflicts still refuse overwrites.
+account, character = {}, {}
+local editsBeforeCreate = edits
+assert(mod:AddMacro("account", "Guard", "/one") == 1)
+assert(edits == editsBeforeCreate, "Macro creation incremented the edit counter")
+local conflictIndex, conflictMessage = mod:AddMacro("account", "Guard", "/two")
+assert(not conflictIndex and conflictMessage:find("nothing was overwritten", 1, true))
+assert(account[1].body == "/one")
+
+editFailure, reorderEdits, managedRefresh, synchronousEvent = nil, false, false, false
+
 account, character = {}, {}
 assert(loadfile("tests/macro_builder.lua"))({
     mod = mod, addon = addon, frames = test.frames, lastMessageContains = test.lastMessageContains,
     account = function() return account end, character = function() return character end,
     writes = function() return writes end, pickups = function() return pickups end,
     picked = function() return picked end, combat = function(value) combat = value end,
+    fire = fire, slots = function(a, c) account, character = a, c end,
+    edit = function() return lastEdit end, edits = function() return edits end,
+    setEditFailure = function(value) editFailure = value end,
+    setReorderEdits = function(value) reorderEdits = value end,
+    setManagedRefresh = function(value) managedRefresh = value end,
+    setSynchronousEvent = function(value) synchronousEvent = value end,
 })
 
 InCombatLockdown = oldCombat

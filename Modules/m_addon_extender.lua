@@ -19,7 +19,7 @@ function mod:RefreshLayerSwapConfig()
     elseif not self.db.layerSwapAutoAccept then
         status = "Auto-accept is off. Group invites remain manual."
     else
-        status = "Ready: any group invite within 10 seconds of a swap action is auto-accepted."
+        status = "Ready: swap actions auto-accept invites for 10 seconds."
     end
     self.layerSwapStatus:SetText(status)
 end
@@ -127,7 +127,7 @@ function mod:BuildConfigUI(parent, offset)
     local check = CreateFrame("CheckButton", "m_utilsExtenderLayerSwapAutoAccept", page, "UICheckButtonTemplate")
     check:SetPoint("TOPLEFT", 24, 0)
     check:SetSize(36, 36)
-    _G["m_utilsExtenderLayerSwapAutoAcceptText"]:SetText("Auto-accept invites for 10 seconds after a swap action")
+    _G["m_utilsExtenderLayerSwapAutoAcceptText"]:SetText("Auto-accept invites for LayerSwap")
     check:SetScript("OnClick", function(button)
         self.db.layerSwapAutoAccept = button:GetChecked() == true
         self:CancelLayerSwapAccept()
@@ -144,8 +144,8 @@ function mod:BuildConfigUI(parent, offset)
     help:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 0, -16)
     help:SetWidth(page:GetWidth() - 48)
     help:SetJustifyH("LEFT")
-    help:SetText("Off by default. A LayerSwap swap key or button action opens a 10-second window. "
-        .. "Any group invite during that window may be accepted, including unrelated invites. No LayerSwap patch is required.")
+    help:SetText("Off by default. Swap actions accept any invite within 10 seconds, including unrelated invites. "
+        .. "LayerSwap's own controls may also stop a search or leave a group.")
     page:SetScript("OnShow", function() self:RefreshLayerSwapConfig() end)
     self:RefreshLayerSwapConfig()
 end

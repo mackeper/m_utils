@@ -7,28 +7,29 @@ function mod:ArchiveActivitySession()
     self:RefreshActivitySkills()
     self:RefreshActivityZone()
     local entry = {
-        zone = session.zone or "Unknown zone", total = session.total, elapsed = self:ActivityElapsed(),
+        zone = session.zone or "Unknown zone", total = 0, elapsed = self:ActivityElapsed(),
         items = {}, skills = {}, skillGain = 0, vendor = 0, vendorMissing = 0,
-        auction = 0, auctionMissing = 0,
+        auction = 0, auctionMissing = 0, gold = session.gold or 0, xp = session.xp or 0,
     }
-    local getPrice = Auctionator and Auctionator.API and Auctionator.API.v1
-        and Auctionator.API.v1.GetAuctionPriceByItemID
+    local getPrice = self:GetActivityAuctionPriceLookup()
     if type(getPrice) ~= "function" then entry.auction = nil end
     for _, item in ipairs(session.items) do
         local saved = { id = item.id, link = item.link, quantity = item.quantity }
+        local excluded = session.excludedItemIDs and session.excludedItemIDs[item.id]
+        if excluded then saved.excluded = true else entry.total = entry.total + item.quantity end
         local vendor = select(11, C_Item.GetItemInfo(item.link))
         if type(vendor) == "number" and vendor >= 0 then
             saved.vendor = vendor * item.quantity
-            entry.vendor = entry.vendor + saved.vendor
-        else
+            if not excluded then entry.vendor = entry.vendor + saved.vendor end
+        elseif not excluded then
             entry.vendorMissing = entry.vendorMissing + item.quantity
         end
         if entry.auction then
-            local price = getPrice("m_utils", item.id)
+            local price = getPrice(item)
             if type(price) == "number" and price > 0 then
                 saved.auction = price * item.quantity
-                entry.auction = entry.auction + saved.auction
-            else
+                if not excluded then entry.auction = entry.auction + saved.auction end
+            elseif not excluded then
                 entry.auctionMissing = entry.auctionMissing + item.quantity
             end
         end
@@ -42,9 +43,12 @@ function mod:ArchiveActivitySession()
         }
     end
     table.sort(entry.skills, function(a, b) return a.name < b.name end)
-    self.db.activityHistory = self.db.activityHistory or {}
-    table.insert(self.db.activityHistory, 1, entry)
-    self:RefreshActivityHistory()
+    -- Exclusions affect summaries, not whether the session collected loot.
+    if session.total > 0 or entry.gold > 0 or entry.skillGain > 0 or entry.xp > 0 then
+        self.db.activityHistory = self.db.activityHistory or {}
+        table.insert(self.db.activityHistory, 1, entry)
+        self:RefreshActivityHistory()
+    end
     return entry
 end
 
@@ -81,8 +85,11 @@ function mod:ShowActivityHistoryEntry(entry)
     self.historyDetails:Show()
     self.historyDetailSummary:SetText(string.format("%s  |  Items: %d  |  Elapsed: %d:%02d",
         entry.zone, entry.total, math.floor(entry.elapsed / 60), math.floor(entry.elapsed % 60)))
+    self.historyDetailXP:SetText(entry.xp ~= nil and ("XP: " .. entry.xp .. "  |  XP/h: "
+        .. (entry.elapsed > 0 and string.format("%.1f", entry.xp * 3600 / entry.elapsed) or "--")) or "XP: —")
     self.historyDetailValues:SetText("Vendor: " .. self:FormatProfessionMoney(entry.vendor, entry.vendorMissing)
-        .. "  |  AH est.: " .. (entry.auction and self:FormatProfessionMoney(entry.auction, entry.auctionMissing) or "Unavailable"))
+        .. "  |  AH est.: " .. (entry.auction and self:FormatProfessionMoney(entry.auction, entry.auctionMissing) or "Unavailable")
+        .. "  |  Gold looted: " .. (entry.gold and self:FormatProfessionMoney(entry.gold) or "—"))
     local skills = {}
     for _, skill in ipairs(entry.skills) do
         if skill.gain > 0 then
@@ -117,10 +124,15 @@ function mod:ShowActivityHistoryEntry(entry)
         row.item = item
         local _, _, _, _, icon = C_Item.GetItemInfoInstant(item.id)
         row.icon:SetTexture(icon or 134400)
-        row.columns[1]:SetText(item.link)
+        row.icon:SetDesaturated(item.excluded == true)
+        local name = item.link
+        if item.excluded then name = name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") end
+        row.columns[1]:SetText(name)
         row.columns[2]:SetText(tostring(item.quantity))
         row.columns[3]:SetText(item.vendor and self:FormatProfessionMoney(item.vendor) or "Unpriced")
         row.columns[4]:SetText(item.auction and self:FormatProfessionMoney(item.auction) or "Unpriced")
+        local color = item.excluded and 0.5 or 1
+        for _, column in ipairs(row.columns) do column:SetTextColor(color, color, color) end
         row:Show()
     end
     for i = #entry.items + 1, #self.historyDetailRows do self.historyDetailRows[i]:Hide() end
@@ -165,7 +177,7 @@ function mod:BuildActivityHistoryConfigUI(parent)
     self.historyList, self.historyRows = list, {}
     local help = list:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     help:SetPoint("TOPLEFT", 24, 0)
-    help:SetText("Completed sessions, newest first. Click a row for read-only details. Prices are saved at session end.")
+    help:SetText("Completed sessions, newest first. Details are read-only; excluded items are gray. Prices are saved at session end.")
     local headers = CreateFrame("Frame", nil, list)
     headers:SetPoint("TOPLEFT", 24, -34)
     headers:SetSize(width, 24)
@@ -189,15 +201,19 @@ function mod:BuildActivityHistoryConfigUI(parent)
     self.historyDetailValues:SetPoint("TOPLEFT", 24, -62)
     self.historyDetailValues:SetSize(width, 22)
     self.historyDetailValues:SetJustifyH("LEFT")
+    self.historyDetailXP = details:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    self.historyDetailXP:SetPoint("TOPLEFT", 24, -90)
+    self.historyDetailXP:SetSize(width, 22)
+    self.historyDetailXP:SetJustifyH("LEFT")
     self.historyDetailSkills = details:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    self.historyDetailSkills:SetPoint("TOPLEFT", 24, -90)
+    self.historyDetailSkills:SetPoint("TOPLEFT", 24, -114)
     self.historyDetailSkills:SetSize(width, 44)
     self.historyDetailSkills:SetJustifyH("LEFT")
     local itemHeaders = CreateFrame("Frame", nil, details)
-    itemHeaders:SetPoint("TOPLEFT", 24, -140)
+    itemHeaders:SetPoint("TOPLEFT", 24, -164)
     itemHeaders:SetSize(width, 24)
     Columns(itemHeaders, self.historyItemWidths, { "Item", "Quantity", "Vendor", "AH est." }, 0)
-    self.historyDetailScroll, self.historyDetailContent = HistoryScroll(details, width, parent:GetHeight() - 196, 168)
+    self.historyDetailScroll, self.historyDetailContent = HistoryScroll(details, width, parent:GetHeight() - 220, 192)
     self.historyDetailEmpty = self.historyDetailContent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     self.historyDetailEmpty:SetPoint("TOPLEFT", 0, 0)
     details:Hide()

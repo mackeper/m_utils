@@ -7,8 +7,7 @@ local mod = addon:RegisterModule({
     defaultEnabled = true,
 })
 
--- A secure right-click overlay is independent of the draggable button, so
--- normal minimap clicks/dragging remain available during combat.
+-- The reload overlay is independent of the draggable button and hides in combat.
 local cleanup = CreateFrame("Frame")
 cleanup:SetScript("OnEvent", function() mod:SyncReloadButton() end)
 
@@ -17,13 +16,14 @@ function mod:ShowMinimapTooltip(frame)
     GameTooltip:SetOwner(frame, "ANCHOR_LEFT")
     GameTooltip:SetText("m_utils")
     GameTooltip:AddLine("Left-click to open settings.")
-    if self.db.rightClickReload then GameTooltip:AddLine("Right-click to reload UI (outside combat).") end
+    if self.db.rightClickActivity then GameTooltip:AddLine("Right-click to start an activity session.") end
+    if self.db.shiftRightClickReload then GameTooltip:AddLine("Shift-right-click to reload UI (outside combat).") end
     GameTooltip:AddLine("Drag to move around the minimap border.")
     GameTooltip:Show()
 end
 
 function mod:SyncReloadButton()
-    if not self.reloadButton and not self.db.rightClickReload then return end
+    if not self.reloadButton and not self.db.shiftRightClickReload then return end
     if InCombatLockdown() then
         cleanup:RegisterEvent("PLAYER_REGEN_ENABLED")
         return
@@ -36,8 +36,13 @@ function mod:SyncReloadButton()
         button:SetFrameLevel(9)
         button:RegisterForClicks("RightButtonDown", "RightButtonUp")
         button:SetPassThroughButtons("LeftButton", "MiddleButton", "Button4", "Button5")
-        button:SetAttribute("type2", "macro")
-        button:SetAttribute("macrotext2", "/reload")
+        button:SetAttribute("shift-type2", "macro")
+        button:SetAttribute("shift-macrotext2", "/reload")
+        button:HookScript("OnClick", function(_, mouseButton, down)
+            if mouseButton == "RightButton" and not down and not IsShiftKeyDown() then
+                self:StartMinimapActivity()
+            end
+        end)
         button:SetScript("OnEnter", function(frame) self:ShowMinimapTooltip(frame) end)
         button:SetScript("OnLeave", function() GameTooltip:Hide() end)
         button:SetScript("OnHide", function()
@@ -50,11 +55,25 @@ function mod:SyncReloadButton()
     self.reloadButton:SetPoint("CENTER", Minimap, "CENTER",
         math.cos(angle) * (Minimap:GetWidth() / 2 + 8),
         math.sin(angle) * (Minimap:GetHeight() / 2 + 8))
-    local visibility = self.active and self.db.rightClickReload and "[combat] hide; show" or "hide"
+    local visibility = self.active and self.db.shiftRightClickReload and "[combat] hide; show" or "hide"
     if self.reloadVisibility ~= visibility then
         RegisterStateDriver(self.reloadButton, "visibility", visibility)
         self.reloadVisibility = visibility
     end
+end
+
+function mod:StartMinimapActivity()
+    if not self.db.rightClickActivity then return end
+    local professions = addon:GetModule("m_professions")
+    if not professions or not professions:IsEnabled() then
+        self:Print("Enable m_professions to start an activity session.")
+        return
+    end
+    if professions.activitySession then
+        self:Print("An activity session is already running or paused.")
+        return
+    end
+    professions:StartActivitySession()
 end
 
 function mod:UpdatePosition()
@@ -85,7 +104,8 @@ end
 
 function mod:OnEnable()
     self.active = true
-    if self.db.rightClickReload == nil then self.db.rightClickReload = false end
+    if self.db.rightClickActivity == nil then self.db.rightClickActivity = true end
+    if self.db.shiftRightClickReload == nil then self.db.shiftRightClickReload = true end
     if not self.button then
         local button = self:TrackFrame(CreateFrame("Button", "m_utilsMinimapButton", Minimap))
         button:SetSize(31, 31)
@@ -114,8 +134,12 @@ function mod:OnEnable()
         button:SetScript("OnClick", function(_, mouseButton)
             if self.suppressClick then self.suppressClick = false; return end
             if mouseButton == "RightButton" then
-                if self.db.rightClickReload and InCombatLockdown() then
-                    self:Print("Reload the UI outside combat.")
+                if IsShiftKeyDown() then
+                    if self.db.shiftRightClickReload and InCombatLockdown() then
+                        self:Print("Reload the UI outside combat.")
+                    end
+                else
+                    self:StartMinimapActivity()
                 end
                 return
             end
@@ -151,14 +175,18 @@ function mod:OnDisable()
 end
 
 function mod:BuildConfigUI(parent, offset)
-    local name = "m_utilsMinimapRightClickReload"
-    local check = CreateFrame("CheckButton", name, parent, "UICheckButtonTemplate")
-    check:SetPoint("TOPLEFT", 24, offset)
-    check:SetSize(28, 28)
-    _G[name .. "Text"]:SetText("Right-click minimap icon to reload UI (outside combat)")
-    check:SetChecked(self.db.rightClickReload == true)
-    check:SetScript("OnClick", function(button)
-        self.db.rightClickReload = button:GetChecked() == true
-        self:SyncReloadButton()
-    end)
+    for i, setting in ipairs({
+        { "m_utilsMinimapRightClickActivity", "rightClickActivity", "Right-click minimap icon to start an activity session" },
+        { "m_utilsMinimapShiftRightClickReload", "shiftRightClickReload", "Shift-right-click minimap icon to reload UI (outside combat)" },
+    }) do
+        local check = CreateFrame("CheckButton", setting[1], parent, "UICheckButtonTemplate")
+        check:SetPoint("TOPLEFT", 24, offset - (i - 1) * 34)
+        check:SetSize(28, 28)
+        _G[setting[1] .. "Text"]:SetText(setting[3])
+        check:SetChecked(self.db[setting[2]] ~= false)
+        check:SetScript("OnClick", function(button)
+            self.db[setting[2]] = button:GetChecked() == true
+            if setting[2] == "shiftRightClickReload" then self:SyncReloadButton() end
+        end)
+    end
 end

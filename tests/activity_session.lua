@@ -1,17 +1,22 @@
 local test = ...
 local saved = {}
 local globals = { "GetRealZoneText", "C_EventUtils", "C_Item", "C_Container", "C_Spell", "C_SpellBook", "C_TooltipInfo", "TooltipDataProcessor",
-    "GameTooltip", "GetTime", "GetProfessions", "GetProfessionInfo", "InCombatLockdown", "GetNumLootItems",
-    "GetLootSlotInfo", "GetLootSlotLink", "GetLootSourceInfo", "IsFishingLoot", "issecretvalue", "Auctionator",
+    "GameTooltip", "GetTime", "UnitXP", "UnitXPMax", "UnitLevel", "GetProfessions", "GetProfessionInfo", "InCombatLockdown", "GetNumLootItems",
+    "GetLootSlotInfo", "GetLootSlotLink", "GetLootSourceInfo", "IsFishingLoot", "issecretvalue", "Auctionator", "TSM_API",
     "LOOT_ITEM_SELF", "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_CREATED_SELF", "LOOT_ITEM_CREATED_SELF_MULTIPLE",
     "LOOT_ITEM_PUSHED_SELF", "LOOT_ITEM_PUSHED_SELF_MULTIPLE", "GetTradeSkillLine", "GetNumTradeSkills",
     "GetTradeSkillRecipeLink", "GetTradeSkillInfo", "GetCraftDisplaySkillLine", "GetNumCrafts",
-    "GetCraftRecipeLink", "GetCraftInfo" }
+    "GetCraftRecipeLink", "GetCraftInfo", "GOLD_AMOUNT", "SILVER_AMOUNT", "COPPER_AMOUNT",
+    "YOU_LOOT_MONEY", "LOOT_MONEY_SPLIT" }
 for _, name in ipairs(globals) do saved[name] = _G[name] end
 
 local now, combat, fishing, slots = 100, false, false, {}
+local xp, xpMax, level = 100, 1000, 10
 local zone = "Elwynn Forest"
 GetRealZoneText = function() return zone end
+UnitXP = function(unit) assert(unit == "player"); return xp end
+UnitXPMax = function(unit) assert(unit == "player"); return xpMax end
+UnitLevel = function(unit) assert(unit == "player"); return level end
 C_EventUtils = { IsEventValid = function(event)
     return event ~= "TRADE_SKILL_UPDATE" and event ~= "CRAFT_UPDATE"
 end }
@@ -41,9 +46,23 @@ end } } }
 LOOT_ITEM_SELF, LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %s.", "You receive loot: %sx%d."
 LOOT_ITEM_CREATED_SELF, LOOT_ITEM_CREATED_SELF_MULTIPLE = "You create: %s.", "You create: %sx%d."
 LOOT_ITEM_PUSHED_SELF, LOOT_ITEM_PUSHED_SELF_MULTIPLE = "You receive item: %s.", "You receive item: %sx%d."
+-- Match the client's localized coin substrings; texture markup is a fallback.
+GOLD_AMOUNT = "%d Gold"
+SILVER_AMOUNT = "%d Silver"
+COPPER_AMOUNT = "%d Copper"
+YOU_LOOT_MONEY = "You loot %s"
+LOOT_MONEY_SPLIT = "Your share of the loot is %s."
+local function Money(gold, silver, copper)
+    local parts = {}
+    if gold > 0 then parts[#parts + 1] = string.format(GOLD_AMOUNT, gold) end
+    if silver > 0 then parts[#parts + 1] = string.format(SILVER_AMOUNT, silver) end
+    if copper > 0 then parts[#parts + 1] = string.format(COPPER_AMOUNT, copper) end
+    return table.concat(parts, " ")
+end
 GameTooltip = {
     SetOwner = function(self, owner) self.owner = owner end,
     IsOwned = function(self, owner) return self.owner == owner end,
+    SetHyperlink = function(self, link) self.link = link end,
     SetText = function(self, text) self.lines = { text } end,
     AddLine = function(self, text) self.lines[#self.lines + 1] = text end,
     Show = function(self) self.shown = true end,
@@ -88,6 +107,14 @@ GetCraftRecipeLink = function() return craftBook and ("|Henchant:" .. craftBook.
 GetCraftInfo = function() return craftBook and spells[craftBook.spell], nil, "optimal" end
 
 local mod, addon = test.reload(nil)
+TSM_API = nil
+assert(mod:GetActivityAuctionProvider() == "tsm_min_buyout")
+assert(mod.activityAuctionProviderChecks.tsm_min_buyout:GetChecked())
+mod.db.activityAuctionProvider = "invalid"
+assert(mod:GetActivityAuctionProvider() == "tsm_min_buyout")
+mod:SetActivityAuctionProvider("auctionator")
+assert(mod.activityAuctionProviderChecks.auctionator:GetChecked()
+    and not mod.activityAuctionProviderChecks.tsm_min_buyout:GetChecked())
 assert(not mod.enabled and not mod.activitySession and not mod.sessionFrame)
 assert(next(mod.db.autoStart) == nil, "Auto-start was enabled by default")
 assert(not m_utilsActivityStart:IsEnabled() and not m_utilsActivityEnd:IsEnabled())
@@ -97,6 +124,14 @@ local controls = 0
 for _, check in pairs(mod.activityAutoChecks) do assert(not check:GetChecked()); controls = controls + 1 end
 assert(controls == 14)
 assert(addon:EnableModule(mod))
+assert(mod.db.sessionShowTotals and mod.db.sessionShowRates, "New sessions should show totals and rates")
+assert(not mod.sessionFrame and mod.db.sessionScale == 1 and m_utilsActivityScale.value == 100)
+m_utilsActivityScale:SetValue(1)
+assert(mod.db.sessionScale == 0.5 and m_utilsActivityScaleText.text == "Session scale: 50%")
+m_utilsActivityScale:SetValue(999)
+assert(mod.db.sessionScale == 1.5 and m_utilsActivityScaleText.text == "Session scale: 150%")
+m_utilsActivityScale:SetValue(100)
+mod.db.sessionShowRates = false
 assert(mod._eventFrame.events.TRADE_SKILL_LIST_UPDATE, "Forever recipe updates were not registered")
 assert(not mod._eventFrame.events.TRADE_SKILL_UPDATE and not mod._eventFrame.events.CRAFT_UPDATE,
     "Unsupported profession events were registered")
@@ -142,6 +177,205 @@ Own(1001, 1, true)
 assert(not mod.activitySession, "Loot/crafting started a session with all checks off")
 Close()
 
+-- Looted gold is read from the client's localized self/group-split money
+-- messages and kept in copper. Other money messages and manual pauses ignore it.
+local historyBeforeGold = mod.db.activityHistory
+local historyBeforeGoldCount = historyBeforeGold and #historyBeforeGold or 0
+Auto(nil)
+test.fire("CHAT_MSG_MONEY", "You loot " .. Money(0, 0, 50))
+assert(not mod.activitySession, "A money message started a session with all auto-start choices off")
+Auto("loot")
+test.fire("CHAT_MSG_MONEY", "You loot " .. Money(0, 0, 50))
+assert(not mod.activitySession, "Coin-only loot started an auto-start session")
+Auto(nil)
+m_utilsActivityStart.scripts.OnClick()
+local goldSession = mod.activitySession
+test.fire("CHAT_MSG_MONEY", "You loot " .. Money(1, 23, 45))
+assert(goldSession.gold == 12345
+    and mod.sessionGoldValue.text == mod:FormatProfessionMoney(12345),
+    "Self-looted money was not stored in copper")
+test.fire("CHAT_MSG_MONEY", "You loot " .. string.format(COPPER_AMOUNT, 7))
+test.fire("CHAT_MSG_MONEY", "Your share of the loot is " .. string.format(SILVER_AMOUNT, 2) .. ".")
+test.fire("CHAT_MSG_MONEY", "You loot " .. string.format(GOLD_AMOUNT, 2))
+assert(goldSession.gold == 32552, "Single coin denominations were not counted")
+GOLD_AMOUNT = "%d|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t"
+SILVER_AMOUNT = "%d|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t"
+COPPER_AMOUNT = "%d|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t"
+test.fire("CHAT_MSG_MONEY", "You loot " .. Money(0, 3, 4))
+assert(goldSession.gold == 32856, "Texture-marked coin amounts were not counted")
+GOLD_AMOUNT = "%d pièces d'or"
+SILVER_AMOUNT = "%d pièces d'argent"
+COPPER_AMOUNT = "%d pièces de cuivre"
+YOU_LOOT_MONEY, LOOT_MONEY_SPLIT = "Vous récupérez %1$s", "Votre part du butin s'élève à %1$s."
+test.fire("CHAT_MSG_MONEY", "Vous récupérez " .. Money(2, 3, 0))
+test.fire("CHAT_MSG_MONEY", "Votre part du butin s'élève à " .. Money(0, 0, 9) .. ".")
+assert(goldSession.gold == 53165, "Localized positional money formats were not parsed")
+GOLD_AMOUNT, SILVER_AMOUNT, COPPER_AMOUNT = "%d Gold", "%d Silver", "%d Copper"
+YOU_LOOT_MONEY, LOOT_MONEY_SPLIT = "You loot %s", "Your share of the loot is %s."
+local goldBeforeIgnored = goldSession.gold
+for _, message in ipairs({
+    "Someone loots " .. Money(0, 0, 50),
+    "You receive money: " .. Money(0, 0, 50),
+    "Your loot is " .. Money(0, 0, 50),
+}) do test.fire("CHAT_MSG_MONEY", message) end
+test.fire("CHAT_MSG_MONEY", secret)
+test.fire("CHAT_MSG_MONEY", Money(0, 0, 50))
+assert(goldSession.gold == goldBeforeIgnored, "Unrelated money messages counted as looted gold")
+now = 110
+m_utilsActivityPauseSession.scripts.OnClick()
+test.fire("CHAT_MSG_MONEY", "You loot " .. Money(0, 0, 25))
+assert(goldSession.paused and goldSession.gold == goldBeforeIgnored,
+    "Money was counted or a manual pause resumed")
+m_utilsActivityPauseSession.scripts.OnClick()
+mod:EndActivitySession()
+-- An idle auto-pause resumes on a money receipt, like other tracked activity.
+now = 200
+mod:StartActivitySession()
+goldSession = mod.activitySession
+now = 260
+mod.updater.scripts.OnUpdate(mod.updater, 0.1)
+assert(goldSession.autoPaused)
+test.fire("CHAT_MSG_MONEY", "You loot " .. Money(0, 0, 10))
+assert(not goldSession.paused and goldSession.gold == 10,
+    "Money loot did not resume an idle-paused session")
+mod:EndActivitySession()
+if historyBeforeGold then
+    for _ = 1, #historyBeforeGold - historyBeforeGoldCount do table.remove(historyBeforeGold, 1) end
+else
+    mod.db.activityHistory = nil
+end
+mod:RefreshActivityHistory()
+now = 100
+
+-- XP is read from UnitXP/UnitXPMax deltas, counts level rollover, contributes
+-- to totals and hourly rates, ignores manual pauses, resumes auto-pauses, and
+-- survives reload. An XP-only session is archived.
+local historyBeforeXP = mod.db.activityHistory
+local historyBeforeXPCount = historyBeforeXP and #historyBeforeXP or 0
+local ratesBeforeXP = mod.db.sessionShowRates
+Auto(nil)
+xp, xpMax, level = 100, 1000, 10
+mod:StartActivitySession()
+local xpSession = mod.activitySession
+assert(xpSession.xp == 0 and xpSession.lastXP == 100 and xpSession.lastXPMax == 1000
+    and xpSession.lastXPLevel == 10, "XP baseline was not captured at session start")
+mod.sessionRateToggle.scripts.OnClick()
+assert(mod.db.sessionShowRates and mod.sessionXP.text == "XP: 0   XP/h: --",
+    "Zero elapsed XP did not produce a valid total and rate")
+now = 110
+xp = 250
+test.fire("PLAYER_XP_UPDATE", "player")
+assert(xpSession.xp == 150 and mod.sessionRates.xp == "XP/h: 54000.0",
+    "XP gain or its hourly rate was not tracked")
+assert(mod.sessionXP.text == "XP: 150   XP/h: 54000.0",
+    "XP total and hourly rate were not shown together")
+mod.sessionXPHover.scripts.OnEnter(mod.sessionXPHover)
+assert(GameTooltip.lines[1] == "Experience gained" and GameTooltip.lines[2] == "Total: 150 XP"
+    and GameTooltip.lines[3] == "XP/h: 54000.0", "XP hover did not show the total and rate")
+mod.sessionXPHover.scripts.OnLeave(mod.sessionXPHover)
+test.fire("PLAYER_XP_UPDATE", "party1")
+assert(xpSession.xp == 150, "Another player's XP update was counted")
+-- A level-up counts the remainder of the old level plus the new level's XP.
+-- If UnitLevel lags, the wrap flag prevents a later duplicate from double-counting.
+xp, xpMax = 950, 1000
+test.fire("PLAYER_XP_UPDATE", "player")
+assert(xpSession.xp == 850)
+xp, xpMax = 50, 1100
+test.fire("PLAYER_XP_UPDATE", "player")
+assert(xpSession.xp == 950 and xpSession.xpWrappedBeforeLevel)
+local rolledXP = xpSession.xp
+level = 11
+test.fire("PLAYER_XP_UPDATE", "player")
+assert(xpSession.xp == rolledXP and not xpSession.xpWrappedBeforeLevel,
+    "A repeated XP update after a level-up double-counted the rollover")
+-- New XP can also be higher than the previous value when the level rises.
+xp, xpMax, level = 150, 1200, 12
+test.fire("PLAYER_XP_UPDATE", "player")
+assert(xpSession.xp == 2150, "A level-up with higher XP did not count the old-level remainder")
+local levelUpXP = xpSession.xp
+test.fire("PLAYER_XP_UPDATE", "player")
+assert(xpSession.xp == levelUpXP, "A duplicate XP update after a level-up was counted")
+test.fire("PLAYER_XP_UPDATE", "party1")
+assert(xpSession.xp == levelUpXP, "Another player's level-up XP was counted")
+-- Manual pauses ignore XP entirely; resuming rebases the XP baseline.
+now = 110
+mod:PauseActivitySession()
+local manualXP = xpSession.xp
+xp = 500
+test.fire("PLAYER_XP_UPDATE", "player")
+assert(xpSession.paused and not xpSession.autoPaused and xpSession.xp == manualXP,
+    "XP was counted while manually paused")
+mod:ResumeActivitySession()
+xp = 550
+test.fire("PLAYER_XP_UPDATE", "player")
+assert(not xpSession.paused and xpSession.xp == manualXP + 50,
+    "XP ignored during a manual pause was counted after resume")
+-- Idle auto-pause resumes on an XP update without counting the idle gap.
+now = 200
+mod.updater.scripts.OnUpdate(mod.updater, 0.1)
+assert(xpSession.autoPaused and mod:ActivityElapsed() == 70)
+local autoXP, autoElapsed = xpSession.xp, mod:ActivityElapsed()
+xp = 600
+test.fire("PLAYER_XP_UPDATE", "player")
+assert(not xpSession.paused and xpSession.xp == autoXP + 50,
+    "XP did not resume an idle-paused session")
+assert(mod:ActivityElapsed() == autoElapsed, "Idle time was counted when XP resumed the session")
+-- The total survives reload, and resuming rebases past XP earned while offline.
+now = 210
+xp = 700
+test.fire("PLAYER_LOGOUT")
+assert(mod.db.activitySession.xp == 2250 and mod.activitySession.paused)
+mod, addon = test.reload(m_utilsDB)
+xpSession = mod.activitySession
+assert(xpSession.xp == 2250 and xpSession.paused and not xpSession.autoPaused)
+assert(mod.sessionXP.text == "XP: 2250   XP/h: 101250.0", "Reload lost the session XP")
+now = 220
+mod:ResumeActivitySession()
+xp = 800
+test.fire("PLAYER_XP_UPDATE", "player")
+assert(mod.activitySession.xp == 2350, "XP after reload was not added to the restored total")
+mod:EndActivitySession()
+assert(mod.db.activityHistory[1].xp == 2350, "History lost the session XP")
+if historyBeforeXP then
+    for _ = 1, #historyBeforeXP - historyBeforeXPCount do table.remove(historyBeforeXP, 1) end
+else
+    mod.db.activityHistory = nil
+end
+mod:RefreshActivityHistory()
+mod.db.sessionShowRates = ratesBeforeXP
+mod:RefreshActivitySessionLayout()
+now = 100
+
+-- A level event before the XP bar resets must not sample the old value, while
+-- the same event after the reset counts the old-level remainder exactly once.
+local historyBeforeLevel = mod.db.activityHistory
+local historyBeforeLevelCount = historyBeforeLevel and #historyBeforeLevel or 0
+Auto(nil)
+xp, xpMax, level = 900, 1000, 10
+mod:StartActivitySession()
+local levelSession = mod.activitySession
+assert(levelSession.xp == 0 and levelSession.lastXP == 900)
+level = 11
+test.fire("PLAYER_LEVEL_UP")
+assert(levelSession.xp == 0 and levelSession.lastXP == 900,
+    "A pre-reset level event counted XP")
+xp = 50
+test.fire("PLAYER_LEVEL_UP")
+assert(levelSession.xp == 150, "A post-reset level event did not count rollover XP")
+local levelXP = levelSession.xp
+test.fire("PLAYER_XP_UPDATE", "player")
+assert(levelSession.xp == levelXP, "A duplicate XP update after a level event was counted")
+test.fire("PLAYER_XP_UPDATE", "party1")
+assert(levelSession.xp == levelXP, "Another player's XP update was counted")
+mod:EndActivitySession()
+if historyBeforeLevel then
+    for _ = 1, #historyBeforeLevel - historyBeforeLevelCount do table.remove(historyBeforeLevel, 1) end
+else
+    mod.db.activityHistory = nil
+end
+mod:RefreshActivityHistory()
+now = 100
+
 -- A manual mixed session accepts every supported activity, not just checked
 -- auto-start sources, and counts only the local player's received items.
 m_utilsActivityStart.scripts.OnClick()
@@ -150,7 +384,7 @@ assert(session and session.startedAt == 100 and session.total == 0)
 assert(mod.sessionRates.skill == "Skill/h: --" and mod.sessionRates.items == "Items/h: --"
     and mod.sessionRates.vendor == "Vendor/h: --" and mod.sessionRates.auction == "AH est./h: --",
     "Zero elapsed time produced invalid hourly rates")
-assert(not mod.db.sessionHourlyRates and not mod.sessionRateToggle.highlighted)
+assert(mod.db.sessionShowTotals and not mod.db.sessionShowRates and not mod.sessionRateToggle.highlighted)
 assert(mod.db.sessionAutoPause == true and mod.sessionAutoPauseToggle.highlighted
     and not mod.sessionAutoPauseIcon.desaturated and mod.sessionAutoPauseIcon.alpha == 1)
 assert(#mod.sessionAutoPauseToggle.fonts == 0 and mod.sessionAutoPauseToggle:GetWidth() == 16,
@@ -164,40 +398,41 @@ assert(#mod.sessionRateToggle.fonts == 0, "Rate toggle should be icon-only")
 assert(mod.sessionRateIcon.desaturated and mod.sessionRateIcon.alpha == 0.45)
 mod.sessionRateToggle.scripts.OnEnter(mod.sessionRateToggle)
 assert(GameTooltip.lines[1] == "Toggle hourly rates" and GameTooltip.shown)
-assert(GameTooltip.lines[2] == "OFF — showing totals")
+assert(GameTooltip.lines[2] == "OFF")
 mod.sessionRateToggle.scripts.OnClick()
 assert(not mod.sessionRateIcon.desaturated and mod.sessionRateIcon.alpha == 1
-    and GameTooltip.lines[2] == "ON — showing hourly rates",
+    and GameTooltip.lines[2] == "ON",
     "Toggle state and hovered tooltip did not update immediately")
 mod.sessionRateToggle.scripts.OnClick()
 assert(mod.sessionRateIcon.desaturated and mod.sessionRateIcon.alpha == 0.45
-    and GameTooltip.lines[2] == "OFF — showing totals")
+    and GameTooltip.lines[2] == "OFF")
 mod.sessionRateToggle.scripts.OnLeave(mod.sessionRateToggle)
 assert(not GameTooltip.shown)
 mod.sessionRateToggle.scripts.OnClick()
-assert(mod.db.sessionHourlyRates and mod.sessionRateToggle.highlighted)
+assert(mod.db.sessionShowRates and mod.sessionRateToggle.highlighted)
 assert(not mod.sessionRateIcon.desaturated and mod.sessionRateIcon.alpha == 1)
-assert(mod.sessionItemCount.text == "--" and mod.sessionVendorValue.text == "--"
-    and mod.sessionAuctionValue.text == "--" and mod.sessionSkill.text == "Skill/h: --")
+assert(mod.sessionItemRate.text == "--" and mod.sessionVendorRate.text == "--"
+    and mod.sessionAuctionRate.text == "--" and mod.sessionSkillRate.text == "--"
+    and mod.sessionGoldRate.text == "--" and mod.sessionRates.gold == "Gold looted/h: --")
 mod.sessionRateToggle.scripts.OnClick()
-assert(not mod.db.sessionHourlyRates and mod.sessionItemCount.text == "0")
+assert(not mod.db.sessionShowRates and mod.sessionItemCount.text == "0")
 assert(#mod.sessionMinimizeToggle.fonts == 0 and not mod.db.sessionMinimized,
     "Minimize control should be icon-only and start expanded")
 mod.sessionMinimizeToggle.scripts.OnEnter(mod.sessionMinimizeToggle)
 assert(GameTooltip.lines[1] == "Minimize activity session")
 mod.sessionMinimizeToggle.scripts.OnClick()
-assert(mod.db.sessionMinimized and mod.sessionFrame:GetHeight() == 60)
+assert(mod.db.sessionMinimized and mod.sessionFrame:GetHeight() == 88)
 assert(mod.sessionMinimizeToggle.point[2] == -9.8
     and mod.sessionRateToggle.point[2] < mod.sessionMinimizeToggle.point[2]
     and mod.sessionAutoPauseToggle.point[2] < mod.sessionRateToggle.point[2])
 assert(mod.sessionTimer.point[3] == mod.sessionSkill.point[3]
     and mod.sessionTimer.text == "0:00", "Compact time and skill are not on the top row")
 assert(mod.sessionSkill.point[1] == "TOPLEFT"
-    and mod.sessionSkill.point[2] == 129.8
-    and mod.sessionSkill.justify == "LEFT" and mod.sessionSkill:GetWidth() == 140,
+    and mod.sessionSkill.point[2] == 98
+    and mod.sessionSkill.justify == "LEFT" and mod.sessionSkill:GetWidth() == 126,
     "Compact skill text was not moved left")
 assert(mod.sessionSkillHover.point[2] == mod.sessionSkill.point[2]
-    and mod.sessionSkillHover:GetWidth() == 140, "Skill hover area did not move with the text")
+    and mod.sessionSkillHover:GetWidth() == 126, "Skill hover area did not move with the text")
 assert(not mod.sessionItemHeader:IsShown() and not mod.sessionVendorHeader:IsShown()
     and not mod.sessionAuctionHeader:IsShown(), "Minimized view retained column headers")
 assert(not mod.sessionTitle:IsShown() and not mod.sessionScroll:IsShown()
@@ -212,18 +447,17 @@ mod.updater.scripts.OnUpdate(mod.updater, 0.1)
 assert(not mod.sessionScroll:IsShown(), "A session refresh expanded the minimized list")
 assert(not mod.sessionAuctionHeader:IsShown(), "An AH price refresh exposed a minimized header")
 mod.sessionMinimizeToggle.scripts.OnClick()
-assert(not mod.db.sessionMinimized and mod.sessionFrame:GetHeight() == 242.2)
+assert(not mod.db.sessionMinimized and mod.sessionFrame:GetHeight() == 248.2)
 assert(mod.sessionTitle:IsShown() and mod.sessionScroll:IsShown()
     and mod.sessionPauseButton:IsShown() and mod.sessionEndButton:IsShown())
 assert(mod.sessionItemHeader:IsShown() and mod.sessionVendorHeader:IsShown()
     and mod.sessionAuctionHeader:IsShown() and mod.sessionTimer.text == "Elapsed: 0:00")
-assert(mod.sessionItemCount.point[1] == "BOTTOMLEFT" and mod.sessionTimer:GetWidth() == 168,
+assert(mod.sessionItemCount.point[1] == "TOPLEFT" and mod.sessionTimer:GetWidth() == 120,
     "Expanding did not restore the full layout")
 assert(mod.sessionSkill.point[1] == "TOPLEFT" and mod.sessionSkill.justify == "LEFT"
-    and mod.sessionSkill:GetWidth() == 190.4 and mod.sessionSkillHover:GetWidth() == 190.4
-    and mod.sessionSkill.point[2] == mod.sessionVendorHeader.point[2]
-    and mod.sessionSkillHover.point[2] == mod.sessionVendorHeader.point[2],
-    "Expanded skill text is not aligned with the start of the vendor column")
+    and mod.sessionSkill:GetWidth() == 182 and mod.sessionSkillHover:GetWidth() == 182
+    and mod.sessionSkill.point[2] == 128 and mod.sessionSkillHover.point[2] == 128,
+    "Expanded skill text or hover position changed")
 assert(mod.sessionMinimizeIcon.textureID == "Interface\\Buttons\\UI-MinusButton-Up")
 mod.sessionMinimizeToggle.scripts.OnLeave(mod.sessionMinimizeToggle)
 assert(not GameTooltip.shown)
@@ -243,8 +477,30 @@ assert(mod.sessionFrame.point[4] == 190 and mod.sessionFrame.point[5] == 110)
 m_utilsActivityFontSize:SetValue(16)
 assert(mod.db.sessionFontSize == 16 and mod.sessionTimer.textHeight == 16)
 assert(mod.sessionRows[1].name.textHeight == 16)
-assert(mod.sessionFrame:GetWidth() == 350 and mod.sessionFrame:GetHeight() == 242.2
+assert(mod.sessionFrame:GetWidth() == 320 and mod.sessionFrame:GetHeight() == 248.2
     and mod.sessionFrame.scale == 1, "Font slider resized the session frame")
+assert(mod.sessionScroll:GetWidth() == 282.2 and mod.sessionScroll:GetHeight() == 80.8)
+assert(mod.db.sessionScale == 1 and m_utilsActivityScale.value == 100)
+m_utilsActivityScale:SetValue(75)
+assert(mod.db.sessionScale == 0.75 and mod.sessionFrame.scale == 0.75
+    and math.abs(mod.sessionFrame.point[4] * 0.75 - 190) < 0.001
+    and math.abs(mod.sessionFrame.point[5] * 0.75 - 110) < 0.001,
+    "Scale slider moved the session or did not apply immediately")
+mod.sessionFrame.scripts.OnDragStart()
+mod.sessionFrame.centerX, mod.sessionFrame.centerY = 1170 / 0.75, 660 / 0.75
+mod.sessionFrame.scripts.OnDragStop()
+assert(math.abs(mod.db.sessionPosition.x - 210) < 0.001
+    and math.abs(mod.db.sessionPosition.y - 120) < 0.001,
+    "Dragging a scaled frame saved incorrect screen coordinates")
+m_utilsActivityScale:SetValue(125)
+assert(mod.sessionFrame.scale == 1.25
+    and math.abs(mod.sessionFrame.point[4] * 1.25 - 210) < 0.001
+    and math.abs(mod.sessionFrame.point[5] * 1.25 - 120) < 0.001,
+    "Changing scale did not preserve the dragged position")
+mod.sessionFrame.scripts.OnDragStart()
+mod.sessionFrame.centerX, mod.sessionFrame.centerY = 1150 / 1.25, 650 / 1.25
+mod.sessionFrame.scripts.OnDragStop()
+m_utilsActivityScale:SetValue(75)
 assert(not m_utilsActivityStart:IsEnabled() and m_utilsActivityEnd:IsEnabled())
 assert(m_utilsActivitySessionFrame.fonts[1].text == "Activity session")
 m_utilsActivityStart.scripts.OnClick()
@@ -291,31 +547,31 @@ assert(mod.sessionRates.items == "Items/h: 420.0", "Items/hour did not count sta
 assert(mod.sessionRates.vendor == "Vendor/h: " .. mod:FormatProfessionMoney(330 * 60))
 assert(mod.sessionRates.auction == "AH est./h: " .. mod:FormatProfessionMoney(3300 * 60))
 mod.sessionRateToggle.scripts.OnClick()
-assert(mod.sessionItemCount.text == "420.0" and mod.sessionSkill.text == "Skill/h: 480.0")
-assert(mod.sessionVendorValue.text == mod:FormatProfessionMoney(330 * 60)
-    and mod.sessionAuctionValue.text == mod:FormatProfessionMoney(3300 * 60))
-assert(mod.sessionItemHeader.text == "Items/h" and mod.sessionVendorHeader.text == "Vendor/h"
-    and mod.sessionAuctionHeader.text == "AH est./h")
+assert(mod.sessionItemRate.text == "420.0/h" and mod.sessionSkillRate.text == "480.0/h")
+assert(mod.sessionVendorRate.text == mod:FormatProfessionMoney(330 * 60) .. "/h"
+    and mod.sessionAuctionRate.text == mod:FormatProfessionMoney(3300 * 60) .. "/h")
+assert(mod.sessionItemHeader.text == "Items" and mod.sessionVendorHeader.text == "Vendor"
+    and mod.sessionAuctionHeader.text == "AH est.")
 assert(session.total == 7 and mod.sessionRows[1].quantity.text == "3",
     "Hourly display changed session totals or item rows")
 mod.updater.scripts.OnUpdate(mod.updater, 0.1)
-assert(mod.sessionItemCount.text == "420.0", "Paused hourly display changed after an update")
+assert(mod.sessionItemRate.text == "420.0/h", "Paused hourly display changed after an update")
 mod.sessionRateToggle.scripts.OnClick()
 assert(mod.sessionItemCount.text == "7" and mod.sessionSkill.text == "Minage: 32/75 (+2)")
 assert(mod.sessionVendorValue.text == mod:FormatProfessionMoney(330)
     and mod.sessionAuctionValue.text == mod:FormatProfessionMoney(3300))
-assert(mod.sessionItemHeader.text == "Item" and mod.sessionVendorHeader.text == "Vendor total"
+assert(mod.sessionItemHeader.text == "Items" and mod.sessionVendorHeader.text == "Vendor"
     and mod.sessionAuctionHeader.text == "AH est.")
 GameTooltip:SetOwner(mod.sessionRows[1], "ANCHOR_RIGHT")
 GameTooltip:Show()
 mod.sessionMinimizeToggle.scripts.OnClick()
 assert(not GameTooltip.shown, "Minimizing left a hidden item's tooltip visible")
 mod.sessionRateToggle.scripts.OnClick()
-assert(mod.sessionItemCount.text == "420.0" and not mod.sessionScroll:IsShown(),
+assert(mod.sessionItemRate.text == "420.0/h" and not mod.sessionScroll:IsShown(),
     "Hourly display did not work while minimized")
 mod.sessionRateToggle.scripts.OnClick()
 mod.sessionMinimizeToggle.scripts.OnClick()
-for _, hover in ipairs({ mod.sessionSkillHover, mod.sessionItemHover, mod.sessionVendorHover, mod.sessionAuctionHover }) do
+for _, hover in ipairs({ mod.sessionSkillHover, mod.sessionItemHover, mod.sessionVendorHover, mod.sessionAuctionHover, mod.sessionGoldHover }) do
     hover.scripts.OnEnter(hover)
     assert(GameTooltip:IsOwned(hover) and GameTooltip.shown)
     assert(GameTooltip.lines[#GameTooltip.lines] == mod.sessionRates[hover.rateKind],
@@ -460,12 +716,22 @@ Window(1000, 2, true)
 Own(1000, 2)
 Close()
 session = mod.activitySession
+test.fire("CHAT_MSG_MONEY", "You loot " .. Money(0, 5, 5))
+assert(session.gold == 505 and mod.sessionGoldValue.text == mod:FormatProfessionMoney(505))
 skills[1].rank = skills[1].rank + 1
 now = 1010
 m_utilsActivityPauseSession.scripts.OnClick()
 assert(session.paused and mod:ActivityElapsed() == 10 and mod.sessionTimer.text == "Paused: 0:10")
 local pausedSkillRate, pausedItemRate = mod.sessionRates.skill, mod.sessionRates.items
 local pausedVendorRate, pausedAuctionRate = mod.sessionRates.vendor, mod.sessionRates.auction
+local pausedGoldRate = mod.sessionRates.gold
+assert(pausedGoldRate == "Gold looted/h: " .. mod:FormatProfessionMoney(505 * 360))
+assert(mod.sessionGoldRate.text == mod:FormatProfessionMoney(505 * 360) .. "/h")
+mod.sessionGoldHover.scripts.OnEnter(mod.sessionGoldHover)
+assert(GameTooltip.lines[1] == "Gold looted"
+    and GameTooltip.lines[2] == "Total: " .. mod:FormatProfessionMoney(505)
+    and GameTooltip.lines[3] == pausedGoldRate)
+mod.sessionGoldHover.scripts.OnLeave(mod.sessionGoldHover)
 zone = "Duskwood"
 test.fire("ZONE_CHANGED_NEW_AREA")
 assert(session.zone == "Westfall", "Paused session zone was changed")
@@ -484,7 +750,8 @@ test.fire("SKILL_LINES_CHANGED")
 mod.updater.scripts.OnUpdate(mod.updater, 0.1)
 assert(session.paused and session.total == 2 and mod:ActivityElapsed() == 10)
 assert(mod.sessionRates.skill == pausedSkillRate and mod.sessionRates.items == pausedItemRate
-    and mod.sessionRates.vendor == pausedVendorRate and mod.sessionRates.auction == pausedAuctionRate,
+    and mod.sessionRates.vendor == pausedVendorRate and mod.sessionRates.auction == pausedAuctionRate
+    and mod.sessionRates.gold == pausedGoldRate,
     "Paused time or ignored receipts changed hourly rates")
 assert(session.skills[356].rank == skills[1].rank - 3, "Paused skill gains were tracked")
 Cast(7731, "UNIT_SPELLCAST_CHANNEL_START")
@@ -514,11 +781,12 @@ session.trunks["Item-Persisted"] = { replaced = true }
 session.seenTrunks["Item-Persisted"] = true
 now = 1205
 mod.sessionRateToggle.scripts.OnClick()
-assert(mod.db.sessionHourlyRates)
+assert(mod.db.sessionShowRates)
 mod.sessionMinimizeToggle.scripts.OnClick()
 assert(mod.db.sessionMinimized)
 test.fire("PLAYER_LOGOUT")
 assert(session.paused and mod.db.activitySession.elapsed == 20)
+assert(mod.db.activitySession.gold == 505, "Logout lost the looted gold")
 assert(not mod.db.activitySession.startedAt and not mod.db.activitySession.byID)
 local persisted = m_utilsDB
 zone = "Redridge Mountains"
@@ -527,14 +795,17 @@ mod, addon = test.reload(persisted)
 session = mod.activitySession
 assert(session and session.paused and session.total == 3 and mod:ActivityElapsed() == 20)
 assert(session.zone == "Duskwood", "Reload lost the saved session zone")
-assert(mod.sessionFrame.point[4] == 190 and mod.sessionFrame.point[5] == 110,
+assert(math.abs(mod.sessionFrame.point[4] * 0.75 - 190) < 0.001
+    and math.abs(mod.sessionFrame.point[5] * 0.75 - 110) < 0.001,
     "Reload lost the frame position")
 assert(session.byID[1000] == session.items[1] and session.byID[1000].quantity == 3)
+assert(session.gold == 505 and mod.sessionGoldValue.text == mod:FormatProfessionMoney(505),
+    "Reload lost the looted gold")
 assert(session.trunks["Item-Persisted"].replaced and session.seenTrunks["Item-Persisted"])
 assert(mod.sessionFrame:IsShown() and mod.sessionRows[1].quantity.text == "3")
-assert(mod.db.sessionHourlyRates and mod.sessionRateToggle.highlighted
-    and mod.sessionItemCount.text == "540.0", "Reload lost hourly display mode")
-assert(mod.db.sessionMinimized and mod.sessionFrame:GetHeight() == 60
+assert(mod.db.sessionShowRates and mod.sessionRateToggle.highlighted
+    and mod.sessionItemRate.text == "540.0/h", "Reload lost hourly display mode")
+assert(mod.db.sessionMinimized and mod.sessionFrame:GetHeight() == 106
     and not mod.sessionScroll:IsShown(), "Reload lost minimized mode")
 mod.sessionMinimizeToggle.scripts.OnClick()
 mod.sessionRateToggle.scripts.OnClick()
@@ -576,6 +847,8 @@ mod, addon = test.reload(db)
 assert(mod.db.autoStart.skinning == true and mod.activityAutoChecks.skinning:GetChecked())
 assert(mod.db.sessionFontSize == 16 and m_utilsActivityFontSize.value == 16,
     "Reload lost the session font size")
+assert(mod.db.sessionScale == 0.75 and m_utilsActivityScale.value == 75,
+    "Reload lost the session scale")
 assert(not mod.activitySession, "Reload retained a session")
 assert(addon:EnableModule(mod))
 Cast(8613)
@@ -738,12 +1011,12 @@ now = 5480
 mod.updater.scripts.OnUpdate(mod.updater, 0.1)
 assert(not session.paused and mod:ActivityElapsed() == 80)
 mod.sessionRateToggle.scripts.OnClick()
-assert(mod.db.sessionHourlyRates == true)
+assert(mod.db.sessionShowRates == true)
 mod:EndActivitySession()
 now = 5500
 mod:StartActivitySession()
 session = mod.activitySession
-assert(mod.db.sessionHourlyRates == true, "A new activity session reset hourly display")
+assert(mod.db.sessionShowRates == true, "A new activity session reset hourly display")
 now = 5580
 mod.sessionAutoPauseToggle.scripts.OnClick()
 assert(mod.db.sessionAutoPause == true and mod:ActivityElapsed() == 80)
@@ -766,7 +1039,7 @@ assert(session.paused and mod.db.sessionAutoPause == false, "Disabling auto-paus
 local toggleDB = m_utilsDB
 mod, addon = test.reload(toggleDB)
 session = mod.activitySession
-assert(mod.db.sessionAutoPause == false and mod.db.sessionHourlyRates == true)
+assert(mod.db.sessionAutoPause == false and mod.db.sessionShowRates == true)
 assert(not mod.sessionAutoPauseToggle.highlighted and mod.sessionRateToggle.highlighted,
     "Reload did not restore the icon states")
 assert(session.paused and not session.autoPaused)
@@ -781,10 +1054,244 @@ test.fire("GLOBAL_MOUSE_DOWN", "LeftButton")
 mod.activityInput.scripts.OnKeyDown(mod.activityInput, "W")
 assert(not mod.activitySession, "Input created a session while disabled")
 mod, addon = test.reload(nil)
+mod:SetActivityAuctionProvider("auctionator")
 assert(not mod.enabled and next(mod.db.autoStart) == nil, "Auto-start choices leaked between characters")
 assert(not mod.db.sessionHourlyRates, "Hourly display choice leaked between characters")
 assert(not mod.db.sessionMinimized, "Minimized mode leaked between characters")
 assert(addon:EnableModule(mod))
-assert(mod.db.sessionAutoPause == true and mod.db.sessionHourlyRates == false,
-    "New characters did not get auto-pause on and hourly display off")
+assert(mod.db.sessionAutoPause == true and mod.db.sessionShowTotals == true and mod.db.sessionShowRates == true,
+    "New characters did not get auto-pause, totals, and hourly rates")
+mod.db.sessionShowRates = false
+
+-- Independent summaries and controls work in all combinations and layouts.
+mod.db.sessionAutoPause = false
+now = 6000
+mod:StartActivitySession()
+session = mod.activitySession
+assert(mod.sessionItemCount.text == "0" and mod.sessionRates.items == "Items/h: --")
+assert(mod.sessionGoldValue:IsShown(), "Expanded totals hid the looted gold row")
+mod.sessionRateToggle.scripts.OnClick()
+assert(mod.db.sessionShowTotals and mod.db.sessionShowRates and mod.sessionFrame:GetHeight() == 266.2)
+assert(mod.sessionItemCount:IsShown() and mod.sessionItemRate:IsShown()
+    and mod.sessionItemRate.text == "--" and mod.sessionSkillRate.text == "--")
+assert(mod.sessionGoldValue:IsShown() and mod.sessionGoldRate:IsShown()
+    and mod.sessionGoldRate.text == "--" and mod.sessionRates.gold == "Gold looted/h: --")
+assert(mod.sessionItemLabel.point[2] == 9.8 and mod.sessionVendorLabel.point[2] == 84
+    and mod.sessionAuctionLabel.point[2] == 158 and mod.sessionGoldLabel.point[2] == 232)
+assert(mod.sessionItemHeader.point[3] == -135 and mod.sessionVendorHeader.point[3] == -135
+    and mod.sessionAuctionHeader.point[3] == -135
+    and math.abs(mod.sessionScroll.point[3] + 150.4) < 0.001,
+    "Totals and rates did not move headers and rows down for the XP summary")
+assert(mod.sessionXP:IsShown() and mod.sessionXPHover:IsVisible() and mod.sessionXP.point[3] == -99,
+    "Totals and rates did not place the XP summary")
+assert(mod.sessionGoldValue.point[2] == mod.sessionGoldRate.point[2]
+    and mod.sessionGoldRate.point[3] < mod.sessionGoldValue.point[3])
+assert(mod.sessionSummaryBackground:IsShown() and mod.sessionSummaryBackground:GetHeight() == 76)
+mod.sessionTotalToggle.scripts.OnClick()
+assert(not mod.db.sessionShowTotals and mod.db.sessionShowRates
+    and mod.sessionFrame:GetHeight() == 248.2 and mod.sessionItemCount.text == "--")
+assert(mod.sessionItemHeader.point[3] == -117 and math.abs(mod.sessionScroll.point[3] + 132.4) < 0.001
+    and mod.sessionXP.point[3] == -81, "Rates-only mode did not reserve one XP summary row")
+assert(mod.sessionGoldValue:IsShown() and not mod.sessionGoldRate:IsShown()
+    and mod.sessionGoldValue.text == "--", "Expanded rates-only mode lost the gold rate")
+mod.sessionRateToggle.scripts.OnClick()
+assert(not mod.sessionSkill:IsShown() and not mod.sessionItemCount:IsShown()
+    and not mod.sessionItemHover:IsVisible() and mod.sessionTimer:IsVisible())
+assert(not mod.sessionSummaryBackground:IsShown())
+assert(mod.sessionScroll:IsShown() and mod.sessionItemHeaderButton:IsShown())
+mod.sessionMinimizeToggle.scripts.OnClick()
+assert(mod.sessionFrame:GetHeight() == 34 and mod.sessionTimer:IsVisible())
+assert(not mod.sessionGoldValue:IsShown(), "Minimized rates-only mode kept the looted gold row")
+mod.sessionTotalToggle.scripts.OnClick()
+assert(mod.sessionFrame:GetHeight() == 88 and mod.sessionItemCount:IsShown())
+assert(mod.sessionGoldValue:IsShown(), "Minimized totals hid the looted gold row")
+mod.sessionRateToggle.scripts.OnClick()
+assert(mod.sessionFrame:GetHeight() == 106 and mod.sessionItemRate:IsShown())
+assert(mod.sessionGoldValue:IsShown(), "Minimized totals plus rates hid the looted gold row")
+assert(mod.sessionSkill.point[2] + mod.sessionSkill:GetWidth() <= mod.sessionSkillRate.point[2]
+    and mod.sessionSkillRate.point[2] + mod.sessionSkillRate:GetWidth() < 228,
+    "Minimized skill rate overlaps the skill or controls")
+mod.sessionTotalToggle.scripts.OnClick()
+assert(mod.sessionFrame:GetHeight() == 88 and mod.sessionItemCount:IsShown())
+assert(mod.sessionGoldValue:IsShown() and not mod.sessionGoldRate:IsShown(),
+    "Minimized rates-only mode lost the gold rate")
+mod.sessionTotalToggle.scripts.OnClick()
+mod.sessionRateToggle.scripts.OnClick()
+mod.sessionMinimizeToggle.scripts.OnClick()
+assert(mod.sessionGoldValue:IsShown(), "Expanded totals hid the looted gold row")
+
+-- Sort raw rows with stable ties, missing prices last, and no price reads on clicks.
+unitValues[2101], unitValues[2102], unitValues[2103], unitValues[2104] = 10, 20, 0, nil
+local priceCalls = 0
+local pricing = { API = { v1 = { GetAuctionPriceByItemID = function(_, id)
+    priceCalls = priceCalls + 1
+    return unitValues[id] and unitValues[id] * 10
+end } } }
+Auctionator = pricing
+for _, item in ipairs({ { 2101, 4 }, { 2102, 2 }, { 2103, 5 }, { 2104, 1 } }) do
+    mod:CollectActivityItem(item[1], Link(item[1]), item[2])
+end
+local function Order()
+    local ids = {}
+    for i = 1, #session.items do ids[i] = mod.sessionRows[i].item.id end
+    return table.concat(ids, ",")
+end
+local function Header(button, mouse)
+    button.scripts.OnClick(button, mouse or "LeftButton")
+end
+local function Row(id)
+    for _, row in ipairs(mod.sessionRows) do if row.item and row.item.id == id then return row end end
+end
+assert(Order() == "2101,2102,2103,2104")
+priceCalls = 0
+Header(mod.sessionItemHeaderButton)
+assert(Order() == "2103,2101,2102,2104" and mod.sessionItemHeader.text == "Items ▼")
+Header(mod.sessionItemHeaderButton)
+assert(Order() == "2104,2102,2101,2103" and mod.sessionItemHeader.text == "Items ▲")
+Header(mod.sessionVendorHeaderButton)
+assert(Order() == "2101,2102,2103,2104" and mod.sessionVendorHeader.text == "Vendor ▼")
+Header(mod.sessionVendorHeaderButton)
+assert(Order() == "2103,2101,2102,2104" and mod.sessionVendorHeader.text == "Vendor ▲")
+Header(mod.sessionAuctionHeaderButton)
+assert(Order() == "2101,2102,2103,2104" and mod.sessionAuctionHeader.text == "AH est. ▼")
+Header(mod.sessionAuctionHeaderButton)
+assert(Order() == "2101,2102,2103,2104" and mod.sessionAuctionHeader.text == "AH est. ▲")
+Header(mod.sessionAuctionHeaderButton, "RightButton")
+assert(priceCalls == 0 and session.sortDirection == "ascending")
+mod.sessionMinimizeToggle.scripts.OnClick()
+mod.sessionMinimizeToggle.scripts.OnClick()
+assert(session.sortColumn == "auction" and session.sortDirection == "ascending")
+Auctionator = nil
+now = now + 1
+mod.updater.scripts.OnUpdate(mod.updater, 0.1)
+assert(Order() == "2101,2102,2103,2104" and not mod.sessionAuctionHeader:IsShown())
+Auctionator = pricing
+now = now + 1
+mod.updater.scripts.OnUpdate(mod.updater, 0.1)
+assert(session.sortColumn == "auction" and mod.sessionAuctionHeader:IsShown())
+unitValues[2101] = 100
+now = now + 1
+mod.updater.scripts.OnUpdate(mod.updater, 0.1)
+assert(Order() == "2102,2101,2103,2104"
+    and Row(2101).vendor.text == mod:FormatProfessionMoney(400),
+    "Price refresh did not update and reorder the cached row")
+
+-- Exclusion is keyed by item ID, filtered from aggregates, and saved while paused.
+now = 7800
+mod:PauseActivitySession()
+assert(mod:ActivityElapsed() == 1800)
+local row = Row(2101)
+local before = priceCalls
+row.scripts.OnClick(row, "LeftButton")
+assert(not session.excludedItemIDs[2101])
+row.scripts.OnClick(row, "RightButton")
+assert(session.paused and session.excludedItemIDs[2101] and priceCalls == before and session.total == 12)
+assert(row.name.textColor[1] == 0.5 and row.quantity.text == "4" and row.icon.desaturated)
+row.scripts.OnEnter(row)
+assert(GameTooltip.link == Link(2101))
+row.scripts.OnLeave(row)
+assert(mod.sessionValueTotals.includedTotal == 8 and mod.db.activitySession.excludedItemIDs[2101])
+assert(mod.sessionRates.items == "Items/h: 16.0")
+local pausedElapsed = mod:ActivityElapsed()
+local tsmCalls = 0
+TSM_API = {
+    ToItemString = function(link) return "i:" .. assert(link:match("item:(%d+)")) end,
+    GetCustomPriceValue = function(source, itemString)
+        assert(source == "DBMinBuyout")
+        tsmCalls = tsmCalls + 1
+        if itemString == "i:2101" then return 125 end
+        if itemString == "i:2102" then return 200 end
+    end,
+}
+mod.sessionMinimizeToggle.scripts.OnClick()
+mod.activityAuctionProviderChecks.tsm_min_buyout.scripts.OnClick()
+assert(tsmCalls == 4 and session.paused and mod:ActivityElapsed() == pausedElapsed)
+assert(mod.sessionMetrics[2101].auction == 500 and mod.sessionMetrics[2102].auction == 400)
+assert(mod.sessionValueTotals.auction == 400 and mod.sessionValueTotals.auctionMissing == 6)
+assert(mod.db.sessionMinimized and mod.activityAuctionProviderChecks.tsm_min_buyout:GetChecked())
+mod:SetActivityAuctionProvider("auctionator")
+mod.sessionMinimizeToggle.scripts.OnClick()
+TSM_API = nil
+local missing = Row(2104)
+missing.scripts.OnClick(missing, "RightButton")
+assert(mod.sessionValueTotals.vendorMissing == 0 and mod.sessionValueTotals.auctionMissing == 5)
+local savedSessionDB = m_utilsDB
+mod, addon = test.reload(savedSessionDB)
+session = mod.activitySession
+assert(session.paused and session.excludedItemIDs[2101] and session.excludedItemIDs[2104])
+assert(not session.sortColumn and mod:ActivityElapsed() == 1800)
+row = Row(2101)
+row.scripts.OnClick(row, "RightButton")
+assert(not session.excludedItemIDs[2101] and row.name.textColor[1] == 1 and not row.icon.desaturated)
+mod:ResumeActivitySession()
+mod:CollectActivityItem(2104, Link(2104), 2)
+assert(session.byID[2104].quantity == 3 and session.excludedItemIDs[2104]
+    and mod.sessionValueTotals.includedTotal == 11)
+Row(2104).scripts.OnClick(Row(2104), "RightButton")
+assert(not session.excludedItemIDs[2104] and mod.sessionValueTotals.includedTotal == 14)
+for _, item in ipairs(session.items) do
+    local current = Row(item.id)
+    if not session.excludedItemIDs[item.id] then current.scripts.OnClick(current, "RightButton") end
+end
+assert(mod.sessionValueTotals.includedTotal == 0 and mod.sessionValueTotals.vendor == 0
+    and mod.sessionValueTotals.vendorMissing == 0 and mod.sessionValueTotals.auction == 0
+    and mod.sessionValueTotals.auctionMissing == 0)
+mod:EndActivitySession()
+
+-- A removed trunk keeps its exclusion if the same item ID is acquired again.
+unitValues[20708], unitValues[2996] = 2, 40
+mod:StartActivitySession()
+session = mod.activitySession
+mod:CollectActivityItem(20708, Link(20708), 1)
+Row(20708).scripts.OnClick(Row(20708), "RightButton")
+session.trunks["Item-TestTrunk"] = { replaced = false }
+mod:CollectActivityItem(2996, Link(2996), 2, { source = "Item-TestTrunk" })
+assert(not session.byID[20708] and session.excludedItemIDs[20708]
+    and session.total == 2 and mod.sessionValueTotals.includedTotal == 2)
+mod:CollectActivityItem(20708, Link(20708), 1)
+assert(session.excludedItemIDs[20708] and Row(20708).icon.desaturated
+    and session.total == 3 and mod.sessionValueTotals.includedTotal == 2)
+mod:EndActivitySession()
+
+-- New receipts and changed quantities rebind sorted rows without stale tooltips.
+mod:StartActivitySession()
+session = mod.activitySession
+mod:CollectActivityItem(2101, Link(2101), 1)
+mod:CollectActivityItem(2102, Link(2102), 2)
+Header(mod.sessionItemHeaderButton)
+assert(Order() == "2102,2101")
+local hovered = mod.sessionRows[1]
+hovered.scripts.OnEnter(hovered)
+mod:CollectActivityItem(2103, Link(2103), 5)
+assert(Order() == "2103,2102,2101" and not GameTooltip.shown)
+mod:CollectActivityItem(2101, Link(2101), 10)
+assert(Order() == "2101,2103,2102" and mod.sessionRows[1].quantity.text == "11")
+mod:EndActivitySession()
+
+-- Legacy flags migrate without overwriting explicit new preferences.
+mod, addon = test.reload({ version = 1, modules = { m_professions = {
+    enabled = false, sessionHourlyRates = true } } })
+assert(addon:EnableModule(mod))
+assert(not mod.db.sessionShowTotals and mod.db.sessionShowRates and mod.db.sessionHourlyRates)
+mod, addon = test.reload({ version = 1, modules = { m_professions = {
+    enabled = false, sessionHourlyRates = false } } })
+assert(addon:EnableModule(mod))
+assert(mod.db.sessionShowTotals and not mod.db.sessionShowRates)
+mod, addon = test.reload({ version = 1, modules = { m_professions = {
+    enabled = false, sessionShowTotals = false, sessionShowRates = false } } })
+assert(addon:EnableModule(mod))
+assert(not mod.db.sessionShowTotals and not mod.db.sessionShowRates)
+local bothOffDB = m_utilsDB
+mod, addon = test.reload(bothOffDB)
+assert(not mod.db.sessionShowTotals and not mod.db.sessionShowRates)
+mod, addon = test.reload({ version = 1, modules = { m_professions = {
+    enabled = false, sessionShowTotals = true, sessionShowRates = true } } })
+assert(addon:EnableModule(mod))
+local bothOnDB = m_utilsDB
+mod, addon = test.reload(bothOnDB)
+assert(mod.db.sessionShowTotals and mod.db.sessionShowRates)
+mod, addon = test.reload({ version = 1, modules = { m_professions = {
+    enabled = false, sessionShowTotals = false, sessionShowRates = "invalid", sessionHourlyRates = true } } })
+assert(addon:EnableModule(mod))
+assert(not mod.db.sessionShowTotals and mod.db.sessionShowRates)
 for _, name in ipairs(globals) do _G[name] = saved[name] end

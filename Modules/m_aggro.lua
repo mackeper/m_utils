@@ -7,6 +7,15 @@ local mod = addon:RegisterModule({
     defaultEnabled = true,
 })
 
+local function Readable(value, kind)
+    return not (issecretvalue and issecretvalue(value)) and type(value) == kind
+end
+
+local function Guid(unit)
+    local guid = UnitGUID and UnitGUID(unit)
+    if Readable(guid, "string") and guid ~= "" then return guid end
+end
+
 function mod:SeedNameplates()
     self.nameplates = {}
     if C_NamePlate and C_NamePlate.GetNamePlates then
@@ -20,7 +29,7 @@ function mod:CollectTargets()
     local members = {}
     local function AddMember(unit)
         if not UnitExists(unit) or UnitIsDeadOrGhost(unit) then return end
-        local guid = UnitGUID(unit)
+        local guid = Guid(unit)
         if guid then members[guid] = UnitName(unit) or unit end
     end
     if self.db.includeSelf == true then AddMember("player") end
@@ -35,7 +44,7 @@ function mod:CollectTargets()
     for _, unit in ipairs(candidates) do
         if UnitExists(unit) and UnitCanAttack("player", unit) and not UnitIsDeadOrGhost(unit)
             and UnitAffectingCombat(unit) then
-            local guid, targetGUID = UnitGUID(unit), UnitGUID(unit .. "target")
+            local guid, targetGUID = Guid(unit), Guid(unit .. "target")
             local targetName = targetGUID and members[targetGUID]
             if guid and targetName and not seen[guid] then
                 entries[#entries + 1] = {
@@ -68,17 +77,18 @@ local function ThreatStateLabel(state)
     if state == 3 then return "!", 1, 0.15, 0.15 end
 end
 
--- Your hold on a mob: 100% nobody is close, 0% you have lost it. The client only
--- exposes readable threat values for your current target; other nameplates use
--- the coarse lead state instead.
-local function HoldPercentage(unit)
-    if not UnitThreatPercentageOfLead or not UnitThreatSituation then return nil end
-    if not UnitIsUnit or not UnitIsUnit(unit, "target") then return nil end
-    local status = UnitThreatSituation("player", "target")
+local function Number(value, min, max)
+    return Readable(value, "number") and value == value and value >= min and value <= max
+end
+
+local function Status(value)
+    return Number(value, 0, 3) and value == math.floor(value)
+end
+
+local function HoldPercentage()
+    if not UnitThreatPercentageOfLead then return nil end
     local pct = UnitThreatPercentageOfLead("player", "target")
-    if status == nil or pct == nil then return nil end
-    if issecretvalue and (issecretvalue(status) or issecretvalue(pct)) then return nil end
-    if status == 0 or status == 1 then return 0 end
+    if not Number(pct, 0, math.huge) or pct == math.huge then return nil end
     if pct == 0 then return 100 end
     return math.max(0, 100 - math.min(100, 10000 / pct / 1.1))
 end
@@ -95,21 +105,22 @@ end
 
 function mod:UpdateNameplateMarkers()
     local active, threatActive = {}, {}
-    local playerGUID = UnitGUID("player")
+    local playerGUID = self.db.highlightOthers == true and Guid("player") or nil
     local wanted = {}
     if self.db.highlightOthers == true then
         for _, entry in ipairs(self.entries) do
-            if entry.targetGUID ~= playerGUID then wanted[entry.guid] = entry end
+            if playerGUID and Readable(entry.guid, "string") and Readable(entry.targetGUID, "string")
+                and entry.targetGUID ~= playerGUID then wanted[entry.guid] = entry end
         end
     end
     if C_NamePlate and C_NamePlate.GetNamePlateForUnit then
         for unit in pairs(self.nameplates) do
-            local guid = UnitGUID(unit)
-            local plate = guid and C_NamePlate.GetNamePlateForUnit(unit)
+            local plate = C_NamePlate.GetNamePlateForUnit(unit)
             if plate and UnitExists(unit) and UnitCanAttack("player", unit)
                 and not UnitIsDeadOrGhost(unit) and UnitAffectingCombat(unit) then
-                local targetGUID = UnitGUID(unit .. "target")
-                local entry = wanted[guid]
+                local guid = self.db.highlightOthers == true and Guid(unit) or nil
+                local targetGUID = guid and Guid(unit .. "target") or nil
+                local entry = guid and wanted[guid] or nil
                 if entry and targetGUID == entry.targetGUID then
                     local marker = self.markers[plate]
                     if not marker then
@@ -143,24 +154,73 @@ function mod:UpdateNameplateMarkers()
                     marker:Show()
                     active[marker] = true
                 end
-                if self.db.showThreat ~= false and targetGUID and targetGUID == playerGUID and not UnitIsDeadOrGhost("player")
-                    and UnitThreatLeadSituation then
-                    local state = UnitThreatLeadSituation("player", unit)
-                    local hold = HoldPercentage(unit)
-                    local text, r, g, b
-                    if hold then
-                        text = math.floor(hold + 0.5) .. "%"
+                if self.db.showThreat ~= false and not UnitIsDeadOrGhost("player") then
+                    local match = UnitIsUnit and UnitIsUnit(unit, "target")
+                    local selected = Readable(match, "boolean") and match
+                    local mob = selected and "target" or unit
+                    local tanking, status, scaled
+                    if UnitDetailedThreatSituation then
+                        tanking, status, scaled = UnitDetailedThreatSituation("player", mob)
+                    end
+                    if not Status(status) then
+                        status = UnitThreatSituation and UnitThreatSituation("player", mob)
+                        if not Status(status) then status = nil end
+                    end
+                    if not Number(scaled, 0, 100) then scaled = nil end
+                    local confirmed
+                    if Readable(tanking, "boolean") then
+                        confirmed = tanking
+                    elseif status ~= nil then
+                        confirmed = status >= 2
+                    end
+                    local victimMatch = false
+                    if confirmed == nil or (confirmed and not selected) or (confirmed and not UnitThreatPercentageOfLead) then
+                        local victim = targetGUID or Guid(unit .. "target")
+                        local player = playerGUID or Guid("player")
+                        victimMatch = victim ~= nil and player ~= nil and victim == player
+                        if confirmed == nil and victimMatch then confirmed = true end
+                    end
+                    local hold = selected and confirmed and HoldPercentage() or nil
+                    local text, r, g, b, numeric
+                    if hold ~= nil then
+                        text = "Hold " .. math.floor(hold + 0.5) .. "%"
+                        numeric = true
                         if hold >= 60 then r, g, b = 0.4, 1, 0.4
                         elseif hold >= 25 then r, g, b = 1, 1, 0.25
                         else r, g, b = 1, 0.2, 0.2 end
-                    elseif not (issecretvalue and state ~= nil and issecretvalue(state)) then
-                        local status = UnitThreatSituation and UnitThreatSituation("player", unit)
-                        if status ~= nil and not (issecretvalue and issecretvalue(status)) then
-                            -- A secure tank can briefly report lead 3 with no other threat.
+                    elseif not confirmed and scaled ~= nil then
+                        text, r, g, b, numeric = "You " .. math.floor(scaled + 0.5) .. "%", 1, 1, 1, true
+                    else
+                        if not victimMatch then
+                            local victim = targetGUID or Guid(unit .. "target")
+                            local player = playerGUID or Guid("player")
+                            victimMatch = victim ~= nil and player ~= nil and victim == player
+                        end
+                        local state
+                        if (confirmed or victimMatch) and UnitThreatLeadSituation then
+                            state = UnitThreatLeadSituation("player", mob)
+                        end
+                        if Status(state) then
                             if status == 3 and state == 3 then state = 0
                             elseif status == 0 or status == 1 then state = 3 end
+                            text, r, g, b = ThreatStateLabel(state)
                         end
-                        text, r, g, b = ThreatStateLabel(state)
+                        if not text and scaled ~= nil then
+                            text, r, g, b, numeric = "You " .. math.floor(scaled + 0.5) .. "%", 1, 1, 1, true
+                        end
+                    end
+                    local petText
+                    if UnitExists("pet") and not UnitIsDeadOrGhost("pet") and UnitDetailedThreatSituation then
+                        local _, _, petScaled = UnitDetailedThreatSituation("pet", mob)
+                        if Number(petScaled, 0, 100) then
+                            petText = "Pet " .. math.floor(petScaled + 0.5) .. "%"
+                        end
+                    end
+                    local both = text and petText
+                    if both then
+                        text = text .. " · " .. petText
+                    elseif petText then
+                        text, r, g, b, numeric = petText, 1, 1, 1, true
                     end
                     if text then
                         local threat = self.threatMarkers[plate]
@@ -181,8 +241,16 @@ function mod:UpdateNameplateMarkers()
                             threat.label:SetSize(48, 16)
                             self.threatMarkers[plate] = threat
                         end
+                        local width = both and 132 or (numeric and 76 or 52)
+                        threat:SetSize(width, 18)
+                        threat.label:SetSize(width - 4, 16)
                         threat:ClearAllPoints()
-                        threat:SetPoint("BOTTOM", plate.UnitFrame or plate, "TOP", 0, 0)
+                        local warning = self.markers[plate]
+                        if warning and active[warning] then
+                            threat:SetPoint("BOTTOM", warning.arrow, "TOP", 0, 2)
+                        else
+                            threat:SetPoint("BOTTOM", plate.UnitFrame or plate, "TOP", 0, 0)
+                        end
                         threat.label:SetText(text)
                         threat.label:SetTextColor(r, g, b)
                         threat:Show()
@@ -204,7 +272,7 @@ function mod:UpdateNameplateMarkers()
 end
 
 function mod:UpdateTargets()
-    self.entries = self:CollectTargets()
+    self.entries = (self.db.showPortraits == true or self.db.highlightOthers == true) and self:CollectTargets() or {}
     self:UpdateNameplateMarkers()
     if self.db.showPortraits ~= true then
         self.display:Hide()
@@ -308,6 +376,9 @@ function mod:OnEnable()
         self:SeedNameplates()
         self:UpdateTargets()
     end)
+    self:RegisterEvent("UNIT_PET", function(self, _, unit)
+        if unit == "player" then self:UpdateTargets() end
+    end)
     for _, event in ipairs({
         "UNIT_TARGET", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT",
         "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
@@ -374,11 +445,11 @@ function mod:BuildConfigUI(parent, offset)
     help:SetWidth(parent:GetWidth() - 48)
     help:SetJustifyH("LEFT")
     help:SetText("Red nameplate markers identify mobs attacking another party member and show their target. "
-        .. "Show threat on nameplates independently displays how close you are to losing mobs attacking you: a percentage on your current "
-        .. "target (100% safe, 0% lost) and a colored OK/!/!! badge on other nameplates.\n\n"
+        .. "Show threat on nameplates controls your threat and active pet's threat: You/Pet 100% is the pull threshold. "
+        .. "Hold on your current target estimates your hold (100% secure, 0% lost). A colored OK/!/!! badge may replace unavailable player numbers.\n\n"
         .. "Enable enemy nameplates (V). Markers do not block normal nameplate clicks. "
-        .. "WoW cannot expose every nearby mob, and some clients hide threat numbers outside your target.\n\n"
+        .. "WoW cannot expose every nearby mob, and client restrictions can hide threat numbers.\n\n"
         .. "Only threat indicators are enabled by default; the panel, party-member highlights, and Include yourself are optional. "
-        .. "Hover portraits for details; "
+        .. "Portraits exclude pets. Hover portraits for details; "
         .. "drag the panel title to move it.")
 end

@@ -21,7 +21,7 @@ m_utils/
     m_aggro.lua            <- enemies targeting party members
     m_stats.lua            <- per-hour gold, XP, kill and event rates
     m_userinterface.lua    <- class-colored health bars and optional low-mana warning
-    m_flight.lua           <- flight timer with learned route estimates
+    m_flight.lua           <- flight timer with bundled route estimates
     m_navigate.lua         <- saved map/minimap waypoints and removal list
     m_addon_extender.lua   <- opt-in extensions for installed addons
     m_action_ring.lua      <- rotating fixed-action-bar menu
@@ -34,7 +34,6 @@ m_utils/
     ActivitySession.lua     <- shared loot/crafting session display and values
     ActivityTracking.lua    <- manual/automatic starts and owned loot detection
     ActivityHistory.lua     <- completed session summaries and read-only details
-    ProfessionEnchanting.lua <- expected material values in item tooltips
 ```
 
 ## Using it
@@ -92,9 +91,10 @@ secure cycling/confirmation are designed to work during combat.
 ### m_addon_extender
 
 Enabled by default. In its **Layer-swap** subtab, optionally enable
-**Auto-accept invites for 10 seconds after a swap action** (off by default).
-A LayerSwap swap key or button action opens a 10-second window.
+**Auto-accept invites for LayerSwap** (off by default).
+A swap action opens a 10-second invite window.
 Any group invite in that window may be accepted, including unrelated invites.
+The extension does not leave the accepted group.
 No LayerSwap patch is required. See [setup and verification](docs/layerswap-autoaccept.md).
 
 ### m_navigate
@@ -125,11 +125,12 @@ the left mouse button to slide it around the border; its position saves across
 reloads. Disable **m_map_icon** in its module tab to hide the button; this setting
 also persists across reloads.
 
-In the **m_map_icon** tab, enable **Right-click minimap icon to reload UI** to
-run `/reload` on right-click outside combat. It is off by default and saves per
-character. Left-click and dragging are unchanged. Reload uses a secure click
-action and is unavailable in combat; setting changes made in combat take effect
-after combat ends.
+Right-click starts an Activity session; it does not replace an existing running
+or paused session. The **m_professions** module must be enabled. Shift-right-click
+runs `/reload` outside combat. Both actions can be independently disabled in the
+**m_map_icon** tab and save per character; both default to on. Left-click and
+dragging are unchanged. Reload uses a secure click action and is unavailable in
+combat; reload-setting changes made in combat take effect after combat ends.
 
 ### m_aggro
 
@@ -146,13 +147,15 @@ mob targets you, leaves combat, dies, or its nameplate disappears. This shows th
 current target—not historical threat—and can also flag mobs you never held aggro
 on. The marker does not intercept normal nameplate clicks.
 
-**Show threat on nameplates** displays how close you are to losing mobs in combat
-that target you, as a small colored label above their nameplate. Your current target shows an
-estimated **hold percentage** (100% = nobody close, 0% = aggro lost); other
-nameplates show a coarse state badge (`OK`, `!`, `!!`, red `!`). Client-side
-restrictions can hide the numbers on nameplates other than your target, so those
-plates use the state badge. The label clears when the mob retargets, leaves
-combat, dies, or its nameplate disappears. This display is independent of
+**Show threat on nameplates** shows your threat and your living active pet's
+threat against each tracked enemy in combat. `You N%` and `Pet N%` measure
+progress toward pulling aggro, with 100% at the pull threshold. When you hold
+your current target, `Hold N%` instead estimates your hold (100% secure,
+0% at the bottom of the hold scale). Both segments appear when available.
+Client restrictions or missing data can hide numbers; a coarse state badge
+(`OK`, `!`, `!!`, red `!`) may replace the player segment. The label clears
+when no usable threat remains, the mob leaves combat, dies, or its nameplate
+disappears. This display is independent of
 **Include yourself** and **Highlight enemies targeting other party members**.
 
 Uncheck **Show threat on nameplates** to hide threat labels without changing
@@ -169,8 +172,8 @@ with the same name remain separate portraits.
 Turn on enemy nameplates (**V**) for the best coverage. The module observes
 nameplates, your target/focus/mouseover and their targets, party members' targets,
 and available boss units. **WoW cannot enumerate all nearby mobs**: enemies without
-an accessible unit token/current target are not shown. Raid-wide tracking and pets
-are not included.
+an accessible unit token cannot be shown. The portrait panel requires an eligible
+current target and does not include raid-wide tracking or pets.
 
 The panel updates on target, nameplate, party, and combat events, with a
 quarter-second refresh while enabled. It hides when empty and scrolls when more
@@ -260,16 +263,19 @@ across your characters) or **Add to character** (current character only).
 The added macro is placed on your cursor: click an action-bar slot to place it,
 or right-click to cancel placement. Re-adding an identical macro picks up the
 existing macro without creating another copy.
-Presets are grouped under **Util** (Sit, Skull, Ping), **Spell**
+Presets are grouped under **Util** (Sit, all eight raid markers, Ping), **Spell**
 (casting and aura presets), **Consumables** (Use item, BestFood, BestDrink,
 BestHpPotion, BestManaPotion, BestHealthstone), and
-**Equipment** (the four bound-equipment presets below).
+**Equipment** (the four bound-equipment presets below), **Pet**, **Camera**, and
+**AddOns**. AddOns includes LayerSwap's swap key and activity session start, stop,
+and pause/resume macros. LayerSwap must be installed for its macro; activity
+session macros require **m_professions** enabled. Stopping a session archives it.
 Each category uses the same compact dropdown style as the builder. Hover an
 entry for its description; selecting it only fills the editable preview.
 **Open WoW macros**, right-aligned beside the module heading, opens Blizzard's
 macro window using the same entry point as `/macro`.
 Names can contain up to 16 characters; bodies can contain up to 255 bytes.
-Skull uses the raid skull marker, Ping uses
+Raid marker presets use their corresponding marker icons, Ping uses
 the minimap ping marker, and Sit uses a resting icon. Re-adding an identical utility macro upgrades its
 default question-mark icon but preserves custom icons. Other macros keep the
 question-mark icon for automatic spell/item icons. You can change icons in `/macro`.
@@ -298,12 +304,16 @@ Additional presets use the same **Spell or item name** field:
 - **Cancel aura**: `#showtooltip`, then `/cancelaura SPELL`.
 - **Use item**: `#showtooltip`, then `/use ITEM` (enter the item name manually).
 - **Pet attack spell**: `#showtooltip`, `/petattack`, then `/cast SPELL`.
+- **Spell (pet attack)** and **Spell (pet attack, mouseover)**: order your pet
+  to attack when it has no target, then cast normally or on a hostile
+  mouseover followed by your target. Both are also in the Pet category.
 - **Cursor spell**: `#showtooltip`, then `/cast [@cursor] SPELL`.
 
-All four default the macro name to the entered name, shortened to 16 characters.
+These presets default the macro name to the entered name, shortened to 16 characters.
 Scroll the module settings to reach the preview and add buttons.
 
-Spell uses `/cast`. Mouseover presets include:
+Spell uses `/cast`. **Spell (no toggle)** uses `/cast !SPELL` to avoid
+toggling off spells that support this behavior. Mouseover presets include:
 
 - **Mouseover (friendly)**: living friendly mouseover, then friendly target, then yourself.
 - **Mouseover (hostile)**: living hostile mouseover, then living hostile target.
@@ -317,8 +327,8 @@ Manually entered names are not validated. Edit the macro name/body as needed
 before choosing **Add to account** or **Add to character**. This picker does
 not require the **m_buffs** module to be enabled.
 
-Skull prefers mouseover, then target; raid marking still requires the usual
-permissions. It uses `/tm [@mouseover,exists][@target,exists] 8` rather than a
+Raid marker presets prefer mouseover, then target; raid marking still requires the
+usual permissions. Skull uses `/tm [@mouseover,exists][@target,exists] 8` rather than a
 blocked `/run SetRaidTarget(...)` call. Existing Skull macros using `/run`
 must be edited manually; presets do not overwrite different macro bodies.
 Ping prefers mouseover, then target, then a normal cursor ping.
@@ -330,13 +340,15 @@ upgrades its question-mark icon without changing its commands.
 Category dropdowns cover Classic Era spell/item commands, attack/target commands, pets,
 equipment, action bars, and gameplay movement commands. Chat/emotes, Lua/console
 commands, and Retail-only building blocks are excluded.
-Each category has one dropdown; selecting an entry appends it immediately.
+Each category has one dropdown; selecting an entry inserts it at the body cursor
+when the body is selected, or appends it otherwise.
 Long menus scroll, while the compact category grid leaves the name/body editor visible.
 Hover any menu entry for a description, usage examples where helpful, and
-whether it appends a new line or inline text.
+whether it inserts a new line or inline text.
+Pet commands include `/petattack [@pettarget,noexists]` as a single block.
 
 Choose a command (for example `/cast`), then its conditions, then type the spell
-or item name in the body. Commands append on a new line; consecutive condition
+or item name in the body. Commands insert on a new line; consecutive condition
 selections combine with commas: `[@mouseover]`, `[help]`, `[nodead]` produce
 `[@mouseover,help,nodead]`. `[]` begins another condition group, `;` separates
 alternatives, and sequence helpers append `reset=...` and commas. Edit reset
@@ -354,6 +366,27 @@ The live counter measures the **255-byte** limit. Selections refuse additions th
 would exceed it; manually entered/pasted text stays editable and is validated
 when adding. Use **Add to account** or **Add to character** as with presets.
 Menu selections only edit text; nothing is cast, used, equipped, or executed in the builder.
+
+To edit a macro already in the game, choose **Edit Existing** and select its account
+or character slot from the icon-labelled list, or use **Icon grid** to select it
+visually (hover an icon to see its scope, slot, and name). Change its name or body
+using the same builder tools, then choose
+**Save Changes**. Saving preserves its icon and scope; it does not place the macro on
+an action bar. **Cancel** restores your previous creation draft without saving.
+Saving is unavailable in combat or while **m_macro** is disabled.
+
+You can also drag an icon from the grid onto an action bar without editing the macro.
+Dragging is unavailable in combat or while **m_macro** is disabled. If the macro list
+changes while the grid is open, close and reopen it before dragging.
+
+If the macro list changes while you are editing, your draft stays visible for copying,
+but saving is disabled. Choose **Cancel**, reopen **Edit Existing**, and select the
+macro again. If a save cannot be verified, it may already have applied; reselect the
+macro to check it before trying again.
+
+Managed consumable and equipment macros display a warning in the editor. You can
+rename them, but their bodies update automatically. To save a custom body, change it
+so it is no longer recognized as managed—for example, remove the `# m_utils:` marker.
 Normal WoW macro restrictions still apply, including the global cooldown.
 Manual `/equip` and `/equipslot` commands use normal item-binding behavior:
 **only the predefined Best-equipment macros enforce bound-only selection**.
@@ -465,7 +498,7 @@ to equip anything; refreshing, creating, or previewing a macro never equips gear
 
 ### m_professions
 
-Enabled by default. The module contains **Fishing**, **Enchanting**,
+Enabled by default. The module contains **Fishing**,
 **Activity session**, and **Activity history** subtabs; switching pages does not
 enable/disable features or change settings. The module's main enable checkbox
 controls tracking and profession helpers; history remains readable while disabled.
@@ -543,17 +576,22 @@ Crafting recipes are recognized by spell IDs learned from opening the character'
 profession windows; open the relevant window after learning new recipes.
 Ordinary-loot auto-start waits until an item is actually received, not merely
 until a loot window opens. The checkboxes only control **starting**, not filtering:
-all supported item gains count once a session is running.
+all supported item gains are recorded once a session is running. Individual
+items can then be excluded from summaries as described below.
 
-The draggable frame uses compact **350 × 242.2** dimensions without extra scaling, with scrollable item rows, icons,
-quantities, bag-style item tooltips, and aligned item/vendor/auction totals.
+The draggable frame uses **320 × 194.2** base dimensions, adding 36 units for
+either summary or 54 for both. A four-column strip shows items,
+vendor value, AH estimate, and gold looted, with hourly rates beneath totals.
+The item list shows about three rows at a time, with scrolling, icons, quantities,
+and bag-style tooltips.
 The Activity session tab's **Session font size** slider adjusts text immediately
-and saves per character without resizing the frame.
+without resizing the frame. Its **Session scale** slider adjusts the whole frame
+from 50% to 150%, in 5% steps. Both settings save per character; scale defaults
+to 100%. Scaling preserves the frame's screen position.
 Drag the frame to move it; its position saves per character, even after ending a session.
 The icon-only **Minimize activity session** button at the far top right collapses
-the frame to two rows: time, skill, and icons above item count, vendor total,
-and AH estimate. It hides the title, column headers, item list, and Pause/End
-buttons without stopping tracking; the module
+the frame to a compact summary: time, skill, and the same summary strip. It hides the title,
+column headers, item list, and Pause/End buttons without stopping tracking; the module
 tab's session controls remain available. Click the plus icon to expand again.
 The minimized choice saves per character, and the other summary toggles and
 hover tooltips still work while minimized.
@@ -563,29 +601,41 @@ time after an inactivity pause and all manually paused/offline time.
 The current/recent profession's skill is displayed
 as **Fishing: 16/125 (+6)**, excluding equipment/lure bonuses; hover the skill area
 for every known profession's current rank, cap, and gain since the session began.
-Hover the skill display, item count, vendor total, or AH estimate to see
-**Skill/h**, **Items/h**, **Vendor/h**, or **AH est./h** in a live-updating tooltip.
+Hover the skill display, item count, vendor total, AH estimate, or gold looted to see
+the corresponding hourly rate in a live-updating tooltip. Money tooltips also show
+the total if the value is wider than its column. Values of one gold or more omit
+copper without rounding; the underlying amounts retain copper precision.
 These are session-average rates using active elapsed time. Skill rate combines gains
 across tracked professions; item rate counts quantities, not unique item types.
 Rates show `--` until elapsed time is positive and exclude paused/offline time.
 AH/hour is hidden without Auctionator; partial price data retains the `*` marker.
-Click the small clock icon at the frame's top right (**Toggle hourly rates**)
-to switch skill, item-count, vendor, and AH summaries between totals and hourly
-rates. The icon is bright and highlighted in hourly mode, dim and grayscale
-in totals mode, with no text label. Its tooltip also states the current mode.
-Column headers identify hourly mode; item rows remain totals and hover
-tooltips remain available. This display choice saves per character.
-Hourly display defaults to off and remains selected across activity sessions.
+The **Toggle totals** and **Toggle hourly rates** icons independently show or hide
+their summaries: either, both, or neither can be shown, including while minimized.
+Enabled icons are bright and highlighted; disabled icons are dim and grayscale.
+The choices save per character, defaulting to totals and rates on for new settings;
+existing saved choices are preserved. The timer
+and controls remain visible when both are off, and item rows always show raw totals.
+
+Left-click **Items**, **Vendor**, or **AH est.** to sort the live rows by quantity
+or stack value. Click the selected header again to reverse the order. The arrow
+shows the active direction; unpriced rows remain last. A new or restored session
+starts in acquisition order. Right-click a live item row to exclude that item ID
+from session summaries and rates; right-click again to include it. Excluded rows
+remain visible in gray, continue tracking receipts, and keep their tooltips.
+Exclusions save with the session, including through reload, and do not carry to a
+new session.
 
 Only the client's own-player loot and crafting receipt messages count. Loot
 window snapshots identify sources; another party member clearing a slot cannot
 add their items to your totals. Uncollected items, purchases, mail, trades, bank
 transfers, and direct quest grants are excluded. No combat-log access is requested.
-Restricted/secret receipt data is skipped rather than guessed. Raw coin loot
-is not included in these **item** valuations.
+Restricted/secret receipt data is skipped rather than guessed. Raw coin loot,
+including the player's share of group loot, is tracked separately in the session
+and its history, not included in these **item** valuations. Coin loot does not
+start a session by itself. Quest rewards, sales, mail, and trades do not count.
 
 **Tightly Sealed Trunks** acquired during the session are tracked by item
-instance. Collecting the first item from one removes the trunk from totals and
+instance. Collecting the first item from one removes the tracked trunk and
 replaces it with its collected contents; reopening a partial trunk never subtracts
 it twice. Contents of older containers count as ordinary loot, without subtracting
 a parent item that was never counted. Opening and looting remain manual.
@@ -601,7 +651,7 @@ Sessions **auto-pause after 60 seconds without input or tracked activity**.
 The timer shows
 **Auto-paused** and stops at the 60-second deadline, even if an update arrives
 late. Any key/mouse-button press, supported gathering/crafting cast, or accepted
-item receipt resets the timer and resumes an auto-paused session, regardless of
+item or coin receipt resets the timer and resumes an auto-paused session, regardless of
 auto-start checkboxes. Input is observed without consuming keys or mouse clicks.
 Mouse movement alone, unrelated spells, bag changes, and other players' loot do
 not reset the idle timer. Manual pauses and sessions restored paused after reload do not
@@ -619,71 +669,39 @@ session, even if its auto-start checkbox is off; other activities leave it pause
 An existing cast or already-open loot window cannot undo a pause.
 Manual Resume allows tracking any activity again.
 
-Sessions save per character on pause, reload, and logout, including item totals,
+Sessions save per character on pause, reload, and logout, including item and coin totals,
 skill gains, elapsed time, and trunk provenance. They return **paused**, ready
 for manual resume or automatic resume on the same activity. Offline time never counts.
 
-**End session** archives the completed session, clears the active session, and hides the frame. A still-running cast,
+**End session** clears the active session and hides the frame. It archives the
+session only if it collected items or coins, or gained profession skill. Items
+excluded from summaries still count as collected for this check. A still-running cast,
 its eventual output, or an already-open loot window cannot auto-restart it;
 a new enabled activity or another manual Start is required.
 Disabling the module hides the frame and stops collecting items without clearing
 the session or pausing elapsed time; its saved copy restores paused after reload.
 Auto-start choices also persist per character.
-Ending also prints a private chat summary with zone, elapsed time, item count,
-skill gain, vendor value, and AH estimate; nothing is sent to other players.
+Ending also prints a private chat summary with zone, elapsed time, included item
+count, skill gain, vendor value, AH estimate, and gold looted; nothing is sent to other players.
 
 #### Activity history
 
 Completed sessions save per character in **Activity history**, newest first.
-Each row shows the session's latest zone, total item quantity, combined profession
+Each row shows the session's latest zone, included item quantity, combined profession
 skill gain, vendor value, and estimated AH value. Pause, resume, and reload do not
-create extra history entries; only **End session** archives a session.
+create extra history entries; only **End session** archives a nonempty session.
 
-Click a row to view read-only details with elapsed time, individual profession
-gains, item icons, quantities, saved prices, and item hover tooltips.
+Click a row to view read-only details with elapsed time, gold looted, individual profession
+gains, item icons, quantities, saved prices, and item hover tooltips. Excluded
+items present at the end remain in the details in gray, but do not contribute to
+the summary. History is read-only.
+Older entries show `—` for gold because it was not tracked.
 **Back to history** returns to the list. Viewing history never pauses, resumes,
 or replaces a current session, and works with the module disabled.
 
 Prices are snapshots taken when the session ends, not recalculated against later
 prices. Missing prices mark partial totals with **\*** and individual items as
 **Unpriced**; the AH total shows **Unavailable** if Auctionator was absent.
-
-#### Enchanting
-
-With **m_professions** enabled, hovering disenchantable weapons or armor adds an
-**Expected disenchant (est.)** line to the normal item tooltip and clicked item links.
-The value is per item, using Auctionator's saved material prices:
-
-`expected value = sum(probability × quantity × material unit price)`
-
-There is **no Auction House cut**, setup/salvager cost, item purchase cost, or
-Arcane Salvager yield bonus in this estimate. It is the expected market value of
-ordinary disenchant materials, not guaranteed proceeds or profit.
-
-Drop probabilities come from the installed Auctionator's
-`Constants.DisenchantingProbability` tables, selected by the item's detailed
-item level, quality, and weapon/armor class. Separate quantity outcomes are
-weighted individually and combined by material; required character level is
-not used. Only Era materials are accepted, so later-expansion rows in the
-shared Auctionator database cannot produce a misleading TBC/Retail valuation.
-
-Auctionator is optional for Fishing but required for disenchant estimates.
-No auction scans, item destruction, or equipment changes are performed.
-Missing Auctionator, material prices, or supported probability data produce an
-unavailable message, never a partial sum presented as the full expected value.
-Hover again after item data or auction prices become available.
-Items explicitly marked **Cannot be disenchanted**, shirts, tabards, fishing
-poles, and non-equipment do not receive a value.
-
-**Probability research:** public Forever disenchant tools still describe their
-odds as estimates based on Classic tables, not published Blizzard Forever odds
-([wow.gg](https://wow.gg/auction-house/forever/disenchant)).
-[EnchantQuex](https://github.com/Zorgie/EnchantQuex) documents estimating
-probability and average quantity from observed disenchants, grouped by quality,
-class, and item level. An [open Forever report](https://github.com/ClassicWoWCommunity/forever-bugs/issues/351)
-also documents differences from historical Classic weapon results.
-The tooltip therefore always labels the result as an estimate; it does not
-claim exact server probabilities or attempt live web requests.
 
 ### m_buffs
 

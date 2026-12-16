@@ -19,7 +19,7 @@ local function MacroBody(kind, best)
     return Prefix(kind) .. (best and ("/use item:" .. best.id) or "/stopmacro")
 end
 
-local function ManagedKind(body)
+function mod:GetManagedConsumableMacroKind(body)
     if type(body) ~= "string" then return end
     body = body:gsub("\n$", "")
     for _, kind in ipairs(kinds) do
@@ -121,7 +121,7 @@ function mod:RefreshConsumableMacros(level)
     local limit = (MAX_ACCOUNT_MACROS or 120) + (MAX_CHARACTER_MACROS or 18)
     for index = 1, limit do
         local _, _, body = GetMacroInfo(index)
-        local kind = ManagedKind(body)
+        local kind = self:GetManagedConsumableMacroKind(body)
         if kind then managed[#managed + 1] = { index = index, kind = kind, body = body } end
     end
     if #managed == 0 then return end

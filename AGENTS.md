@@ -1,17 +1,8 @@
 # Repository instructions
 
-- Target WoW Classic Era Forever (`_forever_`, Interface 16001), not Retail or TBC.
-- Keep game mechanics and API usage compatible with that client.
-- Installed addon symlink: `/mnt/hdd1tb/SteamLibrary/World of Warcraft/_forever_/Interface/AddOns/m_utils`
-  points to `/home/marcus/git/m_utils`. Repository edits are reflected directly in the installed addon.
-- Run `lua tests/run.lua` from the repository root to verify changes.
-
-## Keep complexity low
-
-- Follow YAGNI and KISS: implement the smallest, simplest solution that satisfies the current request.
-- Do not add speculative features, extra slash commands, configuration options, or alternate workflows unless requested.
-- Prefer the existing module UI and repository patterns over introducing new interfaces or abstractions.
-- Use straightforward code; add helpers or abstractions only when they simplify an actual, current need.
-- Keep changes focused. Do not bundle unrelated refactors or cleanup into a feature.
-- Validate user input and respect WoW API restrictions, but avoid defensive scaffolding for hypothetical situations.
-- If scope is ambiguous, ask rather than adding functionality "just in case."
+- Target WoW Classic Era Forever (`_forever_`, Interface `16001`).
+- Local edits affect the installed addon via `/mnt/hdd1tb/SteamLibrary/World of Warcraft/_forever_/Interface/AddOns/m_utils`.
+- Verify from the repo root: `lua tests/run.lua` (mocked WoW API).
+- For new modules, copy [ExampleFeature.lua](Modules/ExampleFeature.lua), add the copy to [m_utils.toc](m_utils.toc) in dependency order, and update the [test roster](tests/run.lua#L933).
+- `self.db` is unavailable during file load. Changing `DB_VERSION` resets character settings.
+- Keep local [features.md](features.md) current if present; never commit it.

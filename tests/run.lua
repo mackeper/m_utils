@@ -4,7 +4,7 @@ local messages, frames = {}, {}
 print = function(message) messages[#messages + 1] = tostring(message) end
 SlashCmdList = {}
 UISpecialFrames = {}
-UIParent = { GetCenter = function() return 960, 540 end }
+UIParent = { GetCenter = function() return 960, 540 end, GetEffectiveScale = function() return 1 end }
 GetMacroInfo = function() end
 InCombatLockdown = function() return false end
 ClearOverrideBindings = function(frame) frame.bindings = {} end
@@ -56,11 +56,26 @@ function Frame:SetFormattedText(format, ...)
 end
 function Frame:GetText() return self.text end
 function Frame:SetFocus() self.focused = true end
-function Frame:ClearFocus() self.focused = false end
+-- The client fires OnEditFocusLost only when the frame actually had focus.
+function Frame:ClearFocus()
+    local hadFocus = self.focused == true
+    self.focused = false
+    if hadFocus and self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
+end
+function Frame:HasFocus() return self.focused == true end
+function Frame:IsMouseOver() return self.mouseOver == true end
 function Frame:SetCursorPosition(position) self.cursorPosition = position end
+function Frame:GetCursorPosition() return self.cursorPosition or 0 end
 function Frame:SetAttribute(name, value)
     self.attributes = self.attributes or {}
     self.attributes[name] = value
+end
+function Frame:HookScript(name, handler)
+    local previous = self.scripts[name]
+    self.scripts[name] = function(...)
+        if previous then previous(...) end
+        handler(...)
+    end
 end
 function Frame:SetPassThroughButtons(...) self.passThroughButtons = { ... } end
 function Frame:GetAttribute(name) return self.attributes and self.attributes[name] end
@@ -128,6 +143,7 @@ function Frame:SetTextHeight(value) self.textHeight = value end
 GetRealZoneText = function() return "Elwynn Forest" end
 function Frame:GetFont() return self.fontFile or "Fonts\\FRIZQT__.TTF", self.textHeight or 12, self.fontFlags or "" end
 function Frame:SetFont(file, size, flags) self.fontFile, self.textHeight, self.fontFlags = file, size, flags end
+function Frame:SetTextColor(r, g, b, a) self.textColor = { r, g, b, a } end
 function Frame:CreateFontString()
     local font = setmetatable({}, Frame)
     self.fonts[#self.fonts + 1] = font
@@ -135,7 +151,7 @@ function Frame:CreateFontString()
 end
 local function noop() end
 for _, name in ipairs({ "RegisterForDrag", "SetBackdropColor",
-    "SetBackdropBorderColor", "SetTextColor", "SetAllPoints", "ClearAllPoints",
+    "SetBackdropBorderColor", "SetAllPoints", "ClearAllPoints",
     "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetFrameStrata", "SetWordWrap",
     "RegisterForClicks", "SetHighlightTexture" }) do
     Frame[name] = noop
@@ -1017,8 +1033,8 @@ assert(m_utilsDB.modules["Map icon"] == nil)
 assert(m_utils:EnableModule("m_map_icon"))
 assert(m_utils:GetModule("m_map_icon").button:IsShown())
 assert(m_utils:GetModule("m_map_icon").db.angle == mapIcon.db.angle, "Reload lost the saved minimap angle")
-assert(m_utils:GetModule("m_map_icon").db.rightClickReload == true
-    and m_utils:GetModule("m_map_icon").reloadButton:GetAttribute("macrotext2") == "/reload",
+assert(m_utils:GetModule("m_map_icon").db.shiftRightClickReload == true
+    and m_utils:GetModule("m_map_icon").reloadButton:GetAttribute("shift-macrotext2") == "/reload",
     "Reload lost the opted-in minimap reload action")
 assert(math.abs(m_utils:GetModule("m_map_icon").button.point[4] - originalMapButton.point[4]) < 0.00001)
 assert(math.abs(m_utils:GetModule("m_map_icon").button.point[5] - originalMapButton.point[5]) < 0.00001)
@@ -1050,8 +1066,9 @@ do
     fire("PLAYER_LOGIN")
     assert(m_utilsDB ~= firstCharacterDB)
     assert(m_utils:GetModule("m_map_icon").db.angle == nil, "New character inherited another character's position")
-    assert(m_utils:GetModule("m_map_icon").db.rightClickReload == false,
-        "New character inherited right-click reload")
+    assert(m_utils:GetModule("m_map_icon").db.rightClickActivity == true
+        and m_utils:GetModule("m_map_icon").db.shiftRightClickReload == true,
+        "New character did not receive the default minimap bindings")
     assert(m_utils:GetModule("m_aggro").enabled, "New character did not enable aggro tracking by default")
     assert(m_utils:GetModule("m_aggro").db.showPortraits == nil and m_utils:GetModule("m_aggro").db.highlightOthers == nil)
     assert(not m_utilsAggroIncludeSelf:GetChecked() and not m_utilsAggroShowPortraits:GetChecked()
@@ -1081,6 +1098,7 @@ end
 
 assert(loadfile("tests/stats.lua"))({ mod = m_utils:GetModule("m_stats"), addon = m_utils, fire = fire })
 
+load("Modules/FlightTimes.lua")
 load("Modules/m_flight.lua")
 assert(loadfile("tests/flight.lua"))({
     mod = m_utils:GetModule("m_flight"), addon = m_utils, fire = fire, hookCount = hookCount,
@@ -1088,6 +1106,7 @@ assert(loadfile("tests/flight.lua"))({
         frames, m_utilsDB = {}, db
         load("Core.lua")
         load("Config.lua")
+        load("Modules/FlightTimes.lua")
         load("Modules/m_flight.lua")
         fire("ADDON_LOADED", "m_utils")
         fire("PLAYER_LOGIN")
@@ -1110,7 +1129,7 @@ local function presetMenu(index)
 end
 
 local function selectPreset(name)
-    for index = 1, 6 do
+    for index = 1, 7 do
         local menu = presetMenu(index)
         for _, entry in ipairs(menu.entries) do
             if entry.text == name then return entry.callback() end
@@ -1136,7 +1155,7 @@ local macros, macroAddon = reloadMacros(nil)
 assert(loadfile("tests/macros.lua"))({
     mod = macros, addon = macroAddon, reload = reloadMacros,
     lastMessageContains = lastMessageContains, frames = function() return frames end,
-    selectPreset = selectPreset, presetMenu = presetMenu,
+    selectPreset = selectPreset, presetMenu = presetMenu, fire = fire,
 })
 assert(loadfile("tests/macro_consumables.lua"))({
     reload = reloadMacros, fire = fire, lastMessageContains = lastMessageContains,
@@ -1155,7 +1174,6 @@ local function reloadProfessions(db)
     load("Modules/ActivitySession.lua")
     load("Modules/ActivityTracking.lua")
     load("Modules/ActivityHistory.lua")
-    load("Modules/ProfessionEnchanting.lua")
     fire("ADDON_LOADED", "m_utils")
     fire("PLAYER_LOGIN")
     return m_utils:GetModule("m_professions"), m_utils
@@ -1164,7 +1182,7 @@ assert(loadfile("tests/professions.lua"))({ fire = fire, reload = reloadProfessi
 assert(loadfile("tests/fishing_rod.lua"))({ fire = fire, reload = reloadProfessions })
 assert(loadfile("tests/activity_session.lua"))({ fire = fire, reload = reloadProfessions })
 assert(loadfile("tests/activity_history.lua"))({ fire = fire, reload = reloadProfessions })
-assert(loadfile("tests/enchanting.lua"))({ fire = fire, reload = reloadProfessions })
+assert(loadfile("tests/activity_prices.lua"))({ fire = fire, reload = reloadProfessions })
 local function reloadNavigate(db)
     frames, m_utilsDB = {}, db or { version = 1, modules = {} }
     load("Core.lua")
@@ -1214,4 +1232,4 @@ for _, mod in ipairs(m_utils:GetModules()) do
 end
 
 print = output
-print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, party buffs, presets, Blizzard discovery, conditions, minimap icon, party aggro, stats, frames, flight timer, macros, macro builder, best food/drink/potions, bound equipment, one-button fishing, activity sessions/history, disenchant tooltips, navigation waypoints, LayerSwap auto-accept, and action ring")
+print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, party buffs, presets, Blizzard discovery, conditions, minimap icon, party aggro, stats, frames, flight timer, macros, macro builder, best food/drink/potions, bound equipment, one-button fishing, activity sessions/history, navigation waypoints, LayerSwap auto-accept, and action ring")

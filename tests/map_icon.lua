@@ -1,31 +1,68 @@
 local test = ...
 local mod, button = test.mod, test.mod.button
-local savedCombat = InCombatLockdown
-local combat = false
+local savedCombat, savedShift, savedGetModule = InCombatLockdown, IsShiftKeyDown, test.addon.GetModule
+local combat, shift = false, false
 InCombatLockdown = function() return combat end
-assert(mod.db.rightClickReload == false and not m_utilsMinimapRightClickReload:GetChecked())
-button.scripts.OnClick(button, "RightButton")
-assert(not m_utilsConfigFrame:IsShown(), "Default right-click opened settings")
-local check = m_utilsMinimapRightClickReload
-check:SetChecked(true)
-check.scripts.OnClick(check)
-assert(mod.db.rightClickReload == true)
+IsShiftKeyDown = function() return shift end
+local starts = 0
+local professions = { enabled = true }
+function professions:IsEnabled() return self.enabled end
+function professions:StartActivitySession() starts = starts + 1; self.activitySession = {} end
+test.addon.GetModule = function(addon, name)
+    if name == "m_professions" then return professions end
+    return savedGetModule(addon, name)
+end
+assert(mod.db.rightClickActivity and mod.db.shiftRightClickReload)
+assert(m_utilsMinimapRightClickActivity:GetChecked() and m_utilsMinimapShiftRightClickReload:GetChecked())
+local check = m_utilsMinimapShiftRightClickReload
 local reload = mod.reloadButton
 assert(reload.template == "SecureActionButtonTemplate" and reload.parent == Minimap)
-assert(reload:GetAttribute("type2") == "macro" and reload:GetAttribute("macrotext2") == "/reload")
+assert(reload:GetAttribute("type2") == nil and reload:GetAttribute("shift-type2") == "macro"
+    and reload:GetAttribute("shift-macrotext2") == "/reload")
 assert(reload.visibilityCondition == "[combat] hide; show" and reload:IsShown())
 assert(reload.passThroughButtons[1] == "LeftButton", "Reload overlay consumes left-click/drag")
+reload.scripts.OnClick(reload, "RightButton", true)
+assert(starts == 0, "Mouse down started a session")
+reload.scripts.OnClick(reload, "RightButton", false)
+assert(starts == 1 and not m_utilsConfigFrame:IsShown(), "Right-click did not start a session")
+reload.scripts.OnClick(reload, "RightButton", false)
+assert(starts == 1, "Right-click reset a running session")
+professions.activitySession = nil
+shift = true
+reload.scripts.OnClick(reload, "RightButton", false)
+assert(starts == 1, "Shift-right-click started a session")
+shift = false
+local activityCheck = m_utilsMinimapRightClickActivity
+activityCheck:SetChecked(false)
+activityCheck.scripts.OnClick(activityCheck)
+reload.scripts.OnClick(reload, "RightButton", false)
+assert(starts == 1, "Disabled activity binding started a session")
+activityCheck:SetChecked(true)
+activityCheck.scripts.OnClick(activityCheck)
+professions.enabled = false
+reload.scripts.OnClick(reload, "RightButton", false)
+assert(starts == 1, "Disabled professions module started a session")
+professions.enabled = true
 reload.scripts.OnEnter(reload)
 reload.scripts.OnLeave(reload)
 combat = true
 check:SetChecked(false)
 check.scripts.OnClick(check)
-assert(mod.db.rightClickReload == false and reload.visibilityCondition == "[combat] hide; show",
+assert(mod.db.shiftRightClickReload == false and reload.visibilityCondition == "[combat] hide; show",
     "Combat changed protected reload-button configuration")
+button.scripts.OnClick(button, "RightButton")
+assert(starts == 2, "Combat right-click did not start a session")
 combat = false
 test.fire("PLAYER_REGEN_ENABLED")
 assert(reload.visibilityCondition == "hide" and not reload:IsShown(),
     "Deferred reload-button cleanup did not run")
+professions.activitySession = nil
+shift = true
+button.scripts.OnClick(button, "RightButton")
+assert(starts == 2, "Disabled shift-reload binding started an activity session")
+shift = false
+button.scripts.OnClick(button, "RightButton")
+assert(starts == 3, "Right-click failed when the reload overlay was disabled")
 check:SetChecked(true)
 check.scripts.OnClick(check)
 local function Near(actual, expected)
@@ -103,7 +140,7 @@ assert(not reload:IsShown() and reload.visibilityCondition == "hide")
 assert(test.addon:EnableModule("m_map_icon"))
 Position(radius, 0)
 assert(mod.button == button)
-assert(mod.reloadButton == reload and reload:IsShown() and mod.db.rightClickReload)
+assert(mod.reloadButton == reload and reload:IsShown() and mod.db.shiftRightClickReload)
 Minimap:SetSize(180, 100)
 test.fire("DISPLAY_SIZE_CHANGED")
 Position(98, 0)
@@ -122,5 +159,5 @@ combat = false
 test.fire("PLAYER_REGEN_ENABLED")
 assert(reload.visibilityCondition == "hide" and not reload:IsShown())
 assert(test.addon:EnableModule(mod))
-assert(reload:IsShown() and mod.db.rightClickReload)
-InCombatLockdown = savedCombat
+assert(reload:IsShown() and mod.db.shiftRightClickReload)
+InCombatLockdown, IsShiftKeyDown, test.addon.GetModule = savedCombat, savedShift, savedGetModule

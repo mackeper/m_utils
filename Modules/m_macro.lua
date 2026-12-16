@@ -87,15 +87,54 @@ local presets = {
     { name = "Mouseover (any)", argument = "SPELL_NAME", tooltipSpell = true,
         description = "Casts on any living mouseover, friendly or hostile, then uses normal targeting.",
         body = "#showtooltip\n/cast [@mouseover,exists,nodead][] " },
+    { name = "Spell (no toggle)", argument = "SPELL_NAME",
+        description = "Casts the spell without toggling it off when pressed again, for spells that support this.",
+        body = "#showtooltip\n/cast !" },
+    { name = "Spell (pet attack)", argument = "SPELL_NAME", tooltipSpell = true,
+        description = "Orders your pet to attack if it has no target, then casts the spell.",
+        body = "#showtooltip\n/petattack [@pettarget,noexists]\n/cast " },
+    { name = "Spell (pet attack, mouseover)", argument = "SPELL_NAME", tooltipSpell = true,
+        description = "Orders your pet to attack if it has no target, then casts on a living hostile mouseover or target.",
+        body = "#showtooltip\n/petattack [@pettarget,noexists]\n/cast [@mouseover,harm,nodead][@target,harm,nodead] " },
+    { name = "Star", icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1",
+        description = "Marks your mouseover or current target with a star, subject to normal marking permissions.",
+        body = "/tm [@mouseover,exists][@target,exists] 1" },
+    { name = "Circle", icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_2",
+        description = "Marks your mouseover or current target with a circle, subject to normal marking permissions.",
+        body = "/tm [@mouseover,exists][@target,exists] 2" },
+    { name = "Diamond", icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_3",
+        description = "Marks your mouseover or current target with a diamond, subject to normal marking permissions.",
+        body = "/tm [@mouseover,exists][@target,exists] 3" },
+    { name = "Triangle", icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_4",
+        description = "Marks your mouseover or current target with a triangle, subject to normal marking permissions.",
+        body = "/tm [@mouseover,exists][@target,exists] 4" },
+    { name = "Moon", icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_5",
+        description = "Marks your mouseover or current target with a moon, subject to normal marking permissions.",
+        body = "/tm [@mouseover,exists][@target,exists] 5" },
+    { name = "Square", icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_6",
+        description = "Marks your mouseover or current target with a square, subject to normal marking permissions.",
+        body = "/tm [@mouseover,exists][@target,exists] 6" },
+    { name = "Cross", icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_7",
+        description = "Marks your mouseover or current target with a cross, subject to normal marking permissions.",
+        body = "/tm [@mouseover,exists][@target,exists] 7" },
+    { name = "Layer Swap", description = "Uses LayerSwap's Swap layer key. Requires the LayerSwap addon.",
+        body = "/run LayerSwap_SwapKey()" },
+    { name = "Activity Start", description = "Starts an activity session if none is active. Requires m_professions enabled.",
+        body = '/run m_utils:GetModule("m_professions"):StartActivitySession()' },
+    { name = "Activity Stop", description = "Ends and archives the current activity session.",
+        body = '/run m_utils:GetModule("m_professions"):EndActivitySession()' },
+    { name = "Activity Pause", description = "Pauses or resumes the current activity session.",
+        body = '/run m_utils:GetModule("m_professions"):ToggleActivityPause()' },
 }
 
 local presetGroups = {
-    { name = "Util", presets = { 12, 1, 2 } },
-    { name = "Spell", presets = { 3, 4, 35, 36, 5, 6, 8, 9 } },
+    { name = "Util", presets = { 12, 40, 41, 42, 43, 44, 45, 46, 1, 2 } },
+    { name = "Spell", presets = { 3, 37, 4, 35, 36, 5, 6, 8, 9, 38, 39 } },
     { name = "Consumables", presets = { 7, 10, 11, 17, 18, 19 } },
     { name = "Equipment", presets = { 13, 14, 15, 16 } },
-    { name = "Pet", presets = { 20, 21, 22, 23, 24, 25, 26, 27 } },
+    { name = "Pet", presets = { 20, 21, 22, 23, 24, 25, 26, 27, 38, 39 } },
     { name = "Camera", presets = { 28, 29, 30, 31, 32, 33, 34 } },
+    { name = "AddOns", presets = { 47, 48, 49, 50 } },
 }
 
 function mod:AddMacro(scope, name, body, iconPath)
@@ -142,6 +181,72 @@ function mod:AddMacro(scope, name, body, iconPath)
     return index, "Added " .. name .. " to " .. scope .. " macros."
 end
 
+function mod:SaveExistingMacro(snapshot, draftName, draftBody)
+    if not self.enabled then return nil, "Enable m_macro first.", "blocked" end
+    if InCombatLockdown() then return nil, "Cannot edit macros in combat. Try again afterward.", "blocked" end
+    local stale = "Macro changed. Cancel and select it again."
+    local accountLimit = MAX_ACCOUNT_MACROS or 120
+    local characterLimit = MAX_CHARACTER_MACROS or 18
+    local index = type(snapshot) == "table" and snapshot.index
+    if type(index) ~= "number" or index ~= math.floor(index) or index < 1
+        or index > accountLimit + characterLimit then return nil, stale, "stale" end
+    local name, icon, body = GetMacroInfo(index)
+    if not name or name ~= snapshot.name or icon ~= snapshot.icon or (body or "") ~= snapshot.body then
+        return nil, stale, "stale"
+    end
+    local newName = draftName
+    if newName ~= name then
+        newName = type(newName) == "string" and newName:match("^%s*(.-)%s*$") or ""
+    end
+    local renamed = newName ~= name
+    if renamed then
+        local length = strlenutf8 and strlenutf8(newName) or #newName
+        if newName == "" or length > 16 or newName:find("%c") then
+            return nil, "Macro names must contain 1-16 characters and no line breaks.", "blocked"
+        end
+        local first = index <= accountLimit and 1 or accountLimit + 1
+        local last = index <= accountLimit and accountLimit or accountLimit + characterLimit
+        local scope = index <= accountLimit and "account" or "character"
+        for i = first, last do
+            if i ~= index and GetMacroInfo(i) == newName then
+                return nil, newName .. " already exists in " .. scope .. " macros.", "blocked"
+            end
+        end
+    end
+    local changedBody = draftBody ~= (body or "")
+    if changedBody then
+        if type(draftBody) ~= "string" or not draftBody:find("%S") then
+            return nil, "Enter a macro body.", "blocked"
+        end
+        if #draftBody > 255 then return nil, "Macro bodies cannot exceed 255 bytes.", "blocked" end
+        if self:GetManagedConsumableMacroKind(draftBody) or self:GetManagedEquipmentMacroKind(draftBody) then
+            return nil, "Remove the # m_utils: marker before saving a custom body.", "blocked"
+        end
+    end
+    if not renamed and not changedBody then return index, "No changes to save.", "unchanged" end
+    local consumable = self:GetManagedConsumableMacroKind(body)
+    local equipment = self:GetManagedEquipmentMacroKind(body)
+    local ok, result = pcall(EditMacro, index, renamed and newName or nil, nil, changedBody and draftBody or nil)
+    local unverified = "Could not verify the save. Changes may have applied. Cancel and select the macro again."
+    local first = index <= accountLimit and 1 or accountLimit + 1
+    local last = index <= accountLimit and accountLimit or accountLimit + characterLimit
+    if not ok or type(result) ~= "number" or result ~= math.floor(result) or result < first or result > last then
+        return nil, unverified, "unverified"
+    end
+    local actualName, actualIcon, actualBody = GetMacroInfo(result)
+    actualBody = actualBody or ""
+    local expectedBody = changedBody and draftBody or (body or "")
+    local bodyMatches = actualBody == expectedBody or (changedBody and actualBody == expectedBody .. "\n")
+    if not changedBody and renamed and not bodyMatches then
+        bodyMatches = (consumable and self:GetManagedConsumableMacroKind(actualBody) == consumable)
+            or (equipment and self:GetManagedEquipmentMacroKind(actualBody) == equipment)
+    end
+    if actualName ~= newName or actualIcon ~= icon or not bodyMatches then
+        return nil, unverified, "unverified"
+    end
+    return result, "Saved changes to " .. newName .. ".", "saved"
+end
+
 function mod:AddMacroToCursor(scope, name, body, iconPath)
     local index, message = self:AddMacro(scope, name, body, iconPath)
     if index then
@@ -176,7 +281,7 @@ function mod:BuildConfigUI(parent, offset)
     local presetHeight = 28 + categoryHeight
     local width = page:GetWidth() - 30
     local inputWidth = width - 52
-    local bodyHeight = math.max(100, page:GetHeight() + offset - presetHeight - 244)
+    local bodyHeight = math.max(120, page:GetHeight() + offset - presetHeight - 244)
     local settingsScroll = CreateFrame("ScrollFrame", "m_utilsMacroSettingsScroll", page, "UIPanelScrollFrameTemplate")
     settingsScroll:SetPoint("TOPLEFT", 0, offset)
     settingsScroll:SetSize(width, page:GetHeight() + offset - 10)

@@ -16,6 +16,7 @@ Modules/m_map_icon.lua
 Modules/m_aggro.lua
 Modules/m_stats.lua
 Modules/m_userinterface.lua
+Modules/FlightTimes.lua
 Modules/m_flight.lua
 Modules/m_macro.lua
 Modules/MacroBuilder.lua
@@ -26,7 +27,6 @@ Modules/FishingRod.lua
 Modules/ActivitySession.lua
 Modules/ActivityTracking.lua
 Modules/ActivityHistory.lua
-Modules/ProfessionEnchanting.lua
 Modules/m_navigate.lua
 Modules/m_addon_extender.lua
 Modules/m_action_ring.lua

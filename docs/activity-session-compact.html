@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Activity session — compact sketches</title>
+<style>
+  :root { color-scheme: dark; --gold: #ffd100; --white: #f2f2f2; --muted: #9c9b9d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #1d1b1b; color: #e9e4dc; font: 14px/1.45 system-ui, sans-serif; }
+  main { max-width: 1530px; margin: auto; padding: 36px 26px 52px; }
+  .eyebrow { color: #c4a765; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+  h1 { margin: 8px 0; color: #f2e7d4; font: 400 34px/1.12 Georgia, serif; }
+  .intro { max-width: 830px; margin: 0; color: #c5c0b9; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 20px 0 26px; }
+  .toolbar button { padding: 7px 12px; border: 1px solid #62584b; border-radius: 4px; background: #292521; color: #e8dfd1; font: inherit; cursor: pointer; }
+  .toolbar button[aria-pressed="true"] { border-color: #b69a57; color: #ffe4a6; background: #44392a; }
+  .toolbar .note { margin-left: 6px; color: #a6a09a; font-size: 12px; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(390px, 1fr)); gap: 14px; align-items: start; }
+  article { min-width: 0; padding: 18px; border: 1px solid #49423b; border-radius: 7px; background: #272321; }
+  article header { min-height: 104px; }
+  .label { color: #c6aa69; font-size: 10px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+  h2 { margin: 5px 0; font: 400 22px/1.2 Georgia, serif; color: #f4e9d8; }
+  .desc, .tradeoff { color: #bbb5ad; font-size: 12px; }
+  .desc { margin: 0; }
+  .tradeoff { margin: 13px 0 0; }
+  .tradeoff strong { color: #e7dcc9; }
+  .stage { display: flex; justify-content: center; align-items: flex-start; min-height: 324px; padding: 12px 0 14px; overflow-x: auto; border: 1px solid #403a35; background: #272120; }
+
+  /* The 350 px panel follows the screenshot, not the surrounding presentation. */
+  .wow {
+    flex: 0 0 350px; width: 350px; height: 296px; position: relative; overflow: hidden;
+    color: var(--white); font: 13px/1.15 Arial, sans-serif; letter-spacing: .015em;
+    border: 1px solid #65605a; border-radius: 4px;
+    background: linear-gradient(110deg, #0d0d10 0%, #0c0c10 78%, #111015 100%);
+    box-shadow: inset 0 0 0 1px #23212a, 0 1px 5px #000b;
+  }
+  .wow-head { position: absolute; top: 6px; left: 8px; right: 8px; height: 16px; display: flex; align-items: center; }
+  .wow-title { color: var(--gold); flex: 1; }
+  .tools { display: flex; gap: 6px; align-items: center; }
+  .tool { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid #988c74; border-radius: 3px; box-shadow: inset 0 0 0 1px #292323; font: bold 10px Arial, sans-serif; color: #fff4bb; }
+  .tool.auto { background: radial-gradient(circle at 35% 35%, #f6e1ab, #a95224 45%, #423245); }
+  .tool.total { background: radial-gradient(circle at 60% 45%, #ffe483, #ce8b15 48%, #4c3422); }
+  .tool.rate { background: radial-gradient(circle at 50% 45%, #ede3b9, #968064 48%, #2c3435); }
+  .tool.minus { width: 13px; height: 13px; border-radius: 50%; color: #f8d96a; background: linear-gradient(#841300, #3e0902); }
+  .timer { position: absolute; top: 27px; left: 8px; right: 9px; display: flex; justify-content: space-between; white-space: nowrap; }
+  .summary { position: absolute; left: 7px; right: 8px; top: 41px; height: 58px; display: grid; grid-template-columns: repeat(4, 1fr); background: #15151a; }
+  .metric { text-align: center; min-width: 0; line-height: 18px; overflow: hidden; white-space: nowrap; }
+  .metric-name { display: block; color: var(--gold); }
+  .metric-total, .metric-rate { display: block; }
+  .money { display: inline-flex; align-items: baseline; gap: 1px; white-space: nowrap; }
+  .coin { display: inline-block; width: 8px; height: 8px; vertical-align: baseline; border: 1px solid #8a4c26; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #efc08b, #b85e28 58%, #6f2e18); box-shadow: 0 0 1px #dca979; }
+  .coin.silver { border-color: #79756f; background: radial-gradient(circle at 35% 30%, #fff, #b0aca5 55%, #5b5652); }
+  .coin.gold { border-color: #92732b; background: radial-gradient(circle at 35% 30%, #fff7b5, #e5b12d 55%, #795008); }
+  .columns { position: absolute; top: 115px; left: 8px; right: 25px; display: grid; grid-template-columns: 1fr 76px 86px; color: var(--gold); }
+  .columns span:nth-child(n+2) { text-align: right; }
+  .loot { position: absolute; top: 133px; left: 8px; right: 25px; height: 128px; overflow: hidden; }
+  .empty { color: #eee; padding-left: 23px; white-space: nowrap; }
+  .populated { display: none; }
+  .loot-row { display: grid; grid-template-columns: 1fr 76px 86px; height: 23px; align-items: center; }
+  .loot-row > span:nth-child(n+2) { text-align: right; white-space: nowrap; }
+  .loot-name { display: flex; align-items: center; min-width: 0; gap: 4px; }
+  .loot-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: normal; }
+  .loot-icon { flex: 0 0 19px; height: 19px; border: 1px solid #8a8574; background: linear-gradient(135deg, #4a4b38, #b7ad88 48%, #464132 51%, #1b251e); }
+  .loot-icon.herb { border-color: #56804b; background: radial-gradient(circle, #99a45a, #405a33 55%, #1a251b); }
+  .scrollbar { position: absolute; top: 130px; right: 6px; bottom: 34px; width: 16px; color: #a4a39c; font-size: 10px; }
+  .scrollbar:before, .scrollbar:after { position: absolute; left: 1px; display: grid; place-items: center; width: 14px; height: 14px; border: 1px solid #41403c; border-radius: 4px; background: #262625; }
+  .scrollbar:before { content: "▲"; top: 0; }
+  .scrollbar:after { content: "▼"; bottom: 0; }
+  .thumb { position: absolute; left: 1px; top: 20px; width: 14px; height: 15px; border-radius: 4px; background: #5e5c52; }
+  .bottom { position: absolute; left: 0; right: 0; bottom: 7px; display: flex; justify-content: center; gap: 14px; }
+  .wow-button { display: block; width: 94px; height: 16px; text-align: center; color: var(--gold); font: 12px/14px Georgia, serif; border: 1px solid #786764; border-radius: 4px; box-shadow: inset 0 0 0 1px #310400; background: linear-gradient(#890d05, #480000); }
+  .sample .empty, .sample .zero { display: none; }
+  .sample .populated { display: block; }
+  .sample .metric .populated, .sample .timer .populated { display: inline; }
+
+  /* 01: retain the existing hierarchy and reduce only empty list space. */
+  .short { height: 242px; }
+  .short .loot { height: 74px; }
+
+  /* 02: put each total and rate on one compact line. */
+  .inline { height: 223px; }
+  .inline .summary { height: 41px; }
+  .inline .metric { line-height: 18px; }
+  .inline .metric-total, .inline .metric-rate { display: inline; }
+  .inline .metric-rate:before { content: " / "; color: #8d8a82; }
+  .inline .columns { top: 96px; }
+  .inline .loot, .inline .scrollbar { top: 114px; }
+  .inline .loot { height: 74px; }
+
+  /* 03: use a two-column ledger, keeping values and rates on the same row. */
+  .ledger { height: 221px; }
+  .ledger .summary { height: 40px; grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 20px); }
+  .ledger .metric { display: flex; align-items: center; gap: 4px; padding: 0 5px; text-align: left; }
+  .ledger .metric-name { flex: 1; }
+  .ledger .metric-total, .ledger .metric-rate { display: inline; }
+  .ledger .metric-rate { color: #c8c4bd; font-size: 11px; }
+  .ledger .metric-rate:before { content: " / "; color: #8d8a82; }
+  .ledger .columns { top: 94px; }
+  .ledger .loot, .ledger .scrollbar { top: 112px; }
+  .ledger .loot { height: 74px; }
+
+  footer { margin-top: 24px; color: #aaa39b; font-size: 12px; }
+  @media (max-width: 500px) {
+    main { padding: 24px 12px; }
+    .gallery { grid-template-columns: minmax(0, 1fr); }
+    article { padding: 12px; }
+    .stage { justify-content: flex-start; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">m_utils · activity session</div>
+  <h1>Same look. Less space.</h1>
+  <p class="intro">The first panel approximates the current in-game frame. The others keep its dark background, gold headings, controls, item columns, totals, and hourly rates while reducing height.</p>
+  <div class="toolbar" role="group" aria-label="Example content">
+    <button type="button" id="empty-view" aria-pressed="true">Empty session</button>
+    <button type="button" id="sample-view" aria-pressed="false">With sample items</button>
+    <span class="note">Switch examples to compare readability. Panel dimensions are approximate CSS pixels.</span>
+  </div>
+  <section class="gallery" aria-label="Current layout and compact alternatives">
+    <article>
+      <header><div class="label">Reference · approximately 350 × 296</div><h2>Current layout</h2><p class="desc">The screenshot's spacing, summary strip, and full-height item area.</p></header>
+      <div class="stage"><div class="wow" data-panel></div></div>
+      <p class="tradeoff"><strong>Baseline:</strong> About five item rows fit in the scroll area. Empty sessions leave a large blank region.</p>
+    </article>
+    <article>
+      <header><div class="label">01 · approximately 350 × 242</div><h2>Shorter list</h2><p class="desc">Keep the summary exactly as it is. Reduce the list's unused vertical space.</p></header>
+      <div class="stage"><div class="wow short" data-panel></div></div>
+      <p class="tradeoff"><strong>Tradeoff:</strong> Closest to today. About three item rows fit; more items require scrolling.</p>
+    </article>
+    <article>
+      <header><div class="label">02 · approximately 350 × 223</div><h2>Inline rates</h2><p class="desc">Place each total and its hourly rate together beneath its existing heading.</p></header>
+      <div class="stage"><div class="wow inline" data-panel></div></div>
+      <p class="tradeoff"><strong>Tradeoff:</strong> Keeps the familiar four columns and shows both values. Large money amounts will need truncation or a tooltip.</p>
+    </article>
+    <article>
+      <header><div class="label">03 · approximately 350 × 221</div><h2>Two-column ledger</h2><p class="desc">Pair each metric's label, total, and rate in two compact rows.</p></header>
+      <div class="stage"><div class="wow ledger" data-panel></div></div>
+      <p class="tradeoff"><strong>Tradeoff:</strong> Gives each amount more horizontal room, but changes the summary's reading order.</p>
+    </article>
+  </section>
+  <footer>These are HTML sketches, not working addon controls. In all three alternatives, Pause, End, sort headers, item exclusion, tooltips, and the separate totals/rates toggles remain available. Item rows scroll when the list is full.</footer>
+</main>
+<template id="panel-content">
+  <div class="wow-head"><span class="wow-title">Activity session</span><div class="tools"><span class="tool auto" title="Auto-pause">◷</span><span class="tool total" title="Totals">◉</span><span class="tool rate" title="Hourly rates">◷</span><span class="tool minus" title="Minimize">−</span></div></div>
+  <div class="timer"><span><span class="zero">Elapsed: 1:05</span><span class="populated">Elapsed: 38:24</span></span><span><span class="zero">0.0/h</span><span class="populated">9.4/h</span></span></div>
+  <div class="summary">
+    <div class="metric"><span class="metric-name">Items</span><span class="metric-total"><span class="zero">0</span><span class="populated">42</span></span><span class="metric-rate"><span class="zero">0.0/h</span><span class="populated">65.6/h</span></span></div>
+    <div class="metric"><span class="metric-name">Vendor</span><span class="metric-total"><span class="zero">0<i class="coin"></i></span><span class="populated">1<i class="coin gold"></i>24<i class="coin silver"></i></span></span><span class="metric-rate"><span class="zero">0<i class="coin"></i>/h</span><span class="populated">1<i class="coin gold"></i>94<i class="coin silver"></i>/h</span></span></div>
+    <div class="metric"><span class="metric-name">AH est.</span><span class="metric-total"><span class="zero">0<i class="coin"></i></span><span class="populated">3<i class="coin gold"></i>18<i class="coin silver"></i>*</span></span><span class="metric-rate"><span class="zero">0<i class="coin"></i>/h</span><span class="populated">4<i class="coin gold"></i>97<i class="coin silver"></i>*/h</span></span></div>
+    <div class="metric"><span class="metric-name">Looted</span><span class="metric-total"><span class="zero">0<i class="coin"></i></span><span class="populated">18<i class="coin silver"></i>42<i class="coin"></i></span></span><span class="metric-rate"><span class="zero">0<i class="coin"></i>/h</span><span class="populated">28<i class="coin silver"></i>78<i class="coin"></i>/h</span></span></div>
+  </div>
+  <div class="columns"><span>Items</span><span>Vendor</span><span>AH est.</span></div>
+  <div class="loot">
+    <div class="empty">No items acquir...</div>
+    <div class="populated">
+      <div class="loot-row"><span class="loot-name"><i class="loot-icon"></i><b>Raw Brilliant Smallfish ×18</b></span><span>45<i class="coin silver"></i></span><span>1<i class="coin gold"></i>10<i class="coin silver"></i></span></div>
+      <div class="loot-row"><span class="loot-name"><i class="loot-icon herb"></i><b>Stranglekelp ×8</b></span><span>40<i class="coin silver"></i></span><span>1<i class="coin gold"></i>36<i class="coin silver"></i></span></div>
+      <div class="loot-row"><span class="loot-name"><i class="loot-icon"></i><b>Linen Cloth ×16</b></span><span>39<i class="coin silver"></i></span><span>72<i class="coin silver"></i>*</span></div>
+    </div>
+  </div>
+  <div class="scrollbar"><span class="thumb"></span></div>
+  <div class="bottom"><span class="wow-button">Pause</span><span class="wow-button">End session</span></div>
+</template>
+<script>
+  const content = document.getElementById("panel-content");
+  document.querySelectorAll("[data-panel]").forEach(panel => panel.append(content.content.cloneNode(true)));
+  const emptyButton = document.getElementById("empty-view");
+  const sampleButton = document.getElementById("sample-view");
+  function showSample(sample) {
+    document.body.classList.toggle("sample", sample);
+    emptyButton.setAttribute("aria-pressed", String(!sample));
+    sampleButton.setAttribute("aria-pressed", String(sample));
+  }
+  emptyButton.addEventListener("click", () => showSample(false));
+  sampleButton.addEventListener("click", () => showSample(true));
+</script>
+</body>
+</html>

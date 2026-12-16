@@ -39,15 +39,19 @@ assert(mod.procIcon.texture.textureID == 132215 and mod.procIcon.parent == mod.p
 assert(mod.procIcon.glow.textureID == "Interface\\Buttons\\UI-ActionButton-Border"
     and mod.procIcon.glow.blendMode == "ADD", "Proc icon has no glow")
 assert(mod.procIcon.glow.width == mod.procIcon.width * 1.8, "Glow did not match the proc icon size")
-assert(mod.procIcon.scale == 3, "New proc did not pop in enlarged")
+assert(mod.procIcon.scale == 0.5, "New proc did not start small")
 mod.procIcon.scripts.OnUpdate(mod.procIcon, 0.125)
-assert(mod.procIcon.scale > 1 and mod.procIcon.scale < 3, "Proc did not shrink smoothly")
+assert(mod.procIcon.scale > 0.5 and mod.procIcon.scale < 3, "Proc did not rise smoothly")
 local midScale = mod.procIcon.scale
 fire("SPELL_UPDATE_USABLE")
 assert(mod.procIcon.scale == midScale, "Usability refresh restarted the pop-in")
 mod.procIcon.scripts.OnUpdate(mod.procIcon, 0.125)
+assert(mod.procIcon.scale == 3, "Proc did not reach full scale at 0.25 seconds")
+mod.procIcon.scripts.OnUpdate(mod.procIcon, 0.125)
+assert(mod.procIcon.scale > 1 and mod.procIcon.scale < 3, "Proc did not fall smoothly")
+mod.procIcon.scripts.OnUpdate(mod.procIcon, 0.125)
 assert(mod.procIcon.scale == 1 and not mod.procIcon.scripts.OnUpdate,
-    "Pop-in did not finish at normal size")
+    "Proc did not settle at normal size by 0.5 seconds")
 start, duration = 99, 5
 fire("SPELL_UPDATE_COOLDOWN")
 assert(not mod.procDisplay:IsShown(), "Alert appeared during its own cooldown")
@@ -55,7 +59,7 @@ assert(mod.procIcon.scale == 1 and not mod.procIcon.scripts.OnUpdate)
 start, duration = 90, 5
 fire("SPELL_UPDATE_COOLDOWN")
 assert(mod.procDisplay:IsShown(), "Expired cooldown suppressed the alert")
-assert(mod.procIcon.scale == 3, "Next proc did not replay the pop-in")
+assert(mod.procIcon.scale == 0.5, "Next proc did not start small")
 start, duration = 99, 5
 fire("SPELL_UPDATE_COOLDOWN")
 assert(mod.procIcon.scale == 1 and not mod.procIcon.scripts.OnUpdate,

@@ -1,7 +1,7 @@
 # LayerSwap auto-accept
 
 In `/mutils`, select **m_addon_extender → Layer-swap** and check
-**Auto-accept invites for 10 seconds after a swap action**. The module is enabled
+**Auto-accept invites for LayerSwap**. The module is enabled
 by default; auto-accept is off by default and saves per character.
 
 The extension hooks LayerSwap's global swap key function and its swap button.
@@ -9,16 +9,17 @@ It handles LayerSwap loading later and its panel being created lazily.
 No patch or invite bridge in LayerSwap is required.
 
 A swap key or button action opens (or restarts) a 10-second accept window.
-These controls can also stop a search or leave a group; those actions open the
-same window. This does not inspect LayerSwap's private request state.
+LayerSwap's own controls can also stop a search or leave a group; this extension
+does not inspect LayerSwap's private request state.
 **Any group invite inside the window may be accepted, including unrelated invites.**
 Invites outside the window remain manual.
 
 Acceptance is deferred until the next frame and requires a visible invite popup
 and an unexpired window. Cancelling or replacing an invite invalidates its pending
 callback. Disabling the option or module also clears the window. A successful
-group join closes the window and marks the invite popup accepted before hiding
-it. An API error or unconfirmed accept leaves the popup available for manual use.
+group join closes the window and marks the invite popup accepted before hiding it.
+The extension does not leave the group. An API error or unconfirmed accept leaves
+the popup available for manual use.
 
 ## In-game verification
 

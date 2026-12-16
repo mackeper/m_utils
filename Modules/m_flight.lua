@@ -3,7 +3,7 @@ if not addon then return end
 
 local mod = addon:RegisterModule({
     name = "m_flight",
-    description = "Flight timer with learned route estimates. Drag the timer while flying to reposition it.",
+    description = "Flight timer with bundled route estimates. Drag the timer while flying to reposition it.",
     defaultEnabled = true,
 })
 
@@ -12,15 +12,56 @@ local function FormatTime(seconds)
     return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
 end
 
+local function HasFrequentFlier()
+    local legacy = Constants and Constants.LegacyConsts
+    if not legacy or not legacy.LEGACY_TREE_ADVENTURE_ID or not C_Traits
+        or type(C_Traits.GetConfigIDByTreeID) ~= "function"
+        or type(C_Traits.GetNodeInfo) ~= "function" then return false end
+    local config = C_Traits.GetConfigIDByTreeID(legacy.LEGACY_TREE_ADVENTURE_ID)
+    local node = config and C_Traits.GetNodeInfo(config, 110300)
+    local rank = node and node.activeRank
+    if type(issecretvalue) == "function" and issecretvalue(rank) then return false end
+    return type(rank) == "number" and rank > 0
+end
+
+local function EstimateFlight(times, nodeIDs, origin, destination, slot)
+    if not times or not origin or not destination then return nil end
+    local direct = times[origin] and times[origin][destination]
+    if direct then return direct end
+    if type(GetNumRoutes) ~= "function" or type(TaxiGetNodeSlot) ~= "function" then return nil end
+    local count = GetNumRoutes(slot)
+    if not count or count < 2 then return nil end
+    local sum, previous = 0, origin
+    for hop = 2, count + 1 do
+        local nextID = hop <= count and nodeIDs[TaxiGetNodeSlot(slot, hop, true)] or destination
+        local duration = times[previous] and times[previous][nextID]
+        if not duration then return nil end
+        sum, previous = sum + duration, nextID
+    end
+    return sum
+end
+
 function mod:CaptureTaxiMap()
     self.taxiNodes, self.origin = {}, nil
+    local nodeIDs, originSlot = {}, nil
+    local mapID = type(GetTaxiMapID) == "function" and GetTaxiMapID()
+    if mapID and C_TaxiMap and type(C_TaxiMap.GetAllTaxiNodes) == "function" then
+        for _, node in ipairs(C_TaxiMap.GetAllTaxiNodes(mapID) or {}) do
+            if node.slotIndex and node.nodeID then nodeIDs[node.slotIndex] = node.nodeID end
+        end
+    end
     for i = 1, NumTaxiNodes() do
         local kind, name = TaxiNodeGetType(i), TaxiNodeName(i)
         if kind == "CURRENT" then
-            self.origin = name
+            self.origin, originSlot = name, i
         elseif kind == "REACHABLE" then
-            self.taxiNodes[i] = name
+            self.taxiNodes[i] = { name = name }
         end
+    end
+    local faction = type(UnitFactionGroup) == "function" and UnitFactionGroup("player")
+    local times = addon.flightTimes and addon.flightTimes[faction]
+    for slot, destination in pairs(self.taxiNodes) do
+        destination.duration = EstimateFlight(times, nodeIDs, nodeIDs[originSlot], nodeIDs[slot], slot)
     end
 end
 
@@ -30,7 +71,9 @@ function mod:SelectFlight(index)
     self.pending = nil
     if self.origin and destination then
         self.pending = {
-            origin = self.origin, destination = destination, requestedAt = GetTime(),
+            origin = self.origin, destination = destination.name, requestedAt = GetTime(),
+            duration = destination.duration and (HasFrequentFlier()
+                and destination.duration / 1.2 or destination.duration),
         }
         if UnitOnTaxi("player") then
             -- TakeTaxiNode can change taxi state (and fire control events)
@@ -58,10 +101,6 @@ function mod:UpdateFlight()
             self.pending = nil
             local flight = self.flight
             flight.startedAt = now
-            local routes = flight.origin and self.routes[flight.origin]
-            if not flight.interrupted then
-                flight.duration = routes and routes[flight.destination]
-            end
             self.title:SetText(flight.destination
                 and (flight.origin .. " -> " .. flight.destination) or "Flight")
         end
@@ -73,15 +112,6 @@ function mod:UpdateFlight()
         end
         self.display:Show()
     else
-        local flight = self.flight
-        if flight and flight.origin and not flight.interrupted then
-            local duration = now - flight.startedAt
-            if duration > 0 then
-                local routes = self.routes[flight.origin] or {}
-                self.routes[flight.origin] = routes
-                routes[flight.destination] = duration
-            end
-        end
         self.flight = nil
         self.display:Hide()
     end
@@ -105,18 +135,6 @@ function mod:StopMoving()
 end
 
 function mod:OnEnable()
-    m_utilsFlightDB = m_utilsFlightDB or { routes = {} }
-    self.routes = m_utilsFlightDB.routes
-    -- Import each character's old routes without replacing shared estimates.
-    for origin, destinations in pairs(self.db.routes or {}) do
-        self.routes[origin] = self.routes[origin] or {}
-        for destination, duration in pairs(destinations) do
-            if self.routes[origin][destination] == nil then
-                self.routes[origin][destination] = duration
-            end
-        end
-    end
-    self.db.routes = nil
     if not self.display then
         local frame = self:TrackFrame(CreateFrame("Frame", "m_utilsFlightFrame", UIParent, "BackdropTemplate"))
         frame:SetSize(320, 62)
@@ -193,5 +211,5 @@ function mod:BuildConfigUI(parent, offset)
     text:SetPoint("TOPLEFT", 24, offset)
     text:SetWidth(parent:GetWidth() - 48)
     text:SetJustifyH("LEFT")
-    text:SetText("New routes show elapsed time. Completed flights teach an estimated countdown for that direction next time.\n\nRoute times are shared across all characters. The timer position saves per character. Drag the timer during a flight to move it.\n\nReloading or enabling mid-flight starts an elapsed-only timer; that partial flight is not learned.")
+    text:SetText("Known routes show an estimated countdown; unknown routes show elapsed time. Estimates account for the Frequent Flier perk.\n\nThe timer position saves per character. Drag the timer during a flight to move it.\n\nReloading or enabling mid-flight starts an elapsed-only timer.")
 end

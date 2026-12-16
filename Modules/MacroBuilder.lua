@@ -15,7 +15,7 @@ local groups = {
         "/targetenemyplayer", "/targetfriend", "/targetfriendplayer", "/targetparty", "/targetraid", "/assist",
     } },
     { name = "Pet commands", kind = "command", blocks = {
-        "/petattack", "/petfollow", "/petstay", "/petpassive", "/petdefensive", "/petaggressive",
+        "/petattack", "/petattack [@pettarget,noexists]", "/petfollow", "/petstay", "/petpassive", "/petdefensive", "/petaggressive",
         "/petautocaston", "/petautocastoff", "/petautocasttoggle", "/petdismiss",
     } },
     { name = "Equipment, action bars, and movement", kind = "command", blocks = {
@@ -69,6 +69,7 @@ local descriptions = {
     ["/targetraid"] = "Cycles through raid-member targets.",
     ["/assist"] = "Targets the target of the named unit, or your current target if no name is given.\nExample: /assist Tankname",
     ["/petattack"] = "Orders your pet to attack the target. Requires an active pet and a valid enemy.",
+    ["/petattack [@pettarget,noexists]"] = "Orders your pet to attack only when it has no target.",
     ["/petfollow"] = "Orders your pet to return and follow you.",
     ["/petstay"] = "Orders your pet to stay at its current position.",
     ["/petpassive"] = "Sets your pet to passive so it does not automatically retaliate.",
@@ -172,11 +173,10 @@ function mod:BuildMacroBuilderUI(page, offset)
         label:SetText(text)
         return label
     end
-    Label(nil, "Choose entries from the categories to append commands and conditions; type spell/item names in the body.", 0)
-    local categoryHeight = math.ceil(#groups / 2) * 40
+    local categoryHeight = math.ceil(#groups / 2) * 40 + 34
     local categories = CreateFrame("Frame", "m_utilsMacroBuilderCategories", builder)
-    categories:SetPoint("TOPLEFT", 24, -28)
-    categories:SetSize(width - 48, categoryHeight)
+    categories:SetPoint("TOPLEFT", 24, -62)
+    categories:SetSize(width - 48, categoryHeight - 34)
     Label(nil, "Name (up to 16 characters)", -categoryHeight - 40)
     local name = CreateFrame("EditBox", "m_utilsMacroBuilderName", builder, "InputBoxTemplate")
     name:SetPoint("TOPLEFT", 28, -categoryHeight - 58)
@@ -203,36 +203,247 @@ function mod:BuildMacroBuilderUI(page, offset)
     end
     body:SetScript("OnTextChanged", UpdateCount)
     local status = Label(nil, "Draft only. Commands obey normal WoW rules; one click cannot bypass the global cooldown.", -height + 30)
+    local statusText = status:GetText()
+    local mode, revision, selected, creation = "creating", 0
+    local picker, save, cancel, grid, gridToggle
+    local addButtons = {}
+    local function SetStatus(text)
+        statusText = text
+        local notice = selected and (self:GetManagedConsumableMacroKind(selected.body)
+            or self:GetManagedEquipmentMacroKind(selected.body))
+        local scope = selected and (selected.index <= (MAX_ACCOUNT_MACROS or 120) and "Account" or "Character")
+        status:SetText((scope and ("Editing " .. scope .. " macro. ") or "")
+            .. (notice and "Managed macro: its body updates automatically. " or "") .. text)
+    end
+    local function SetMode(value)
+        mode = value
+        if value == "creating" then picker:Show(); gridToggle:Show()
+        else picker:Hide(); gridToggle:Hide(); grid:Hide() end
+        for _, button in ipairs(addButtons) do
+            if value == "creating" then button:Show() else button:Hide() end
+        end
+        if value == "creating" then save:Hide(); cancel:Hide()
+        else
+            save:Show(); cancel:Show()
+            save:SetEnabled(value == "editing")
+        end
+    end
+    local function ExitEdit(message)
+        selected = nil
+        name:SetText(creation.name)
+        body:SetText(creation.body)
+        UpdateCount()
+        SetMode("creating")
+        SetStatus(message or creation.status)
+        creation = nil
+    end
+    local function MarkStale()
+        SetMode("stale")
+        SetStatus("Macro changed. Cancel and select it again.")
+    end
+    builder:RegisterEvent("UPDATE_MACROS")
+    builder:SetScript("OnEvent", function(_, event)
+        if event ~= "UPDATE_MACROS" then return end
+        revision = revision + 1
+        if mode == "editing" then MarkStale() end
+    end)
+    picker = CreateFrame("DropdownButton", "m_utilsMacroBuilderExisting", builder, "WowStyle1DropdownTemplate")
+    picker:SetPoint("TOPLEFT", 24, -22)
+    picker:SetSize(width - 152, 28)
+    picker:SetDefaultText("Edit Existing")
+    local function IsCurrent(snapshot, capturedRevision)
+        if revision ~= capturedRevision then
+            SetStatus("Macro list changed. Reopen Edit Existing.")
+            return false
+        end
+        local liveName, liveIcon, liveBody = GetMacroInfo(snapshot.index)
+        if liveName ~= snapshot.name or liveIcon ~= snapshot.icon or (liveBody or "") ~= snapshot.body then
+            SetStatus("Macro list changed. Reopen Edit Existing.")
+            return false
+        end
+        return true
+    end
+    local function SelectExisting(snapshot, capturedRevision)
+        if mode ~= "creating" or not IsCurrent(snapshot, capturedRevision) then return end
+        local accountLimit = MAX_ACCOUNT_MACROS or 120
+        local slot = snapshot.index <= accountLimit and snapshot.index or snapshot.index - accountLimit
+        creation = { name = name:GetText(), body = body:GetText(), status = statusText }
+        selected = snapshot
+        name:SetText(snapshot.name)
+        body:SetText(snapshot.body)
+        UpdateCount()
+        SetMode("editing")
+        SetStatus("Slot " .. slot .. ".")
+    end
+    local function ExistingMacros()
+        local macros = {}
+        local accountLimit = MAX_ACCOUNT_MACROS or 120
+        for index = 1, accountLimit + (MAX_CHARACTER_MACROS or 18) do
+            local macroName, icon, macroBody = GetMacroInfo(index)
+            if macroName then
+                local scope = index <= accountLimit and "Account" or "Character"
+                local slot = index <= accountLimit and index or index - accountLimit
+                macros[#macros + 1] = {
+                    index = index, name = macroName, icon = icon, body = macroBody or "",
+                    label = scope .. " " .. slot .. ": " .. macroName,
+                }
+            end
+        end
+        return macros
+    end
+    picker:SetupMenu(function(_, root)
+        root:SetScrollMode(260)
+        local capturedRevision = revision
+        local macros = ExistingMacros()
+        for _, snapshot in ipairs(macros) do
+            local label = "|T" .. tostring(snapshot.icon or 134400) .. ":16:16|t " .. snapshot.label
+            root:CreateButton(label, function() SelectExisting(snapshot, capturedRevision) end)
+        end
+        if #macros == 0 then root:CreateButton("No existing macros.", function() end) end
+    end)
+    gridToggle = CreateFrame("Button", "m_utilsMacroBuilderGridToggle", builder, "UIPanelButtonTemplate")
+    gridToggle:SetPoint("TOPRIGHT", -24, -24)
+    gridToggle:SetSize(96, 24)
+    gridToggle:SetText("Icon grid")
+    grid = CreateFrame("Frame", "m_utilsMacroBuilderGrid", builder, "BasicFrameTemplateWithInset")
+    grid:SetPoint("TOPLEFT", 24, -54)
+    grid:SetSize(width - 48, math.min(300, height - 90))
+    grid:SetFrameLevel(builder:GetFrameLevel() + 10)
+    local gridTitle = grid:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    gridTitle:SetPoint("TOPLEFT", 14, -8)
+    gridTitle:SetText("Select an existing macro")
+    local closeGrid = CreateFrame("Button", nil, grid, "UIPanelButtonTemplate")
+    closeGrid:SetPoint("TOPRIGHT", -8, -5)
+    closeGrid:SetSize(54, 22)
+    closeGrid:SetText("Close")
+    closeGrid:SetScript("OnClick", function() grid:Hide() end)
+    local gridScroll = CreateFrame("ScrollFrame", nil, grid, "UIPanelScrollFrameTemplate")
+    gridScroll:SetPoint("TOPLEFT", 12, -32)
+    gridScroll:SetSize(width - 92, math.min(300, height - 90) - 44)
+    local gridContent = CreateFrame("Frame", nil, gridScroll)
+    gridContent:SetSize(gridScroll:GetWidth(), gridScroll:GetHeight())
+    gridScroll:SetScrollChild(gridContent)
+    local emptyGrid = gridContent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    emptyGrid:SetPoint("TOPLEFT", 4, -4)
+    emptyGrid:SetText("No existing macros.")
+    local gridButtons = {}
+    gridToggle:SetScript("OnClick", function()
+        if mode ~= "creating" then return end
+        if grid:IsShown() then grid:Hide(); return end
+        local macros, capturedRevision = ExistingMacros(), revision
+        local columns = math.max(1, math.floor(gridScroll:GetWidth() / 44))
+        for i, button in ipairs(gridButtons) do button:Hide() end
+        for i, snapshot in ipairs(macros) do
+            local button = gridButtons[i]
+            if not button then
+                button = CreateFrame("Button", "m_utilsMacroBuilderGridSlot" .. i, gridContent)
+                button:SetSize(36, 36)
+                button:RegisterForDrag("LeftButton")
+                button.icon = button:CreateTexture(nil, "ARTWORK")
+                button.icon:SetAllPoints()
+                button.nameLabel = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                button.nameLabel:SetPoint("BOTTOM", 0, 1)
+                button.nameLabel:SetWidth(34)
+                button.nameLabel:SetJustifyH("CENTER")
+                button.nameLabel:SetWordWrap(false)
+                button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square")
+                button:SetScript("OnEnter", function(self)
+                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    GameTooltip:SetText(self.macroLabel)
+                    GameTooltip:AddLine("Drag to an action bar; click to edit.", 1, 1, 1, true)
+                    GameTooltip:Show()
+                end)
+                button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+                gridButtons[i] = button
+            end
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT", (i - 1) % columns * 44, -math.floor((i - 1) / columns) * 44)
+            button.icon:SetTexture(snapshot.icon or 134400)
+            button.nameLabel:SetText(snapshot.name)
+            button.macroLabel = snapshot.label
+            button:SetScript("OnClick", function() SelectExisting(snapshot, capturedRevision) end)
+            button:SetScript("OnDragStart", function()
+                if mode ~= "creating" or not grid:IsVisible() then return end
+                if not self.enabled then SetStatus("Enable m_macro first."); return end
+                if InCombatLockdown() then SetStatus("Cannot pick up macros in combat. Try again afterward."); return end
+                if not IsCurrent(snapshot, capturedRevision) then return end
+                PickupMacro(snapshot.index)
+            end)
+            button:Show()
+        end
+        if #macros == 0 then emptyGrid:Show() else emptyGrid:Hide() end
+        gridContent:SetSize(gridScroll:GetWidth(), math.max(gridScroll:GetHeight(), math.ceil(#macros / columns) * 44))
+        gridScroll:SetVerticalScroll(0)
+        grid:Show()
+    end)
+    grid:Hide()
     local dropdownWidth = (categories:GetWidth() - 12) / 2
+    local categoryDropdowns = {}
+    local pendingDropdown, pendingCursor, lastCursor
+    body:SetScript("OnEditFocusGained", function(self)
+        pendingDropdown, pendingCursor = nil, nil
+        lastCursor = self:GetCursorPosition()
+    end)
+    body:SetScript("OnCursorChanged", function(self)
+        if self:HasFocus() then lastCursor = self:GetCursorPosition() end
+    end)
+    body:SetScript("OnEditFocusLost", function(self)
+        pendingDropdown, pendingCursor = nil, nil
+        for _, dropdown in ipairs(categoryDropdowns) do
+            if dropdown:IsMouseOver() then
+                pendingDropdown = dropdown
+                pendingCursor = lastCursor or self:GetCursorPosition()
+                break
+            end
+        end
+        lastCursor = nil
+    end)
     for index, group in ipairs(groups) do
         local dropdown = CreateFrame("DropdownButton", "m_utilsMacroBuilderCategory" .. index,
             categories, "WowStyle1DropdownTemplate")
+        categoryDropdowns[index] = dropdown
         dropdown:SetPoint("TOPLEFT", (index - 1) % 2 * (dropdownWidth + 12), -math.floor((index - 1) / 2) * 40)
         dropdown:SetSize(dropdownWidth, 28)
         dropdown:SetDefaultText(group.name)
+        dropdown:HookScript("OnLeave", function()
+            if pendingDropdown == dropdown then pendingDropdown, pendingCursor = nil, nil end
+        end)
         dropdown:SetupMenu(function(_, root)
             root:SetScrollMode(260)
+            local cursor = pendingDropdown == dropdown and pendingCursor or nil
+            pendingDropdown, pendingCursor = nil, nil
+            if cursor == nil and body:HasFocus() then cursor = body:GetCursorPosition() end
             for _, block in ipairs(group.blocks) do
                 local entry = root:CreateButton(block, function()
-                    local text = Append(body:GetText(), block, group.kind)
+                    local original = body:GetText()
+                    local prefix = cursor and original:sub(1, cursor) or original
+                    local suffix = cursor and original:sub(cursor + 1) or ""
+                    local inserted
+                    if cursor and suffix ~= "" and group.kind == "command" then
+                        inserted = prefix .. (prefix ~= "" and not prefix:match("\n$") and "\n" or "") .. block .. " "
+                        if not suffix:match("^\n") then inserted = inserted .. "\n" end
+                    else
+                        inserted = Append(prefix, block, group.kind)
+                    end
+                    local text = inserted .. suffix
                     if #text > 255 then
-                        status:SetText("That block would exceed 255 bytes. Edit the body before appending more.")
+                        SetStatus("That block would exceed 255 bytes. Edit the body before appending more.")
                         return
                     end
                     body:SetText(text)
-                    body:SetCursorPosition(#text)
+                    body:SetCursorPosition(#inserted)
                     body:SetFocus()
                     UpdateCount()
-                    status:SetText((block == "/equip" or block == "/equipslot")
+                    SetStatus((block == "/equip" or block == "/equipslot")
                         and "Manual equipment commands can bind items. Only predefined Best equipment macros enforce bound-only selection."
-                        or "Appended " .. block .. ". Edit arguments in the body before adding the macro.")
+                        or "Inserted " .. block .. ". Edit arguments in the body before adding the macro.")
                 end)
                 entry:SetTooltip(function(tooltip)
                     tooltip:SetText(block)
                     tooltip:AddLine(descriptions[block], 1, 1, 1, true)
-                    tooltip:AddLine(group.kind == "command" and "Select to append on a new line."
-                        or group.kind == "condition" and "Select to append inline. Consecutive conditions combine with AND."
-                        or "Select to append inline. Edit arguments in the macro body.", 0.7, 0.7, 0.7, true)
+                    tooltip:AddLine(group.kind == "command" and "Select to insert on a new line."
+                        or group.kind == "condition" and "Select to insert inline. Consecutive conditions combine with AND."
+                        or "Select to insert inline. Edit arguments in the macro body.", 0.7, 0.7, 0.7, true)
                 end)
             end
         end)
@@ -244,12 +455,44 @@ function mod:BuildMacroBuilderUI(page, offset)
         button:SetPoint("TOPLEFT", 28 + (i - 1) * (addWidth + 12), -height + 64)
         button:SetSize(addWidth, 24)
         button:SetText("Add to " .. scope)
+        addButtons[i] = button
         button:SetScript("OnClick", function()
+            if mode ~= "creating" then return end
             local _, message = self:AddMacroToCursor(scope, name:GetText(), body:GetText())
-            status:SetText(message)
+            SetStatus(message)
             self:Print(message)
         end)
     end
+    save = CreateFrame("Button", "m_utilsMacroBuilderSave", builder, "UIPanelButtonTemplate")
+    save:SetPoint("TOPLEFT", 28, -height + 64)
+    save:SetSize(addWidth, 24)
+    save:SetText("Save Changes")
+    save:SetScript("OnClick", function()
+        if mode ~= "editing" then return end
+        local before = revision
+        SetMode("saving")
+        local _, message, outcome = self:SaveExistingMacro(selected, name:GetText(), body:GetText())
+        if outcome == "saved" or outcome == "unchanged" then
+            ExitEdit(message)
+            self:Print(message)
+        elseif outcome == "stale" or outcome == "unverified" then
+            SetMode("stale")
+            SetStatus(message)
+        elseif revision ~= before then
+            MarkStale()
+        else
+            SetMode("editing")
+            SetStatus(message)
+        end
+    end)
+    cancel = CreateFrame("Button", "m_utilsMacroBuilderCancel", builder, "UIPanelButtonTemplate")
+    cancel:SetPoint("TOPLEFT", 28 + addWidth + 12, -height + 64)
+    cancel:SetSize(addWidth, 24)
+    cancel:SetText("Cancel")
+    cancel:SetScript("OnClick", function()
+        if mode == "editing" or mode == "stale" then ExitEdit() end
+    end)
+    SetMode("creating")
     name:SetText("")
     body:SetText("")
     UpdateCount()

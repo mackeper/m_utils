@@ -12,7 +12,7 @@ local function MacroBody(kind, best)
         .. '\n/run m_utils:GetModule("m_macro"):EquipBest("' .. kind .. '")'
 end
 
-local function ManagedKind(body)
+function mod:GetManagedEquipmentMacroKind(body)
     if type(body) ~= "string" then return end
     body = body:gsub("\n$", "")
     local kind = body:match("\n# m_utils:(%w+)\n")
@@ -137,7 +137,7 @@ function mod:RefreshEquipmentMacros(level)
     local managed = {}
     for index = 1, (MAX_ACCOUNT_MACROS or 120) + (MAX_CHARACTER_MACROS or 18) do
         local _, _, body = GetMacroInfo(index)
-        local kind = ManagedKind(body)
+        local kind = self:GetManagedEquipmentMacroKind(body)
         if kind then managed[#managed + 1] = { index = index, kind = kind, body = body } end
     end
     if #managed == 0 then return end

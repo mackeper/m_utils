@@ -7,14 +7,61 @@ local mod = addon:RegisterModule({
     defaultEnabled = true,
 })
 
+function mod:GetActivityAuctionProvider()
+    return self.db.activityAuctionProvider == "auctionator" and "auctionator" or "tsm_min_buyout"
+end
+
+function mod:SetActivityAuctionProvider(provider)
+    if provider ~= "tsm_min_buyout" and provider ~= "auctionator" then return end
+    local changed = self:GetActivityAuctionProvider() ~= provider
+    self.db.activityAuctionProvider = provider
+    if self.activityAuctionProviderChecks then
+        for key, check in pairs(self.activityAuctionProviderChecks) do
+            check:SetChecked(key == provider)
+        end
+    end
+    if changed and self.activitySession and self.sessionFrame then
+        self:RefreshActivityValues()
+        self:RefreshActivityRates()
+        self.activitySession.valuesUpdatedAt = GetTime()
+    end
+end
+
+function mod:GetActivityAuctionPriceLookup()
+    local lookup
+    if self:GetActivityAuctionProvider() == "auctionator" then
+        local api = Auctionator and Auctionator.API and Auctionator.API.v1
+        local getPrice = api and api.GetAuctionPriceByItemID
+        if type(getPrice) ~= "function" then return nil end
+        lookup = function(item) return getPrice("m_utils", item.id) end
+    else
+        local api = TSM_API
+        if type(api) ~= "table" or type(api.ToItemString) ~= "function"
+            or type(api.GetCustomPriceValue) ~= "function" then return nil end
+        lookup = function(item)
+            if type(item.link) ~= "string" then return nil end
+            local itemString = api.ToItemString(item.link)
+            if type(itemString) ~= "string" then return nil end
+            return api.GetCustomPriceValue("DBMinBuyout", itemString)
+        end
+    end
+    return function(item)
+        local ok, price = pcall(lookup, item)
+        if ok and type(price) == "number" and price > 0 and price < math.huge then return price end
+    end
+end
+
 function mod:FormatProfessionMoney(copper, unpriced)
     copper = math.floor(copper + 0.5)
     local gold, silver = math.floor(copper / 10000), math.floor(copper / 100) % 100
-    local text = (copper % 100) .. "|TInterface\\MoneyFrame\\UI-CopperIcon:12:12|t"
-    if silver > 0 or gold > 0 then
-        text = silver .. "|TInterface\\MoneyFrame\\UI-SilverIcon:12:12|t " .. text
+    local text
+    if gold > 0 then
+        text = gold .. "|TInterface\\MoneyFrame\\UI-GoldIcon:12:12|t "
+            .. silver .. "|TInterface\\MoneyFrame\\UI-SilverIcon:12:12|t"
+    else
+        text = (copper % 100) .. "|TInterface\\MoneyFrame\\UI-CopperIcon:12:12|t"
+        if silver > 0 then text = silver .. "|TInterface\\MoneyFrame\\UI-SilverIcon:12:12|t " .. text end
     end
-    if gold > 0 then text = gold .. "|TInterface\\MoneyFrame\\UI-GoldIcon:12:12|t " .. text end
     if unpriced and unpriced > 0 then text = text .. "*" end
     return text
 end
@@ -152,6 +199,7 @@ function mod:OnEnable()
     self.active = true
     self:EnableActivityTracking()
     self:RestoreActivitySession()
+    self:SeedActivityXP()
     self:RefreshActivityZone()
     self.lootOpen = GetNumLootItems() > 0
     self:RefreshFishingRod()
@@ -175,6 +223,18 @@ function mod:OnEnable()
         end)
     end
     self:RegisterEvent("LOOT_READY", self.CaptureActivityLoot)
+    self:RegisterEvent("PLAYER_XP_UPDATE", function(self, _, unit)
+        if issecretvalue and issecretvalue(unit) or unit and unit ~= "player" then return end
+        self:NoteActivityXP()
+    end)
+    self:RegisterEvent("PLAYER_LEVEL_UP", function(self)
+        local session = self.activitySession
+        if not session or not UnitXP or type(session.lastXP) ~= "number" then return end
+        local xp = UnitXP("player")
+        if issecretvalue and issecretvalue(xp) or type(xp) ~= "number" then return end
+        -- The level event can arrive before the XP bar has reset.
+        if xp < session.lastXP then self:NoteActivityXP() end
+    end)
     self:RegisterEvent("BAG_UPDATE_DELAYED", function(self)
         self:TrackSessionTrunks()
         self:RefreshFishingRod()
@@ -215,7 +275,6 @@ function mod:OnEnable()
     self.updater:Show()
     self:SyncFishing()
     self:UpdateActivitySession()
-    self:EnableEnchantingTooltips()
 end
 
 function mod:OnDisable()
@@ -285,7 +344,7 @@ function mod:BuildFishingConfigUI(parent, offset)
         .. "Soft-interact settings are adjusted while your line is out, then restored. Face your bobber: "
         .. "another nearby object can be selected by the game's interact targeting. Normal interaction range and loot settings apply.\n\n"
         .. "Use the Activity session tab to start shared loot/profession tracking, or enable Auto-start on Fishing there. "
-        .. "The session includes collected items, elapsed time, skill gains, vendor value and Auctionator estimates. "
+        .. "The session includes collected items, elapsed time, skill gains, vendor value and optional AH estimates. "
         .. "Trunks acquired this session are replaced by their collected contents without double-counting value.\n\n"
         .. "Equipment only changes on your keypress outside combat; original weapons are not restored automatically. "
         .. "No automatic lures, sound changes, or extra slash commands.")
@@ -295,7 +354,6 @@ end
 function mod:BuildConfigUI(parent, offset)
     local definitions = {
         { id = "Fishing", name = "Fishing", build = self.BuildFishingConfigUI },
-        { id = "Enchanting", name = "Enchanting", build = self.BuildEnchantingConfigUI },
         { id = "Activity", name = "Activity session", build = self.BuildActivityConfigUI },
         { id = "ActivityHistory", name = "Activity history", build = self.BuildActivityHistoryConfigUI },
     }

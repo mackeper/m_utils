@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Activity session — layout sketches</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --page: #111411;
+      --paper: #e8dfca;
+      --muted: #9c9b8e;
+      --gold: #e0b968;
+      --line: #39392e;
+      --green: #91be84;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at 50% -20%, #28291e 0%, var(--page) 58%);
+      color: var(--paper);
+      font: 14px/1.5 system-ui, sans-serif;
+    }
+    main { width: min(1450px, calc(100% - 48px)); margin: 0 auto; padding: 48px 0 64px; }
+    .eyebrow { color: #b7a16d; font-size: 11px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+    h1 { margin: 9px 0 10px; font: 400 clamp(29px, 4vw, 42px)/1.1 Georgia, serif; letter-spacing: -.025em; }
+    .intro { max-width: 760px; margin: 0; color: #b6b5a9; font-size: 15px; }
+    .intro strong { color: #e4d8b8; font-weight: 600; }
+    .legend {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      margin: 24px 0 32px; color: var(--muted); font-size: 12px;
+    }
+    .legend span { border: 1px solid #404035; border-radius: 30px; padding: 5px 10px; background: #1b1e19; }
+    .legend b { color: #e2d7ba; font-weight: 600; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); gap: 18px; align-items: stretch; }
+    .concept { min-width: 0; padding: 22px; background: #1a1d18; border: 1px solid #35392f; border-radius: 12px; }
+    .concept-head { min-height: 122px; }
+    .number { color: #c6a765; font-size: 11px; font-weight: 700; letter-spacing: .14em; }
+    h2 { margin: 5px 0; font: 400 25px/1.2 Georgia, serif; color: #f0e5cc; }
+    .description { color: #b0b0a2; margin: 0; max-width: 370px; font-size: 13px; }
+    .stage {
+      min-height: 342px; padding: 22px 10px; display: flex; align-items: center; justify-content: center;
+      overflow-x: auto; border: 1px solid #30352d; border-radius: 8px;
+      background: radial-gradient(ellipse at 52% 55%, #3b4739 0%, #232d26 44%, #171e1a 100%);
+    }
+    .stage:before {
+      content: ""; position: absolute; pointer-events: none;
+    }
+    .wow {
+      flex: 0 0 350px; width: 350px; overflow: hidden;
+      color: #e8e1cf; font: 12px/1.2 Arial, sans-serif;
+      background: linear-gradient(160deg, rgba(28,30,30,.97), rgba(11,13,16,.98));
+      border: 1px solid #77674a; border-radius: 4px;
+      box-shadow: 0 0 0 2px #171713, 0 10px 24px #0009, inset 0 0 0 1px #333127;
+    }
+    .top {
+      display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px;
+      border-bottom: 1px solid #4b4332;
+      background: linear-gradient(#39362d, #211f1b);
+    }
+    .title { color: #f1d594; font: bold 13px Georgia, serif; flex: 1; }
+    .badge { display: inline-flex; align-items: center; gap: 5px; color: #b9c9a7; font-size: 10px; white-space: nowrap; }
+    .dot { width: 5px; height: 5px; background: #8bbb75; border-radius: 50%; box-shadow: 0 0 5px #8bbb75; }
+    .tool { display: inline-grid; place-items: center; width: 21px; height: 21px; border: 1px solid #625944; border-radius: 3px; background: #302c25; color: #d3c4a4; font-size: 12px; }
+    .summary-line { display: flex; justify-content: space-between; gap: 12px; padding: 10px 11px; color: #f0e9d8; }
+    .dim { color: #a7a492; }
+    .skill { color: #e0d1a7; }
+    .gain { color: #8fc380; }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0 10px; border: 1px solid #413c30; border-radius: 3px; background: #0e1010a8; }
+    .stat { min-width: 0; padding: 7px 5px; text-align: center; }
+    .stat + .stat { border-left: 1px solid #37352d; }
+    .stat-label { display: block; margin-bottom: 4px; color: #999789; font-size: 10px; }
+    .stat-value { display: block; color: #e6decb; white-space: nowrap; font-size: 11px; font-weight: bold; }
+    .stat-rate { display: block; margin-top: 5px; color: #a6a391; white-space: nowrap; font-size: 10px; }
+    .coin { color: #e3b860; }
+    .silver { color: #c4c6c1; }
+    .list { margin: 10px 10px 0; }
+    .list-head, .item { display: grid; grid-template-columns: 1fr 53px 53px; align-items: center; gap: 5px; }
+    .list-head { padding: 0 3px 5px; border-bottom: 1px solid #504733; color: #b6a476; font-size: 10px; }
+    .list-head span:not(:first-child), .item > span:not(:first-child) { text-align: right; }
+    .item { min-height: 29px; padding: 3px; border-bottom: 1px solid #292a25; color: #d3cebd; }
+    .item-name { display: flex; min-width: 0; align-items: center; gap: 7px; }
+    .item-name em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; }
+    .icon {
+      display: inline-block; flex: 0 0 23px; width: 23px; height: 23px; border: 1px solid #706c55; border-radius: 2px;
+      background: radial-gradient(ellipse at 35% 35%, #bca77d, #5b523a 55%, #242b25);
+      box-shadow: inset 0 0 0 1px #0008;
+    }
+    .icon.herb { border-color: #70966d; background: radial-gradient(ellipse at 40% 40%, #98ae66, #4d623a 42%, #25352a 75%); }
+    .icon.cloth { background: linear-gradient(135deg, #39372c, #bba888 48%, #5b4b38 52%, #2d302b); }
+    .item .qty { color: #989789; }
+    .actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px; }
+    .hint { color: #8f8e80; font-size: 10px; }
+    .buttons { display: flex; gap: 5px; }
+    .btn { padding: 4px 11px; color: #e7d8b5; border: 1px solid #6b5a3d; border-radius: 3px; background: linear-gradient(#504634, #2d281f); font: inherit; }
+    .mini-label { margin: 18px 0 7px; color: #a4a295; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
+    .mini {
+      display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 7px 10px; border: 1px solid #77674a;
+      border-radius: 4px; color: #ddd5c1; background: #191b1beF; box-shadow: inset 0 0 0 1px #353126;
+      font: 11px Arial, sans-serif;
+    }
+    .mini .push { margin-left: auto; }
+    .mini .divider { height: 16px; width: 1px; background: #544a36; }
+    .mini-details { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; width: 100%; padding-top: 6px; border-top: 1px solid #3c382c; }
+    .mini-details span { color: #d7cebb; white-space: nowrap; }
+    .mini-details small { display: block; margin-top: 3px; color: #a6a391; font-size: 10px; }
+    .mini.with-details { flex-wrap: wrap; }
+    .tradeoff { color: #aaa99b; margin: 16px 0 0; font-size: 12px; }
+    .tradeoff strong { color: #ded3ba; }
+
+    /* B: the list gets the space; one selected view occupies the summary. */
+    .tabs { display: flex; gap: 4px; margin: 0 10px; border-bottom: 1px solid #4b4332; }
+    .tab { padding: 6px 11px; color: #8f8d80; font-size: 11px; border-bottom: 2px solid transparent; }
+    .tab.selected { color: #ead29a; border-color: #c3a061; }
+    .tab-data { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px 11px 1px; }
+    .tab-data .metric { color: #e1dac6; font-size: 11px; }
+    .tab-data .metric span { display: block; color: #969587; font-size: 10px; margin-bottom: 3px; }
+    .tab-data .metric:not(:first-child) { text-align: right; }
+
+    /* C: a narrow metric rail separates the summary from the list. */
+    .split { display: grid; grid-template-columns: 94px 1fr; min-height: 169px; }
+    .rail { padding: 8px 9px; border-right: 1px solid #4b4332; background: #10131199; }
+    .rail-stat { padding: 5px 0; border-bottom: 1px solid #32342b; }
+    .rail-stat:last-child { border-bottom: 0; }
+    .rail-stat span { display: block; color: #969587; font-size: 10px; margin-bottom: 3px; }
+    .rail-stat b { color: #e4dbc6; font-size: 11px; }
+    .split .list { margin: 8px 9px 0; }
+    .split .list-head, .split .item { grid-template-columns: 1fr 53px; }
+    .split .item { min-height: 31px; }
+    .switch { display: flex; gap: 6px; margin-top: 6px; color: #9b998a; font-size: 10px; }
+    .switch b { color: #ddc38e; font-weight: normal; }
+    footer { margin-top: 28px; color: #929386; font-size: 12px; }
+    @media (max-width: 500px) {
+      main { width: calc(100% - 24px); padding-top: 28px; }
+      .grid { grid-template-columns: minmax(0, 1fr); }
+      .concept { padding: 14px; }
+      .stage { justify-content: flex-start; }
+      .mini { min-width: 0; flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">m_utils · design exploration</div>
+  <h1>Give the session room to breathe.</h1>
+  <p class="intro">Three ways to organize the same activity data. These are <strong>static sketches</strong>, not a working addon or a commitment to new behavior. Compare what stays visible and what moves behind a click.</p>
+  <div class="legend"><span><b>350 px</b> sketch width</span><span>Example values, not live data</span><span>Rates and exclusions described below</span></div>
+
+  <section class="grid" aria-label="Activity session design alternatives">
+    <article class="concept">
+      <div class="concept-head">
+        <div class="number">01 / ALL AT A GLANCE</div>
+        <h2>Summary strip</h2>
+        <p class="description">Keep totals and hourly rates together in one quiet strip above the loot list.</p>
+      </div>
+      <div class="stage">
+        <div class="wow">
+          <div class="top"><span class="title">Activity session</span><span class="badge"><i class="dot"></i> Tracking</span><span class="tool">−</span></div>
+          <div class="summary-line"><span>⏱ &nbsp; <b>38:24</b></span><span class="skill">Fishing 16/125 <span class="gain">(+6)</span> <span class="dim">· 9.4/h</span></span></div>
+          <div class="stats">
+            <div class="stat"><span class="stat-label">Items</span><span class="stat-value">42</span><span class="stat-rate">65.6/h</span></div>
+            <div class="stat"><span class="stat-label">Vendor</span><span class="stat-value">1<span class="coin">g</span> 24<span class="silver">s</span></span><span class="stat-rate">1<span class="coin">g</span> 94<span class="silver">s</span>/h</span></div>
+            <div class="stat"><span class="stat-label">AH est.</span><span class="stat-value">3<span class="coin">g</span> 18<span class="silver">s</span>*</span><span class="stat-rate">4<span class="coin">g</span> 97<span class="silver">s</span>*/h</span></div>
+            <div class="stat"><span class="stat-label">Looted</span><span class="stat-value">18<span class="silver">s</span> 42<span class="coin">c</span></span><span class="stat-rate">28<span class="silver">s</span> 78<span class="coin">c</span>/h</span></div>
+          </div>
+          <div class="list">
+            <div class="list-head"><span>ITEM ↓</span><span>VENDOR</span><span>AH EST.</span></div>
+            <div class="item"><span class="item-name"><i class="icon"></i><em>Raw Brilliant Smallfish <span class="qty">× 18</span></em></span><span>45s</span><span>1g 10s</span></div>
+            <div class="item"><span class="item-name"><i class="icon herb"></i><em>Stranglekelp <span class="qty">× 8</span></em></span><span>40s</span><span>1g 36s</span></div>
+            <div class="item"><span class="item-name"><i class="icon cloth"></i><em>Linen Cloth <span class="qty">× 16</span></em></span><span>39s</span><span>72s*</span></div>
+          </div>
+          <div class="actions"><span class="hint">Right-click an item to exclude</span><span class="buttons"><span class="btn">Pause</span><span class="btn">End</span></span></div>
+        </div>
+      </div>
+      <div class="mini-label">Collapsed sketch</div>
+      <div class="mini with-details">
+        <span class="badge"><i class="dot"></i></span><b>38:24</b><span class="divider"></span><span>Fishing <span class="gain">+6</span> · 9.4/h</span><span class="push">＋</span>
+        <div class="mini-details">
+          <span>42 items<small>65.6/h</small></span>
+          <span>1<span class="coin">g</span> 24<span class="silver">s</span> vendor<small>1<span class="coin">g</span> 94<span class="silver">s</span>/h</small></span>
+          <span>3<span class="coin">g</span> 18<span class="silver">s</span>* AH<small>4<span class="coin">g</span> 97<span class="silver">s</span>*/h</small></span>
+          <span>18<span class="silver">s</span> 42<span class="coin">c</span> loot<small>28<span class="silver">s</span> 78<span class="coin">c</span>/h</small></span>
+        </div>
+      </div>
+      <p class="tradeoff"><strong>Tradeoff:</strong> Totals and rates stay visible together, including when collapsed. Four narrow cells may need abbreviated values when amounts get large. Vendor and AH rates are rounded to the nearest silver in this sketch.</p>
+    </article>
+
+    <article class="concept">
+      <div class="concept-head">
+        <div class="number">02 / FOCUS ON LOOT</div>
+        <h2>Tabbed summary</h2>
+        <p class="description">Show one summary at a time. Let the item list be the main event.</p>
+      </div>
+      <div class="stage">
+        <div class="wow">
+          <div class="top"><span class="title">Activity session</span><span class="badge"><i class="dot"></i> 38:24</span><span class="tool">−</span></div>
+          <div class="summary-line"><span class="skill">Fishing 16/125 <span class="gain">(+6)</span></span><span class="dim">42 items</span></div>
+          <div class="tabs"><span class="tab selected">Totals</span><span class="tab">Per hour</span><span class="tab">Skills</span></div>
+          <div class="tab-data">
+            <div class="metric"><span>Gold looted</span>18<span class="silver">s</span> 42<span class="coin">c</span></div>
+            <div class="metric"><span>Vendor</span>1<span class="coin">g</span> 24<span class="silver">s</span></div>
+            <div class="metric"><span>AH estimate</span>3<span class="coin">g</span> 18<span class="silver">s</span>*</div>
+          </div>
+          <div class="list">
+            <div class="list-head"><span>ITEM ↓</span><span>VENDOR</span><span>AH EST.</span></div>
+            <div class="item"><span class="item-name"><i class="icon"></i><em>Raw Brilliant Smallfish <span class="qty">× 18</span></em></span><span>45s</span><span>1g 10s</span></div>
+            <div class="item"><span class="item-name"><i class="icon herb"></i><em>Stranglekelp <span class="qty">× 8</span></em></span><span>40s</span><span>1g 36s</span></div>
+            <div class="item"><span class="item-name"><i class="icon cloth"></i><em>Linen Cloth <span class="qty">× 16</span></em></span><span>39s</span><span>72s*</span></div>
+          </div>
+          <div class="actions"><span class="hint">Right-click an item to exclude</span><span class="buttons"><span class="btn">Pause</span><span class="btn">End</span></span></div>
+        </div>
+      </div>
+      <div class="mini-label">Collapsed sketch</div>
+      <div class="mini"><span class="badge"><i class="dot"></i></span><b>38:24</b><span class="divider"></span><span>Fishing <span class="gain">+6</span></span><span class="push">＋</span></div>
+      <p class="tradeoff"><strong>Tradeoff:</strong> Cleanest list and readable values. Rates and other skills require a click; totals and rates cannot be seen together in this sketch.</p>
+    </article>
+
+    <article class="concept">
+      <div class="concept-head">
+        <div class="number">03 / A VERTICAL DIVIDE</div>
+        <h2>Side ledger</h2>
+        <p class="description">Give totals a dedicated rail and make the loot list a separate, scannable column.</p>
+      </div>
+      <div class="stage">
+        <div class="wow">
+          <div class="top"><span class="title">Activity session</span><span class="badge"><i class="dot"></i> 38:24</span><span class="tool">−</span></div>
+          <div class="summary-line"><span class="skill">Fishing 16/125 <span class="gain">(+6)</span></span><span class="dim">42 items</span></div>
+          <div class="split">
+            <div class="rail">
+              <div class="rail-stat"><span>Gold looted</span><b>18<span class="silver">s</span> 42<span class="coin">c</span></b></div>
+              <div class="rail-stat"><span>Vendor total</span><b>1<span class="coin">g</span> 24<span class="silver">s</span></b></div>
+              <div class="rail-stat"><span>AH estimate</span><b>3<span class="coin">g</span> 18<span class="silver">s</span>*</b></div>
+              <div class="switch"><b>Totals</b> / <span>Rates</span></div>
+            </div>
+            <div class="list">
+              <div class="list-head"><span>ITEM ↓</span><span>VENDOR</span></div>
+              <div class="item"><span class="item-name"><i class="icon"></i><em>Smallfish <span class="qty">× 18</span></em></span><span>45s</span></div>
+              <div class="item"><span class="item-name"><i class="icon herb"></i><em>Stranglekelp <span class="qty">× 8</span></em></span><span>40s</span></div>
+              <div class="item"><span class="item-name"><i class="icon cloth"></i><em>Linen Cloth <span class="qty">× 16</span></em></span><span>39s</span></div>
+              <div class="hint" style="padding: 9px 3px">Item value: Vendor ▾</div>
+            </div>
+          </div>
+          <div class="actions"><span class="hint">Right-click an item to exclude</span><span class="buttons"><span class="btn">Pause</span><span class="btn">End</span></span></div>
+        </div>
+      </div>
+      <div class="mini-label">Collapsed sketch</div>
+      <div class="mini"><span class="badge"><i class="dot"></i></span><b>38:24</b><span class="divider"></span><span>42 items</span><span class="push">1<span class="coin">g</span> 24<span class="silver">s</span> vendor</span><span>＋</span></div>
+      <p class="tradeoff"><strong>Tradeoff:</strong> Totals have a permanent home. The list is narrower and shows one item-value column at a time.</p>
+    </article>
+  </section>
+  <footer>All three retain pause/end, minimization, item exclusions, skill gains, and separate raw coin and item valuations. Controls, hover details, sort behavior, and final sizing remain design decisions.</footer>
+</main>
+</body>
+</html>

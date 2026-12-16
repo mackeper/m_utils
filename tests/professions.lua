@@ -4,7 +4,7 @@ local globals = { "C_Spell", "C_SpellBook", "IsSpellKnown", "C_Item", "C_CVar", 
     "GetCurrentKeyBoardFocus", "GetNumLootItems", "UnitChannelInfo", "InCombatLockdown",
     "SetOverrideBinding", "SetOverrideBindingClick", "ClearOverrideBindings", "RegisterStateDriver",
     "IsAltKeyDown", "IsControlKeyDown", "IsShiftKeyDown", "CreateFrame",
-    "GetTime", "IsFishingLoot", "GetLootSlotInfo", "GetLootSlotLink", "Auctionator",
+    "GetTime", "IsFishingLoot", "GetLootSlotInfo", "GetLootSlotLink", "Auctionator", "TSM_API",
     "GetCoinTextureString", "GameTooltip", "GetProfessions", "GetProfessionInfo",
     "C_Container", "ItemLocation", "GetLootSourceInfo", "LOOT_ITEM_SELF", "LOOT_ITEM_SELF_MULTIPLE" }
 for _, name in ipairs(globals) do saved[name] = _G[name] end
@@ -44,8 +44,8 @@ local coins = {
     [506] = "5" .. silverIcon .. " 6" .. copperIcon,
     [1265] = "12" .. silverIcon .. " 65" .. copperIcon,
     [6250] = "62" .. silverIcon .. " 50" .. copperIcon,
-    [56250] = "5" .. goldIcon .. " 62" .. silverIcon .. " 50" .. copperIcon,
-    [50000] = "5" .. goldIcon .. " 0" .. silverIcon .. " 0" .. copperIcon,
+    [56250] = "5" .. goldIcon .. " 62" .. silverIcon,
+    [50000] = "5" .. goldIcon .. " 0" .. silverIcon,
 }
 GameTooltip = {
     SetOwner = function(self, owner, anchor) self.owner, self.anchor = owner, anchor end,
@@ -56,7 +56,7 @@ GameTooltip = {
     Show = function(self) self.shown = true end,
     Hide = function(self) self.shown, self.owner = false, nil end,
 }
-Auctionator = nil
+Auctionator, TSM_API = nil, nil
 GetTime = function() return now end
 IsFishingLoot = function() return fishingLoot end
 LOOT_ITEM_SELF, LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %s.", "You receive loot: %sx%d."
@@ -130,9 +130,27 @@ CreateFrame = function(kind, name, parent, template)
 end
 
 local mod, addon = test.reload(nil)
+assert(mod:FormatProfessionMoney(9999) == "99" .. silverIcon .. " 99" .. copperIcon)
+assert(mod:FormatProfessionMoney(10000) == "1" .. goldIcon .. " 0" .. silverIcon)
+assert(mod:FormatProfessionMoney(12345) == "1" .. goldIcon .. " 23" .. silverIcon)
+assert(mod:FormatProfessionMoney(19999, 1) == "1" .. goldIcon .. " 99" .. silverIcon .. "*")
 assert(not mod.enabled and mod.db.fishingKey == nil and not mod.fishingOwner)
 assert(writes == 0 and next(bindings) == nil, "Opted-out module changed keys or settings")
 assert(next(mod._slashKeys) == nil, "Professions registered extra slash commands")
+assert(m_utilsProfessionsFishingTab.text == "Fishing")
+assert(m_utilsProfessionsFishing:IsShown() and m_utilsProfessionsFishingTab.highlighted)
+assert(m_utilsProfessionsEnchantingTab == nil, "Removed disenchant estimate tab is still present")
+assert(m_utilsFishingBind.parent == m_utilsProfessionsFishing)
+m_utilsConfigFrame:Show()
+m_utilsFishingBind.scripts.OnClick()
+assert(mod.capturing)
+m_utilsProfessionsActivityTab.scripts.OnClick()
+assert(not mod.capturing and not m_utilsFishingBind.keyboardEnabled)
+assert(m_utilsProfessionsActivity:IsShown() and not m_utilsProfessionsFishing:IsShown())
+assert(m_utilsProfessionsActivityTab.highlighted and not m_utilsProfessionsFishingTab.highlighted)
+assert(not mod.enabled and mod.db.fishingKey == nil, "Switching profession pages changed settings")
+m_utilsProfessionsFishingTab.scripts.OnClick()
+assert(m_utilsProfessionsFishing:IsShown())
 local function Bind(key)
     m_utilsFishingBind.scripts.OnClick()
     assert(m_utilsFishingBind.keyboardEnabled and not m_utilsFishingBind.propagateKeyboard)
@@ -310,6 +328,7 @@ assert(cvars.SoftTargetInteract == "0" and cvars.SoftTargetInteractRange == "42"
 -- assigning the module's fishing key.
 channel, loot, fishingLoot, lootSlots, bindings = nil, 0, false, {}, {}
 mod, addon = test.reload(nil)
+mod:SetActivityAuctionProvider("auctionator")
 assert(addon:EnableModule(mod))
 mod.activityAutoChecks.fishing:SetChecked(true)
 mod.activityAutoChecks.fishing.scripts.OnClick(mod.activityAutoChecks.fishing)
@@ -324,7 +343,7 @@ now = 100
 test.fire("UNIT_SPELLCAST_CHANNEL_START", "player", "cast-session", 7620)
 local session = mod.activitySession
 assert(session.startedAt == 100 and session.total == 0 and mod.sessionFrame:IsShown())
-assert(mod.sessionFrame:GetWidth() == 350 and mod.sessionScroll:GetWidth() == 312.2)
+assert(mod.sessionFrame:GetWidth() == 320 and mod.sessionScroll:GetWidth() == 282.2)
 assert(mod.sessionFrame:GetEffectiveScale() == 1, "Activity session frame was scaled")
 assert(mod.sessionSkill.text == "Fishing: 10/75 (+0)" and session.startSkills[356] == 10)
 fishingRank, fishingMaximum = 16, 125
@@ -340,16 +359,20 @@ assert(not GameTooltip.shown, "An empty row opened an item tooltip")
 assert(mod.sessionTimer.text == "Elapsed: 0:00")
 assert(mod.sessionItemCount.text == "0")
 assert(mod.sessionVendorValue.text == coins[0])
-local itemHeader = mod.sessionItemCount.point[2]
-local vendorHeader = mod.sessionVendorValue.point[2]
-assert(itemHeader.text == "Item" and vendorHeader.text == "Vendor total")
-assert(mod.sessionItemCount.point[1] == "BOTTOMLEFT" and mod.sessionItemCount.point[3] == "TOPLEFT")
-assert(mod.sessionVendorValue.point[1] == "BOTTOMRIGHT" and mod.sessionVendorValue.point[3] == "TOPRIGHT")
-assert(mod.sessionAuctionValue.point[2] == mod.sessionAuctionHeader)
-assert(mod.sessionAuctionValue.point[1] == "BOTTOMRIGHT" and mod.sessionAuctionValue.point[3] == "TOPRIGHT")
-assert(mod.sessionItemCount.point[5] == 2 and mod.sessionVendorValue.point[5] == 2
-    and mod.sessionAuctionValue.point[5] == 2, "Totals are not aligned above the headers")
+local itemHeader, vendorHeader = mod.sessionItemHeader, mod.sessionVendorHeader
+assert(itemHeader.text == "Items" and vendorHeader.text == "Vendor" and mod.sessionAuctionHeader.text == "AH est.")
+assert(mod.sessionItemCount.point[1] == "TOPLEFT" and mod.sessionVendorValue.point[1] == "TOPLEFT"
+    and mod.sessionAuctionValue.point[1] == "TOPLEFT")
+assert(mod.sessionItemCount.point[2] == 9.8 and mod.sessionVendorValue.point[2] == 84
+    and mod.sessionAuctionValue.point[2] == 158 and mod.sessionGoldValue.point[2] == 232,
+    "Summary values are not in four separate columns")
+assert(mod.sessionItemCount.point[3] == -63 and mod.sessionVendorValue.point[3] == -63
+    and mod.sessionAuctionValue.point[3] == -63
+    and mod.sessionItemCount.point[3] > itemHeader.point[3],
+    "Totals are not directly above the headers on the same row")
 assert(not mod.sessionAuctionValue:IsShown(), "Auction total appeared without Auctionator")
+assert(not mod.sessionAuctionLabel:IsShown() and mod.sessionGoldLabel:IsShown()
+    and mod.sessionGoldValue:IsShown(), "Unavailable AH pricing hid the gold summary")
 assert(not mod.sessionAuctionHover:IsShown() and not mod.sessionRates.auction,
     "AH/hour appeared without Auctionator")
 mod.sessionRateToggle.scripts.OnClick()
@@ -382,7 +405,7 @@ assert(mod.sessionVendorValue.text == coins[506], "Vendor price did not use caug
 assert(mod.sessionItemCount.text == "2")
 local fishRow = mod.sessionRows[1]
 assert(fishRow.name.text == fish and fishRow.quantity.text == "2")
-assert(fishRow:GetWidth() == 312.2 and fishRow.auction.point[2] + fishRow.auction:GetWidth() <= fishRow:GetWidth())
+assert(fishRow:GetWidth() == 282.2 and fishRow.auction.point[2] + fishRow.auction:GetWidth() <= fishRow:GetWidth())
 assert(fishRow.icon.textureID == 133894 and fishRow.icon:IsShown())
 assert(fishRow.vendor.text == coins[506] and not fishRow.auction:IsShown())
 fishRow.scripts.OnEnter(fishRow)

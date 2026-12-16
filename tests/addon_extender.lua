@@ -2,10 +2,10 @@ local test = ...
 local addon, mod, fire = test.addon, test.mod, test.fire
 local saved = {}
 local globals = { "C_Timer", "AcceptGroup", "StaticPopup_FindVisible", "StaticPopup_Hide",
-    "LayerSwap_SwapKey", "LayerSwapPanelSwapButton", "GetTime" }
+    "LayerSwap_SwapKey", "LayerSwapPanelSwapButton", "GetTime", "IsInGroup", "C_PartyInfo" }
 for _, key in ipairs(globals) do saved[key] = _G[key] end
 
-local now, timers, attempts, hidden, dialog = 100, {}, 0, 0, nil
+local now, timers, attempts, hidden, dialog, inGroup, leaveCalls = 100, {}, 0, 0, nil, false, 0
 GetTime = function() return now end
 C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
 StaticPopup_FindVisible = function(which)
@@ -18,6 +18,13 @@ StaticPopup_Hide = function()
     dialog = nil
 end
 AcceptGroup = function() attempts = attempts + 1 end
+IsInGroup = function() return inGroup end
+C_PartyInfo = {
+    LeaveParty = function()
+        leaveCalls = leaveCalls + 1
+        error("LeaveParty must not be called")
+    end,
+}
 local function Flush()
     local pending = timers
     timers = {}
@@ -150,5 +157,46 @@ replacement = {}
 dialog = replacement
 fire("GROUP_JOINED")
 assert(dialog == replacement and hidden == 2, "Replaced popup was hidden on join")
+
+-- Leave-party automation is gone: swaps never call LeaveParty, grouped or not.
+leaveCalls = 0
+inGroup = false
+mod.layerSwapAcceptUntil = nil
+LayerSwap_SwapKey()
+assert(mod.layerSwapAcceptUntil == now + 10, "Ungrouped swap did not open the accept window")
+assert(leaveCalls == 0, "Ungrouped swap called LeaveParty")
+
+inGroup = true
+mod.layerSwapAcceptUntil = nil
+LayerSwap_SwapKey()
+assert(mod.layerSwapAcceptUntil == now + 10, "Grouped swap did not open the accept window")
+assert(not mod.layerSwapLeaving, "Grouped swap tracked a pending leave")
+assert(leaveCalls == 0, "Grouped swap called LeaveParty")
+
+-- GROUP_LEFT neither retries the swap nor reopens the accept window.
+mod.layerSwapAcceptUntil = nil
+inGroup = false
+fire("GROUP_LEFT")
+Flush()
+assert(not mod.layerSwapAcceptUntil, "GROUP_LEFT reopened the accept window")
+assert(leaveCalls == 0, "GROUP_LEFT triggered LeaveParty")
+
+-- Auto-accept still works and joining never schedules a leave.
+mod.layerSwapAcceptUntil = now + 10
+Invite(); Flush()
+assert(dialog and not dialog.inviteAccepted and mod.layerSwapAccepting,
+    "Invite did not open the accept popup")
+fire("GROUP_JOINED")
+assert(not mod.layerSwapAcceptUntil, "Successful join did not close the accept window")
+assert(not mod.layerSwapLeaveToken, "Successful join scheduled a leave")
+inGroup = true
+Flush()
+assert(leaveCalls == 0, "Successful join left the accepted group")
+
+-- A later group join is not left automatically either.
+fire("GROUP_JOINED")
+Flush()
+assert(leaveCalls == 0, "Later group join left the group")
+
 SetOption(false)
 for _, key in ipairs(globals) do _G[key] = saved[key] end

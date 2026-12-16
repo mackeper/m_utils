@@ -632,12 +632,17 @@ function mod:OnEnable()
         self.procIcon:SetPoint("CENTER")
         self.procDisplay:SetScript("OnShow", function()
             local elapsed = 0
-            self.procIcon:SetScale(3)
+            self.procIcon:SetScale(0.5)
             self.procIcon:SetScript("OnUpdate", function(icon, delta)
-                elapsed = math.min(0.25, elapsed + delta)
-                local remaining = 1 - elapsed / 0.25
-                icon:SetScale(1 + 2 * remaining * remaining)
-                if elapsed >= 0.25 then icon:SetScript("OnUpdate", nil) end
+                elapsed = math.min(0.5, elapsed + delta)
+                if elapsed < 0.25 then
+                    local remaining = 1 - elapsed / 0.25
+                    icon:SetScale(3 - 2.5 * remaining * remaining)
+                else
+                    local remaining = (0.5 - elapsed) / 0.25
+                    icon:SetScale(1 + 2 * remaining * remaining)
+                end
+                if elapsed >= 0.5 then icon:SetScript("OnUpdate", nil) end
             end)
         end)
         self.procIcon.glow = self.procIcon:CreateTexture(nil, "OVERLAY")
