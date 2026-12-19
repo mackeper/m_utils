@@ -30,3 +30,4 @@ Modules/ActivityHistory.lua
 Modules/m_navigate.lua
 Modules/m_addon_extender.lua
 Modules/m_action_ring.lua
+Modules/m_gamepad.lua

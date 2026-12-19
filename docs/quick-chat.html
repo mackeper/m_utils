@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>m_gamepad · Quick Chat</title>
+<style>
+  :root { color-scheme: dark; font: 16px system-ui, sans-serif; }
+  body { max-width: 32rem; margin: 3rem auto; padding: 0 1rem; }
+  h2 { margin: 0; }
+  button, select { font: inherit; }
+  button {
+    background: #27231d;
+    color: #fff3d4;
+    border: 1px solid #6b5638;
+    border-radius: .4rem;
+    padding: .6rem .8rem;
+    cursor: pointer;
+  }
+  dialog {
+    box-sizing: border-box;
+    width: min(30rem, calc(100% - 2rem));
+    background: #161410;
+    border: 1px solid #ae864d;
+    border-radius: .75rem;
+    padding: 1.2rem;
+  }
+  dialog::backdrop { background: #000a; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+  .grid button { min-height: 3.5rem; }
+  .grid button:focus { outline: 2px solid #ffcf6a; outline-offset: -2px; }
+  .hint { color: #bfb6a4; font-size: .875rem; }
+  .action { display: flex; align-items: center; gap: .5rem; }
+  .chat-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 1px solid #ae864d;
+    border-radius: .4rem;
+    background: #27231d;
+    font-size: 1.4rem;
+    cursor: grab;
+  }
+  .targets { display: flex; gap: .5rem; flex-wrap: wrap; }
+  .target { min-width: 7rem; min-height: 3rem; border-style: dashed; }
+  .target.drag-over { border-color: #ffcf6a; background: #493c27; }
+</style>
+
+<main>
+  <h1>m_gamepad</h1>
+  <p>
+    <label for="group">Preview group:</label>
+    <select id="group">
+      <option>Solo</option>
+      <option selected>Party</option>
+      <option>Raid</option>
+    </select>
+  </p>
+
+  <div class="action">
+    <button id="open" type="button" aria-haspopup="dialog">Quick Chat</button>
+    <span class="chat-icon" draggable="true" role="img"
+      aria-label="Quick Chat icon, drag to a slot">💬</span>
+  </div>
+  <p class="hint">Drag the chat icon to a slot, or select a slot to assign it.</p>
+  <div class="targets" aria-label="Assignment preview">
+    <button class="target" type="button" data-label="Action bar">Action bar<br>Empty</button>
+    <button class="target" type="button" data-label="Gamepad button">Gamepad button<br>Empty</button>
+  </div>
+  <p class="hint">Assignment is a visual preview, not a real WoW binding.</p>
+  <p id="preview" role="status"></p>
+</main>
+
+<dialog id="picker" aria-labelledby="title">
+  <h2 id="title">Quick Chat</h2>
+  <p>Send to: <strong id="channel"></strong></p>
+
+  <div class="grid">
+    <button autofocus>Hello!</button>
+    <button>Thanks!</button>
+    <button>Well played!</button>
+    <button>Ready!</button>
+    <button>One moment</button>
+    <button>Need help!</button>
+    <button>On my way!</button>
+    <button>Out of mana</button>
+    <button>Goodbye!</button>
+  </div>
+
+  <p class="hint">D-pad: Move · A: Send · B: Back</p>
+  <form method="dialog"><button>Back</button></form>
+</dialog>
+
+<script>
+  const picker = document.querySelector('#picker');
+  const group = document.querySelector('#group');
+  const presets = [...picker.querySelectorAll('.grid button')];
+  const channel = () => group.value === 'Solo' ? 'Say' : group.value;
+  const icon = document.querySelector('.chat-icon');
+
+  icon.addEventListener('dragstart', (event) => {
+    event.dataTransfer.setData('text/plain', 'quick-chat');
+    event.dataTransfer.effectAllowed = 'copy';
+  });
+
+  for (const target of document.querySelectorAll('.target')) {
+    const assign = () => {
+      target.textContent = `${target.dataset.label}: 💬 Quick Chat`;
+      document.querySelector('#preview').textContent =
+        `Preview: Quick Chat assigned to ${target.dataset.label}.`;
+    };
+    target.addEventListener('click', assign);
+    target.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      target.classList.add('drag-over');
+    });
+    target.addEventListener('dragleave', () => target.classList.remove('drag-over'));
+    target.addEventListener('drop', (event) => {
+      event.preventDefault();
+      target.classList.remove('drag-over');
+      if (event.dataTransfer.getData('text/plain') === 'quick-chat') assign();
+    });
+  }
+
+  document.querySelector('#open').addEventListener('click', () => {
+    document.querySelector('#channel').textContent = channel();
+    picker.showModal();
+    presets[0].focus();
+  });
+
+  for (const preset of presets) {
+    preset.addEventListener('click', () => {
+      picker.close();
+      document.querySelector('#preview').textContent =
+        `Preview: [${channel()}] ${preset.textContent}`;
+    });
+  }
+
+  const directions = {
+    ArrowUp: [-1, 0],
+    ArrowDown: [1, 0],
+    ArrowLeft: [0, -1],
+    ArrowRight: [0, 1]
+  };
+
+  picker.addEventListener('keydown', (event) => {
+    const direction = directions[event.key];
+    const index = presets.indexOf(document.activeElement);
+    if (!direction || index < 0) return;
+
+    event.preventDefault();
+    const [dy, dx] = direction;
+    const row = Math.floor(index / 3) + dy;
+    const col = index % 3 + dx;
+    if (row >= 0 && row < 3 && col >= 0 && col < 3) {
+      presets[row * 3 + col].focus();
+    }
+  });
+</script>

@@ -946,11 +946,11 @@ for line in io.lines("m_utils.toc") do
     if path then load(path) end
 end
 assert(perCharacterVariables and accountVariables, "Character settings or shared flight data are not declared")
-assert(#m_utils:GetModules() == 11 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
+assert(#m_utils:GetModules() == 12 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
     and m_utils:GetModule("m_aggro") and m_utils:GetModule("m_stats") and m_utils:GetModule("m_userinterface")
     and m_utils:GetModule("m_flight") and m_utils:GetModule("m_macro") and m_utils:GetModule("m_professions")
     and m_utils:GetModule("m_navigate") and m_utils:GetModule("m_addon_extender")
-    and m_utils:GetModule("m_action_ring"))
+    and m_utils:GetModule("m_action_ring") and m_utils:GetModule("m_gamepad"))
 assert(not m_utils:GetModule("Example"), "Example template loaded in production")
 -- These behavior tests explicitly exercise saved opt-outs; defaults are
 -- checked separately below without activating APIs before their mocks exist.
@@ -978,6 +978,8 @@ assert(m_utilsConfigTab8.text == "m_professions")
 assert(m_utilsConfigTab9.text == "m_navigate")
 assert(m_utilsConfigTab10.text == "m_addon_extender")
 assert(m_utilsConfigTab11.text == "m_action_ring")
+assert(m_utilsConfigTab12.text == "m_gamepad")
+assert(loadfile("tests/gamepad.lua"))({ mod = m_utils:GetModule("m_gamepad"), addon = m_utils })
 assert(loadfile("tests/addon_extender.lua"))({
     addon = m_utils, mod = m_utils:GetModule("m_addon_extender"), fire = fire,
 })

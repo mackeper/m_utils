@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="MUTILS_QUICK_CHAT" header="MUTILS_GAMEPAD">
+        local mod = m_utils and m_utils:GetModule("m_gamepad"); if mod then mod:ToggleQuickChat() end
+    </Binding>
+</Bindings>
