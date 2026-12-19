@@ -89,6 +89,25 @@ m_utilsBuffConditionClose.scripts.OnClick()
 assert(mod:SaveConditionSettings(19740, nil, { enabled = false, expression = "" }, true))
 assert(mod.partyDisplay:IsShown())
 
+-- Action bar page conditions also refresh party reminders on page changes.
+do
+    local oldGetActionBarPage = GetActionBarPage
+    local page = 1
+    GetActionBarPage = function() return page end
+    assert(mod:SaveConditionSettings(19740, nil,
+        { enabled = true, expression = "ActionBarPage(2)" }, true))
+    assert(not mod.partyDisplay:IsShown(), "Nonmatching action bar page showed a party reminder")
+    page = 2
+    fire("ACTIONBAR_PAGE_CHANGED")
+    assert(mod.partyDisplay:IsShown(), "Action bar page change did not refresh party reminders")
+    page = 1
+    fire("ACTIONBAR_PAGE_CHANGED")
+    assert(not mod.partyDisplay:IsShown(), "Nonmatching action bar page refreshed party reminders")
+    assert(mod:SaveConditionSettings(19740, nil, { enabled = false, expression = "" }, true))
+    GetActionBarPage = oldGetActionBarPage
+end
+assert(mod.partyDisplay:IsShown())
+
 partyAuras.party2[2] = aura(19740, "Blessing of Might")
 fire("UNIT_AURA", "party2")
 assert(not mod.partyDisplay:IsShown(), "A party aura update was ignored")

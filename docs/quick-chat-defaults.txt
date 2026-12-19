@@ -1,0 +1,66 @@
+Quick Chat and emote defaults
+=============================
+
+These are curated, useful defaults, not a statistically ranked top 15:
+the sources do not publish usage counts. Players can customize both lists.
+
+Quick Chat messages
+-------------------
+ 1. Hello!
+ 2. Thanks!
+ 3. Invite, please!
+ 4. Ready!
+ 5. One moment
+ 6. Need help!
+ 7. On my way!
+ 8. Out of mana
+ 9. Goodbye!
+10. Please wait!
+11. Pulling now!
+12. Watch out!
+13. Can someone resurrect me?
+14. Sorry!
+15. Well played!
+
+Emotes (button label | WoW emote token)
+--------------------------------------
+ 1. Wave           | WAVE
+ 2. Cheer          | CHEER
+ 3. Thank          | THANK
+ 4. Dance          | DANCE
+ 5. Laugh          | LAUGH
+ 6. Bow            | BOW
+ 7. Point          | POINT
+ 8. Salute         | SALUTE
+ 9. Goodbye        | BYE
+10. Nod            | NOD
+11. No             | NO
+12. Apologize      | APOLOGIZE
+13. Congratulations | CONGRATULATE
+14. Shrug          | SHRUG
+15. Kiss           | KISS
+
+Selection notes
+---------------
+The messages cover greetings, invites, readiness, waiting, mana, pulling,
+warnings, assistance, resurrection, apologies, and good sportsmanship.
+Emotes cover greetings, thanks, celebration, agreement, disagreement,
+apologies, gestures, and goodbyes. The emote list documents the token
+used by the addon, which can differ from a slash alias: /goodbye uses BYE.
+
+Sources, accessed 2026-12-19
+---------------------------
+WoW Classic dungeon etiquette: wait for healers and watch their mana:
+https://us.forums.blizzard.com/en/wow/t/dungeon-etiquette/998941
+
+WoW Classic PUG guide: tank pulls, target selection, and crowd control:
+https://us.forums.blizzard.com/en/wow/t/pug-dungeon-guide/144572/4
+
+WoW player glossary: OOM means out of mana; TY means thank you:
+https://us.forums.blizzard.com/en/wow/t/what-is-ptr-and-how-about-a-glossary/97130/10
+
+Warcraft Wiki emote token and slash-command list:
+https://warcraft.wiki.gg/wiki/API_DoEmote
+
+Forever emote API:
+https://warcraft.wiki.gg/wiki/API_C_ChatInfo.PerformEmote

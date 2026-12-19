@@ -13,7 +13,9 @@ local saved = {
 }
 local chatInfo = saved.C_ChatInfo or {}
 local savedSend = chatInfo.SendChatMessage
+local savedPerformEmote = chatInfo.PerformEmote
 local sent = {}
+local performed = {}
 local inRaid, inGroup, inCombat = false, false, false
 local accountMacros, characterMacros, created, picked = {}, {}, {}, {}
 local createMode = "success"
@@ -21,6 +23,9 @@ local createMode = "success"
 C_ChatInfo = chatInfo
 C_ChatInfo.SendChatMessage = function(message, channel, language, target)
     sent[#sent + 1] = { message = message, channel = channel, language = language, target = target }
+end
+C_ChatInfo.PerformEmote = function(token)
+    performed[#performed + 1] = token
 end
 IsInRaid = function() return inRaid end
 IsInGroup = function() return inGroup end
@@ -99,6 +104,12 @@ local function Run()
     mod:ToggleQuickChat()
     assert(mod.display:IsShown(), "ToggleQuickChat did not open Quick Chat")
     assert(mod.selected == 1, "Selection must start at index 1 when opened")
+    assert(#mod.buttons == 15 and mod.selectedText == nil, "Message grid did not use 15 buttons without a preview")
+    for _, button in ipairs(mod.buttons) do
+        assert(button:IsShown() and -button.point[3] + button.height <= mod.display.height - 35,
+            "A default message button did not fit above the controls")
+    end
+    assert(not mod.previousPage:IsShown() and not mod.nextPage:IsShown())
     assert(mod.channelLabel and mod.channelLabel.text == "SAY", "Solo Quick Chat must open on SAY")
     assert(CycleTarget() == "PARTY", "First Y did not select PARTY")
     assert(CycleTarget() == "RAID", "Second Y did not select RAID")
@@ -265,7 +276,7 @@ local function Run()
         and sent[1].target:lower() == "dave", "Second whisper target was not used")
     assert(not mod.display:IsShown())
 
-    -- 3x3 movement clamps at every edge and corner.
+    -- Movement traverses five default rows and clamps at every edge.
     mod:ToggleQuickChat()
     assert(mod.display:IsShown())
     assert(mod.selected == 1, "Selection must start at index 1 when opened")
@@ -280,7 +291,15 @@ local function Run()
     mod:MoveSelection(0, 1)
     assert(mod.selected == 9)
     mod:MoveSelection(0, 1)
-    assert(mod.selected == 9, "Selection moved past bottom edge")
+    assert(mod.selected == 12)
+    mod:MoveSelection(0, 1)
+    assert(mod.selected == 15)
+    mod:MoveSelection(0, 1)
+    assert(mod.selected == 15, "Selection moved past bottom edge")
+    mod:MoveSelection(0, -1)
+    assert(mod.selected == 12)
+    mod:MoveSelection(0, -1)
+    assert(mod.selected == 9)
     mod:MoveSelection(0, -1)
     assert(mod.selected == 6)
     mod:MoveSelection(0, -1)
@@ -294,7 +313,7 @@ local function Run()
     mod:MoveSelection(-1, 0)
     assert(mod.selected == 1, "Selection moved past left edge")
     mod:MoveSelection(99, 99)
-    assert(mod.selected == 9)
+    assert(mod.selected == 15)
     mod:MoveSelection(-99, -99)
     assert(mod.selected == 1)
 
@@ -469,9 +488,11 @@ local function RunCustomPresets()
 
     local ok, err = pcall(function()
         local defaults = {
-            "Hello!", "Thanks!", "Well played!",
+            "Hello!", "Thanks!", "Invite, please!",
             "Ready!", "One moment", "Need help!",
             "On my way!", "Out of mana", "Goodbye!",
+            "Please wait!", "Pulling now!", "Watch out!",
+            "Can someone resurrect me?", "Sorry!", "Well played!",
         }
         local function Snapshot()
             local copy = {}
@@ -624,8 +645,7 @@ local function RunCustomPresets()
         if mod.display:IsShown() then mod:ToggleQuickChat() end
         assert(not mod.display:IsShown())
 
-        -- More than nine messages: the grid keeps three columns and at most
-        -- three rows while D-pad selection remains absolute.
+        -- Eleven messages fit in the five-row grid, including a partial row.
         for i = 1, 11 do
             assert(mod:AddPreset(string.format("Preset %02d", i)) == true)
         end
@@ -633,8 +653,8 @@ local function RunCustomPresets()
         mod:ToggleQuickChat()
         assert(mod.selected == 1, "Eleven presets did not open on index 1")
         local grid = GridButtons()
-        assert(#grid <= 9, "Grid showed more than three rows at once: " .. #grid)
-        assert(#grid == 9, "Grid did not show three full rows: " .. #grid)
+        assert(#grid == 11, "Grid did not show all eleven messages: " .. #grid)
+        assert(not mod.previousPage:IsShown() and not mod.nextPage:IsShown())
         local xPositions, yPositions, xs, ys = {}, {}, 0, 0
         for _, button in ipairs(grid) do
             local numbers = {}
@@ -651,7 +671,7 @@ local function RunCustomPresets()
             if not yPositions[y] then yPositions[y] = true; ys = ys + 1 end
         end
         assert(xs == 3, "Grid must use three columns, got " .. xs)
-        assert(ys == 3, "Grid must show three rows at a time, got " .. ys)
+        assert(ys == 4, "Eleven messages must occupy four rows, got " .. ys)
 
         mod:MoveSelection(2, 0)
         assert(mod.selected == 3, "Right movement from index 1 failed")
@@ -682,7 +702,7 @@ local function RunCustomPresets()
             .. tostring(mod.selected))
         mod:MoveSelection(0, -99)
         assert(mod.selected == 2, "Moving to the top row landed on " .. tostring(mod.selected))
-        assert(#GridButtons() <= 9, "Grid showed more than three rows after navigation")
+        assert(#GridButtons() == 11, "Grid did not retain all eleven messages after navigation")
 
         mod:ToggleQuickChat()
         assert(not mod.display:IsShown())
@@ -705,7 +725,10 @@ local function RunCustomPresets()
             "Custom preset send did not use SAY")
         assert(not mod.display:IsShown())
 
-        -- Page buttons move the visible grid and map clicks to displayed messages.
+        -- More than fifteen messages use page buttons and preserve click mapping.
+        for i = 12, 17 do
+            assert(mod:AddPreset(string.format("Preset %02d", i)) == true)
+        end
         local function HighlightedLabel()
             local label, count = nil, 0
             for _, button in ipairs(GridButtons()) do
@@ -724,12 +747,13 @@ local function RunCustomPresets()
         end
         mod:ToggleQuickChat()
         assert(mod.display:IsShown() and mod.selected == 1)
+        assert(#GridButtons() == 15 and mod.previousPage:IsShown() and mod.nextPage:IsShown())
         mod.nextPage.scripts.OnClick()
-        assert(mod.selected == 10, "Next page did not move selection, got "
+        assert(mod.selected == 16, "Next page did not move selection, got "
             .. tostring(mod.selected))
-        assert(HasLabel("Preset 04") and HasLabel("Preset 11") and not HasLabel("Preset 01"),
-            "Next page did not show the lower three rows")
-        assert(HighlightedLabel() == "Preset 10",
+        assert(HasLabel("Preset 04") and HasLabel("Preset 17") and not HasLabel("Preset 01"),
+            "Next page did not show the lower rows")
+        assert(HighlightedLabel() == "Preset 16",
             "Next page did not highlight the selected visible message")
         local visibleButton = FindVisibleButton("Preset 08")
         assert(visibleButton, "Preset 08 was not visible after paging")
@@ -744,13 +768,13 @@ local function RunCustomPresets()
 
         mod:ToggleQuickChat()
         mod.nextPage.scripts.OnClick()
-        assert(mod.selected == 10 and HighlightedLabel() == "Preset 10")
+        assert(mod.selected == 16 and HighlightedLabel() == "Preset 16")
         mod.previousPage.scripts.OnClick()
         assert(mod.selected == 1, "Previous page did not move selection, got "
             .. tostring(mod.selected))
-        assert(HasLabel("Preset 01") and HasLabel("Preset 09")
-            and not HasLabel("Preset 10") and not HasLabel("Preset 11"),
-            "Previous page did not show the upper three rows")
+        assert(HasLabel("Preset 01") and HasLabel("Preset 15")
+            and not HasLabel("Preset 16") and not HasLabel("Preset 17"),
+            "Previous page did not show the upper five rows")
         assert(HighlightedLabel() == "Preset 01",
             "Previous page did not highlight the selected visible message")
         mod:ToggleQuickChat()
@@ -987,9 +1011,361 @@ local function RunCustomPresets()
     if not ok then error(err, 0) end
 end
 
+local function RunEmoteGrid()
+    local oldPresets = mod.db.presets
+    local ok, err = pcall(function()
+        mod.db.presets = { "One", "Two", "Three" }
+        assert(addon:EnableModule("m_gamepad", true))
+        inRaid, inGroup = false, false
+        sent, performed = {}, {}
+        mod:ToggleQuickChat()
+        assert(mod.activeGrid == "messages" and mod.selected == 1)
+        assert(mod:HandlePadButton("PAD4") == false and mod.channel == "PARTY")
+        mod:MoveSelection(1, 0)
+        assert(mod:HandlePadButton("PADRSHOULDER") == false)
+        assert(mod.activeGrid == "emotes" and mod.selected == 2)
+        assert(#mod.buttons == 15 and mod.buttons[1]:GetText() == "Wave"
+            and mod.buttons[15]:GetText() == "Kiss" and mod.buttons[15]:IsShown())
+        assert(not mod.previousPage:IsShown() and not mod.nextPage:IsShown())
+        assert(mod.channelLabel:GetText() == "Emotes use your current target")
+        assert(mod:HandlePadButton("PAD4") == false and mod.channel == "PARTY",
+            "Y changed the chat destination on the emote grid")
+        assert(#sent == 0 and #performed == 0, "Switching grids performed an action")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false)
+        assert(mod.activeGrid == "messages" and mod.selected == 2 and mod.channel == "PARTY")
+        assert(mod.buttons[2]:GetText() == "Two")
+        mod:HandlePadButton("PAD1")
+        assert(#sent == 1 and sent[1].message == "Two" and sent[1].channel == "PARTY",
+            "Switching grids changed the selected message or chat destination")
+        sent = {}
+        mod:ToggleQuickChat()
+        assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "emotes")
+        assert(mod:HandlePadButton("PAD2") == false and not mod.display:IsShown())
+        assert(#sent == 0 and #performed == 0, "Cancelling performed an emote")
+
+        local names = { "Wave", "Cheer", "Thank", "Dance", "Laugh", "Bow", "Point", "Salute", "Goodbye",
+            "Nod", "No", "Apologize", "Congratulations", "Shrug", "Kiss" }
+        local tokens = { "WAVE", "CHEER", "THANK", "DANCE", "LAUGH", "BOW", "POINT", "SALUTE", "BYE",
+            "NOD", "NO", "APOLOGIZE", "CONGRATULATE", "SHRUG", "KISS" }
+        for i, token in ipairs(tokens) do
+            mod:ToggleQuickChat()
+            assert(mod.activeGrid == "messages", "Opening did not reset the message grid")
+            mod:HandlePadButton("PADRSHOULDER")
+            mod:MoveSelection((i - 1) % 3, math.floor((i - 1) / 3))
+            local visibleButton = mod.buttons[i - mod.firstRow * 3]
+            assert(mod.selected == i and visibleButton:GetText() == names[i])
+            if i == 9 then
+                visibleButton.scripts.OnClick(visibleButton)
+            else
+                assert(mod:HandlePadButton("PAD1") == false)
+            end
+            assert(not mod.display:IsShown() and #performed == i and performed[i] == token)
+            assert(#sent == 0, "Emote sent a chat preset")
+        end
+
+        mod.db.presets = {}
+        mod:ToggleQuickChat()
+        assert(mod.selected == nil)
+        mod:HandlePadButton("PADRSHOULDER")
+        assert(mod.activeGrid == "emotes" and mod.selected == 1)
+        mod:HandlePadButton("PADLSHOULDER")
+        assert(mod.activeGrid == "messages" and mod.selected == nil)
+        mod:HandlePadButton("PAD2")
+
+        mod.db.presets = {}
+        for i = 1, 12 do mod.db.presets[i] = "Message " .. i end
+        mod:ToggleQuickChat()
+        mod:MoveSelection(0, 3)
+        assert(mod.selected == 10)
+        mod:HandlePadButton("PADRSHOULDER")
+        assert(mod.activeGrid == "emotes" and mod.selected == 10, "Switching changed a valid selection")
+        mod:MoveSelection(99, 99)
+        assert(mod.selected == 15)
+        mod:HandlePadButton("PADLSHOULDER")
+        assert(mod.activeGrid == "messages" and mod.selected == 12, "Switching did not clamp the selection")
+        mod:HandlePadButton("PAD2")
+    end)
+    if mod.display and mod.display:IsShown() then mod.display:Hide() end
+    mod.db.presets = oldPresets
+    mod.activeGrid = "messages"
+    addon:DisableModule("m_gamepad", true)
+    if not ok then error(err, 0) end
+end
+
+local function RunEditableEmotes()
+    local oldEmotes, oldPresets = mod.db.emotes, mod.db.presets
+    local ok, err = pcall(function()
+        mod.db.emotes = nil
+        assert(addon:EnableModule("m_gamepad", true))
+        assert(#mod.db.emotes == 15 and mod.db.emotes[1].token == "WAVE"
+            and mod.db.emotes[9].token == "BYE" and mod.db.emotes[15].token == "KISS",
+            "Default emotes were not initialized")
+        mod.db.emotes = {}
+        mod.db.presets = { "Message one", "Message two" }
+        mod:SelectEditorGrid("messages")
+        mod.editIndex = 2
+        mod:RefreshPresetEditor()
+        mod.emoteEditorTab.scripts.OnClick()
+        assert(mod.editorGrid == "emotes" and mod.editIndex == nil)
+        assert(mod.presetPosition:GetText() == "No emotes" and mod.emoteTokenEdit:IsShown())
+        assert(not mod:AddEmote("", "WAVE"))
+        assert(not mod:AddEmote("Wave", ""))
+        assert(not mod:AddEmote("Wave", "/wave now"))
+        assert(not mod:AddEmote("Wave", string.rep("x", 65)))
+        assert(#mod.db.emotes == 0, "Invalid emotes changed the list")
+
+        mod.presetEdit:SetText("My wave")
+        mod.emoteTokenEdit:SetText(" /wave ")
+        mod.addPresetButton.scripts.OnClick()
+        assert(#mod.db.emotes == 1 and mod.db.emotes[1].name == "My wave"
+            and mod.db.emotes[1].token == "WAVE")
+        assert(mod.editorButtons[1]:GetText() == "My wave" and mod.editorButtons[1].highlighted)
+        mod.presetEdit:SetText("Farewell")
+        mod.emoteTokenEdit:SetText("/goodbye")
+        mod.savePresetButton.scripts.OnClick()
+        assert(mod.db.emotes[1].name == "Farewell" and mod.db.emotes[1].token == "BYE")
+        assert(mod.editorButtons[1]:GetText() == "Farewell")
+        assert(not mod:UpdateEmote(0, "Invalid", "WAVE") and not mod:RemoveEmote(2))
+
+        mod.messageEditorTab.scripts.OnClick()
+        assert(mod.editorGrid == "messages" and mod.editIndex == 2
+            and mod.presetEdit:GetText() == "Message two" and not mod.emoteTokenEdit:IsShown())
+        mod.emoteEditorTab.scripts.OnClick()
+        assert(mod.editIndex == 1 and mod.presetEdit:GetText() == "Farewell"
+            and mod.emoteTokenEdit:GetText() == "BYE")
+        mod.removePresetButton.scripts.OnClick()
+        assert(#mod.db.emotes == 0 and mod.editIndex == nil)
+
+        performed = {}
+        mod:ToggleQuickChat()
+        mod:HandlePadButton("PADRSHOULDER")
+        assert(mod.activeGrid == "emotes" and mod.selected == nil)
+        mod:HandlePadButton("PAD1")
+        assert(#performed == 0 and mod.display:IsShown(), "Empty emote grid performed an action")
+        mod:HandlePadButton("PAD2")
+        for i = 1, 17 do
+            assert(mod:AddEmote("Custom " .. i, "TOKEN_" .. i))
+        end
+        mod:ToggleQuickChat()
+        mod:HandlePadButton("PADRSHOULDER")
+        mod:MoveSelection(99, 99)
+        assert(mod.selected == 17 and mod.firstRow == 1 and mod.buttons[14]:GetText() == "Custom 17")
+        mod:HandlePadButton("PAD1")
+        assert(#performed == 1 and performed[1] == "TOKEN_17")
+        assert(addon:DisableModule("m_gamepad", true))
+        assert(addon:EnableModule("m_gamepad", true))
+        assert(#mod.db.emotes == 17 and mod.db.emotes[17].token == "TOKEN_17",
+            "Emotes did not survive disable and enable")
+        assert(mod.db.presets[2] == "Message two", "Editing emotes changed message presets")
+        mod.db.emotes = {}
+        assert(addon:DisableModule("m_gamepad", true))
+        assert(addon:EnableModule("m_gamepad", true))
+        assert(#mod.db.emotes == 0, "Empty emote list was replaced by defaults")
+    end)
+    if mod.display and mod.display:IsShown() then mod.display:Hide() end
+    addon:DisableModule("m_gamepad", true)
+    mod.db.emotes, mod.db.presets = oldEmotes, oldPresets
+    mod:SelectEditorGrid("messages")
+    mod:RefreshPresetEditor()
+    if not ok then error(err, 0) end
+end
+
+local function RunQuestList()
+    local oldQuestLog, oldGetQuestLink = C_QuestLog, GetQuestLink
+    local oldPresets = mod.db.presets
+    local entries = {
+        { isHeader = true, title = "Collapsed zone", isCollapsed = true },
+        { questID = 101, title = "First quest", level = 12 },
+        { questID = 202, title = "Hidden quest", isHidden = true, level = 17 },
+        { questID = 303, title = "Third quest", level = 0 },
+        { questID = 404, title = "Fourth quest" },
+        { questID = 505, title = "Fifth quest" },
+    }
+    local links = {}
+    local requested = {}
+    local objectives = {
+        [101] = {
+            { text = "Wolves slain: 2/8", finished = false },
+            { text = "Report to the captain", finished = true },
+        },
+        [303] = {},
+        [404] = {},
+    }
+    for i = 1, 9 do
+        objectives[404][i] = { text = "Objective " .. i .. ": 0/1", finished = false }
+    end
+    for _, info in ipairs(entries) do
+        if info.questID then links[info.questID] = "|Hquest:" .. info.questID .. "|h[" .. info.title .. "]|h" end
+    end
+    C_QuestLog = {
+        GetNumQuestLogEntries = function() return #entries, #entries - 1 end,
+        GetInfo = function(index) return entries[index] end,
+        GetQuestObjectives = function(questID) return objectives[questID] end,
+    }
+    GetQuestLink = function(questID) return links[questID] end
+    local ok, err = pcall(function()
+        mod.db.presets = { "One", "Two", "Three" }
+        assert(addon:EnableModule("m_gamepad", true))
+        inRaid, inGroup = false, false
+        sent, performed = {}, {}
+        mod:ToggleQuickChat()
+        assert(mod.activeGrid == "messages")
+        mod:HandlePadButton("PADRSHOULDER")
+        assert(mod.activeGrid == "emotes")
+        mod:HandlePadButton("PADRSHOULDER")
+        assert(mod.activeGrid == "quests" and #mod.quests == 5 and mod.selected == 1)
+        assert(mod.quests[1].id == 101 and mod.quests[2].id == 202,
+            "Quest headers were included or a hidden quest was skipped")
+        assert(mod.questButtons[1]:IsShown() and mod.questButtons[1]:GetText() == "[12] First quest")
+        assert(mod.questButtons[2]:GetText() == "[17] Hidden quest")
+        assert(mod.questButtons[3]:GetText() == "Third quest", "Unknown quest level was shown")
+        assert(mod.questObjectivesScroll:IsShown() and mod.questObjectivesText:GetText()
+            == "[ ] Wolves slain: 2/8\n[x] Report to the captain", "Quest objectives were not displayed")
+        assert(not mod.buttons[1]:IsShown(), "Quest tab showed the message grid")
+        assert(mod.previousPage:IsShown() and mod.nextPage:IsShown())
+        assert(#sent == 0 and #performed == 0, "Opening quest list sent an action")
+        mod:HandlePadButton("PADDDOWN")
+        assert(mod.selected == 2)
+        assert(mod.questObjectivesText:GetText() == "Objectives unavailable.")
+        C_QuestLog.RequestLoadQuestByID = function(questID) requested[#requested + 1] = questID end
+        mod:RefreshSelection()
+        mod:RefreshSelection()
+        assert(#requested == 1 and requested[1] == 202
+            and mod.questObjectivesText:GetText() == "Loading objectives...",
+            "Missing objective data was not requested once")
+        objectives[202] = { { text = "Items collected: 1/4", finished = false } }
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_DATA_LOAD_RESULT", 202, true)
+        assert(mod.questObjectivesText:GetText() == "[ ] Items collected: 1/4",
+            "Loaded quest data did not refresh the objectives")
+        mod:HandlePadButton("PADDDOWN")
+        assert(mod.questObjectivesText:GetText() == "No objectives listed.")
+        assert(#requested == 1, "An empty objective list caused an unnecessary data request")
+        mod:HandlePadButton("PADDDOWN")
+        assert(mod.selected == 4 and mod.questOffset == 1 and mod.questButtons[3].questIndex == 4)
+        mod:HandlePadButton("PADDRIGHT")
+        assert(mod.selected == 4 and mod.questObjectivesScroll:GetVerticalScroll() > 0,
+            "Horizontal input did not scroll objectives without moving the quest list")
+        mod:HandlePadButton("PADDLEFT")
+        assert(mod.questObjectivesScroll:GetVerticalScroll() == 0)
+        mod:HandlePadButton("PADDUP")
+        assert(mod.selected == 3 and mod.questObjectivesText:GetText() == "No objectives listed.")
+        objectives[303] = { { text = "Supplies gathered: 3/3", finished = true } }
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_LOG_UPDATE")
+        assert(mod.questObjectivesText:GetText() == "[x] Supplies gathered: 3/3",
+            "Quest update did not refresh objective progress")
+        mod.questButtons[1].scripts.OnEnter(mod.questButtons[1])
+        assert(mod.selected == mod.questButtons[1].questIndex and #sent == 0,
+            "Hovering a quest did not select it without sending")
+        mod:HandlePadButton("PADDDOWN")
+
+        -- Reordering the log must keep the same quest selected, not the same index.
+        local selected = mod.quests[mod.selected].id
+        entries = {
+            { questID = 505, title = "Fifth quest" },
+            { questID = 101, title = "First quest" },
+            { questID = 202, title = "Hidden quest", isHidden = true },
+            { questID = 303, title = "Third quest" },
+            { questID = 404, title = "Fourth quest" },
+        }
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_LOG_UPDATE")
+        assert(mod.quests[mod.selected].id == selected and mod.selected == 4,
+            "Quest update lost the selected quest identity")
+        table.remove(entries, 4)
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_LOG_UPDATE")
+        assert(mod.selected == nil and mod.questNeedsSelection,
+            "Removing a selected quest silently selected another")
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_LOG_UPDATE")
+        assert(mod.selected == nil and mod.questNeedsSelection,
+            "A later quest update silently selected another quest")
+        mod:HandlePadButton("PAD1")
+        assert(#sent == 0 and mod.display:IsShown(), "Removed quest caused a send")
+        mod:HandlePadButton("PADDDOWN")
+        assert(mod.selected == 1 and mod.quests[1].id == 505)
+        assert(mod.questObjectivesText:GetText() == "Loading objectives...")
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_DATA_LOAD_RESULT", 505, false)
+        assert(mod.questObjectivesText:GetText() == "Objectives unavailable.",
+            "Failed quest data request did not report unavailable objectives")
+
+        -- A missing link must never send a fallback or close the list.
+        links[505] = nil
+        mod:HandlePadButton("PAD1")
+        assert(#sent == 0 and mod.display:IsShown(), "Missing link was sent or closed the list")
+        links[505] = "|Hquest:505|h[Fifth quest]|h"
+        mod:RememberWhisper("Alice")
+        mod:HandlePadButton("PAD4")
+        mod:HandlePadButton("PAD4")
+        mod:HandlePadButton("PAD4")
+        assert(mod.channel == "WHISPER" and mod.recipient == "Alice")
+        mod:HandlePadButton("PAD1")
+        assert(#sent == 1 and sent[1].message == links[505] and sent[1].channel == "WHISPER"
+            and sent[1].target == "Alice" and not mod.display:IsShown())
+        assert(#performed == 0, "Quest selection performed an emote")
+
+        -- Mouse clicks send the exact selected quest to the current group channel.
+        sent = {}
+        inRaid, inGroup = false, true
+        mod:ToggleQuickChat()
+        mod:HandlePadButton("PADLSHOULDER")
+        assert(mod.activeGrid == "quests")
+        mod.questButtons[2].scripts.OnClick(mod.questButtons[2])
+        assert(#sent == 1 and sent[1].message == links[101] and sent[1].channel == "PARTY")
+        assert(not mod.display:IsShown())
+
+        sent = {}
+        inRaid, inGroup = true, true
+        mod:ToggleQuickChat()
+        mod:HandlePadButton("PADLSHOULDER")
+        mod:HandlePadButton("PAD1")
+        assert(#sent == 1 and sent[1].message == links[505] and sent[1].channel == "RAID")
+        sent = {}
+        inRaid, inGroup = false, false
+        mod:ToggleQuickChat()
+        mod:HandlePadButton("PADLSHOULDER")
+        mod:HandlePadButton("PAD1")
+        assert(#sent == 1 and sent[1].message == links[505] and sent[1].channel == "SAY")
+
+        entries = {}
+        sent = {}
+        mod:ToggleQuickChat()
+        mod:HandlePadButton("PADLSHOULDER")
+        assert(mod.activeGrid == "quests" and #mod.quests == 0 and mod.selected == nil)
+        mod:HandlePadButton("PAD1")
+        assert(#sent == 0 and mod.display:IsShown(), "Empty quest list sent or closed")
+        entries = { { questID = 606, title = "New quest" } }
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_LOG_UPDATE")
+        assert(#mod.quests == 1 and mod.selected == 1 and mod.questButtons[1]:GetText() == "New quest",
+            "Quest update did not refresh an empty list")
+        local getLink = GetQuestLink
+        GetQuestLink = nil
+        mod:HandlePadButton("PAD1")
+        assert(#sent == 0 and mod.display:IsShown(), "Unavailable link API sent or closed")
+        GetQuestLink = getLink
+        mod:HandlePadButton("PADLSHOULDER")
+        assert(mod.activeGrid == "emotes", "L1 did not move to emotes")
+        assert(not mod.questObjectivesScroll:IsShown(), "Quest objectives remained visible on the emote grid")
+        mod:HandlePadButton("PADRSHOULDER")
+        assert(mod.activeGrid == "quests", "R1 did not move to quests")
+        mod:HandlePadButton("PADRSHOULDER")
+        assert(mod.activeGrid == "messages", "R1 did not wrap to messages")
+        mod:HandlePadButton("PAD2")
+    end)
+    if mod.display and mod.display:IsShown() then mod.display:Hide() end
+    addon:DisableModule("m_gamepad", true)
+    C_QuestLog, GetQuestLink = oldQuestLog, oldGetQuestLink
+    mod.db.presets = oldPresets
+    mod.activeGrid = "messages"
+    if not ok then error(err, 0) end
+end
+
 local ok, err = pcall(Run)
 if ok then ok, err = pcall(RunCustomPresets) end
-if saved.C_ChatInfo then saved.C_ChatInfo.SendChatMessage = savedSend end
+if ok then ok, err = pcall(RunEmoteGrid) end
+if ok then ok, err = pcall(RunEditableEmotes) end
+if ok then ok, err = pcall(RunQuestList) end
+if saved.C_ChatInfo then
+    saved.C_ChatInfo.SendChatMessage = savedSend
+    saved.C_ChatInfo.PerformEmote = savedPerformEmote
+end
 C_ChatInfo = saved.C_ChatInfo
 IsInRaid, IsInGroup = saved.IsInRaid, saved.IsInGroup
 GetNumMacros, GetMacroInfo = saved.GetNumMacros, saved.GetMacroInfo

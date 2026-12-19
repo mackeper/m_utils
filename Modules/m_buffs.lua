@@ -14,7 +14,7 @@ local conditionEvents = {
     "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "GROUP_ROSTER_UPDATE",
     "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "GET_ITEM_INFO_RECEIVED",
     "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "SPELLS_CHANGED",
-    "UNIT_PET", "UNIT_HEALTH", "UNIT_FLAGS", "PET_BAR_UPDATE",
+    "UNIT_PET", "UNIT_HEALTH", "UNIT_FLAGS", "PET_BAR_UPDATE", "ACTIONBAR_PAGE_CHANGED",
 }
 
 local function ConditionEventRelevant(event, unit)
@@ -283,6 +283,9 @@ function mod:EvaluateConditions(id, group, context, settings, party)
             if GetActiveTalentGroup then active = GetActiveTalentGroup()
             elseif GetActiveSpecGroup then active = GetActiveSpecGroup() end
             return active == slot
+        end,
+        ActionBarPage = function(page)
+            return GetActionBarPage and GetActionBarPage() == page or false
         end,
         WeaponEquipped = function(query)
             if not GetInventoryItemLink then return false end

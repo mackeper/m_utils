@@ -7,7 +7,7 @@ addon.BuffConditions = conditions
 
 local signatures = {
     KnowsTrackedSpell = false, InCombat = false, InParty = false,
-    HasBuff = "spell", WeaponEquipped = "string", ActiveSpec = "spec",
+    HasBuff = "spell", WeaponEquipped = "string", ActiveSpec = "spec", ActionBarPage = "page",
     IfPetActive = false, IfWarlockImpActive = false, IfWarlockVoidWalkerActive = false,
     IfWarlockSuccubusActive = false, IfWarlockFelhunterActive = false,
 }
@@ -97,6 +97,8 @@ local function Parse(text)
                     error("WeaponEquipped needs a non-empty quoted name.", 0)
                 elseif signature == "spec" and (arg.kind ~= "number" or (arg.value ~= 1 and arg.value ~= 2)) then
                     error("ActiveSpec needs slot 1 or 2.", 0)
+                elseif signature == "page" and (arg.kind ~= "number" or arg.value < 1) then
+                    error("ActionBarPage needs a positive page number.", 0)
                 elseif signature == "spell" and (arg.value == "" or (arg.kind == "number" and arg.value < 1)) then
                     error("HasBuff needs a spell name or positive spell ID.", 0)
                 end

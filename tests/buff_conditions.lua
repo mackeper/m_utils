@@ -141,6 +141,41 @@ fire("UNIT_AURA", "player")
 assert(Evaluate('HasBuff("arcane intellect")') and Evaluate("HasBuff(1459)"))
 assert(not Evaluate("HasBuff(21562)"))
 
+-- Action bar page conditions accept positive pages and refresh reminders on page changes.
+do
+    local oldGetActionBarPage = GetActionBarPage
+    local page = 1
+    GetActionBarPage = function() return page end
+    assert(addon.BuffConditions.Validate("ActionBarPage(1)"))
+    assert(addon.BuffConditions.Validate("ActionBarPage(12)"))
+    for _, invalid in ipairs({ "ActionBarPage()", "ActionBarPage(0)", 'ActionBarPage("1")',
+        "ActionBarPage(-1)" }) do
+        assert(not addon.BuffConditions.Validate(invalid), "Invalid action bar page accepted: " .. invalid)
+    end
+    assert(Evaluate("ActionBarPage(1)") and not Evaluate("ActionBarPage(2)"))
+    page = 2
+    assert(Evaluate("ActionBarPage(2)") and not Evaluate("ActionBarPage(1)"))
+    GetActionBarPage = nil
+    assert(not Evaluate("ActionBarPage(2)"), "Missing action bar API incorrectly matched a page")
+    GetActionBarPage = function() return page end
+
+    page = 1
+    local saved = mod.db.buffConditions[21562]
+    assert(mod:SaveConditionSettings(21562, nil, Settings("ActionBarPage(2)")))
+    assert(addon:EnableModule("m_buffs"))
+    assert(not mod.display:IsShown(), "Nonmatching action bar page showed a reminder")
+    page = 2
+    fire("ACTIONBAR_PAGE_CHANGED")
+    assert(mod.display:IsShown() and mod.icons[1].spellID == 21562,
+        "Action bar page change did not refresh the reminder")
+    page = 1
+    fire("ACTIONBAR_PAGE_CHANGED")
+    assert(not mod.display:IsShown(), "Nonmatching action bar page refreshed a reminder")
+    assert(addon:DisableModule("m_buffs"))
+    mod.db.buffConditions[21562] = saved
+    GetActionBarPage = oldGetActionBarPage
+end
+
 local text = 'KnowsTrackedSpell() and ActiveSpec(2) and InCombat() and InParty()'
     .. ' and HasBuff("Arcane Intellect") and WeaponEquipped("Quel\'Serrar")'
 assert(mod:SaveConditionSettings(21562, nil, Settings(text)))

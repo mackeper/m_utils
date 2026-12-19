@@ -843,6 +843,7 @@ conditions and use the **Has skill** preset (`KnowsTrackedSpell()`).
 | `InParty()` | You are in a party or raid |
 | `WeaponEquipped("Quel'Serrar")` | A main-hand, off-hand, or ranged weapon has that exact name (case-insensitive) |
 | `ActiveSpec(1)` / `ActiveSpec(2)` | That dual-spec slot is active, using the client's talent-group API |
+| `ActionBarPage(2)` | Your main action bar is on page 2 |
 | `IfPetActive()` | Your own pet is summoned and alive |
 | `IfWarlockImpActive()` | You are a warlock with a living Imp summoned |
 | `IfWarlockVoidWalkerActive()` | You are a warlock with a living Voidwalker summoned |
@@ -856,6 +857,8 @@ death, and revival.
 **Active spec** means the dual-spec slot, not a talent tree. If the client exposes
 neither `GetActiveTalentGroup()` nor `GetActiveSpecGroup()`, neither slot matches.
 Buff names use the client's locale and match case-insensitively.
+`ActionBarPage()` checks your own main action bar, including for **On party**
+rules. If the client does not expose `GetActionBarPage()`, it does not match.
 
 Preset buttons append **AND** clauses, so all added conditions must match.
 For **Has buff** and **Weapon name**, first fill in the preset argument field.
@@ -882,8 +885,8 @@ invalid enabled conditions already in saved settings suppress the reminder and
 show a configuration error. Turning conditions off bypasses them entirely.
 Group membership/name edits preserve conditions. Both individual and group
 conditions persist across reloads and reevaluate on relevant aura, combat, party,
-equipment, spellbook, and active-spec events. Self and party conditions are
-independent; `InCombat()`, `InParty()`, `KnowsTrackedSpell()`, weapons, and active
+equipment, spellbook, active-spec, and action-bar page events. Self and party
+conditions are independent; `InCombat()`, `InParty()`, `KnowsTrackedSpell()`, weapons, and active
 spec always refer to your character, while `HasBuff()` follows the unit whose
 missing buff is being evaluated.
 
