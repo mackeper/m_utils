@@ -267,9 +267,10 @@ Presets are grouped under **Util** (Sit, all eight raid markers, Ping), **Spell*
 (casting and aura presets), **Consumables** (Use item, BestFood, BestDrink,
 BestHpPotion, BestManaPotion, BestHealthstone), and
 **Equipment** (the four bound-equipment presets below), **Pet**, **Camera**, and
-**AddOns**. AddOns includes LayerSwap's swap key and activity session start, stop,
-and pause/resume macros. LayerSwap must be installed for its macro; activity
-session macros require **m_professions** enabled. Stopping a session archives it.
+**AddOns**. AddOns includes a layer swap macro for LayerSwap or LayerAnarchy and
+activity session start, stop, and pause/resume macros. Existing layer swap macros
+must be edited or recreated to support LayerAnarchy. Activity session macros require
+**m_professions** enabled. Stopping a session archives it.
 Each category uses the same compact dropdown style as the builder. Hover an
 entry for its description; selecting it only fills the editable preview.
 **Open WoW macros**, right-aligned beside the module heading, opens Blizzard's

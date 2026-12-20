@@ -8,11 +8,13 @@ local mod = addon:RegisterModule({
 })
 
 local defaultPresets = {
-    "Hello!", "Thanks!", "Invite, please!",
-    "Ready!", "One moment", "Need help!",
-    "On my way!", "Out of mana", "Goodbye!",
+    "Hello!", "Thanks!", "OK!",
+    "Ready!", "Great!", "Congratulations!",
+    "Yes!", "No!", "I'm on a gamepad and can only use preset messages.",
+    "On my way!", { text = "Out of mana!", emote = "OOM" }, "Goodbye!",
     "Please wait!", "Pulling now!", "Watch out!",
     "Can someone resurrect me?", "Sorry!", "Well played!",
+    "Invite, please!", "Need help!", "One moment",
 }
 local defaultEmotes = {
     { name = "Wave", token = "WAVE" },
@@ -47,9 +49,17 @@ function mod:RefreshChannel()
     if self.activeGrid == "emotes" then
         self.channelLabel:SetText("Emotes use your current target")
         return
+    elseif self.activeGrid == "macros" then
+        local assigned = self.selected and self.db.macros[self.selected]
+        self.channelLabel:SetText((self.macroCombat or InCombatLockdown()) and "Macros unavailable in combat"
+            or assigned and not self:ResolveMacro(assigned) and "Macro changed or missing; reassign it in settings"
+            or "Select a macro and press A, or click a macro")
+        return
     end
     local text = self.channel
-    if self.recipient then text = "Whisper: " .. self.recipient end
+    if self.recipient then
+        text = "Whisper: " .. self.recipient .. (self.targetRecipient and " (target)" or "")
+    end
     self.channelLabel:SetText(text)
 end
 
@@ -64,13 +74,32 @@ function mod:RememberWhisper(sender)
     if #self.whisperSenders > 3 then table.remove(self.whisperSenders) end
 end
 
+function mod:RememberTarget()
+    if type(UnitExists) ~= "function" or not UnitExists("target")
+        or type(UnitIsPlayer) ~= "function" or not UnitIsPlayer("target")
+        or type(GetUnitName) ~= "function" then return end
+    local name = GetUnitName("target")
+    if type(name) ~= "string" or not name:find("%S") or name == UNKNOWNOBJECT or name == UNKNOWN then return end
+    self.lastTarget = name
+end
+
 function mod:CycleChannel()
-    if not self.enabled or not self.display:IsShown() or self.activeGrid == "emotes" then return end
+    if not self.enabled or not self.display:IsShown()
+        or self.activeGrid == "emotes" or self.activeGrid == "macros" then return end
+    self:RememberTarget()
     local choices = {
         { channel = "SAY" }, { channel = "PARTY" }, { channel = "RAID" },
     }
+    local seen = {}
+    if self.lastTarget then
+        choices[#choices + 1] = { channel = "WHISPER", recipient = self.lastTarget, isTarget = true }
+        seen[self.lastTarget:lower()] = true
+    end
     for _, sender in ipairs(self.whisperSenders) do
-        choices[#choices + 1] = { channel = "WHISPER", recipient = sender }
+        if not seen[sender:lower()] then
+            choices[#choices + 1] = { channel = "WHISPER", recipient = sender }
+            seen[sender:lower()] = true
+        end
     end
     local current = 0
     for i, choice in ipairs(choices) do
@@ -83,6 +112,7 @@ function mod:CycleChannel()
     end
     local nextChoice = choices[current % #choices + 1]
     self.channel, self.recipient = nextChoice.channel, nextChoice.recipient
+    self.targetRecipient = nextChoice.isTarget == true
     self.channelChosen = true
     self:RefreshChannel()
 end
@@ -90,7 +120,9 @@ end
 function mod:InitPresets()
     if type(self.db.presets) ~= "table" then
         self.db.presets = {}
-        for i, text in ipairs(defaultPresets) do self.db.presets[i] = text end
+        for i, entry in ipairs(defaultPresets) do
+            self.db.presets[i] = type(entry) == "table" and { text = entry.text, emote = entry.emote } or entry
+        end
     end
     if type(self.db.emotes) ~= "table" then
         self.db.emotes = {}
@@ -98,6 +130,19 @@ function mod:InitPresets()
             self.db.emotes[i] = { name = emote.name, token = emote.token }
         end
     end
+end
+
+function mod:ResetQuickChat()
+    self.db.presets, self.db.emotes = nil, nil
+    self:InitPresets()
+    self.editIndex, self.editorSelections = nil, nil
+    self:RefreshSelection()
+    self:RefreshPresetEditor()
+end
+
+function mod:CancelQuickChatReset()
+    self.resetQuickChatPending = false
+    if self.resetQuickChatButton then self.resetQuickChatButton:SetText("Reset both grids") end
 end
 
 local function ValidPreset(text)
@@ -110,6 +155,61 @@ local function NormalizeEmoteToken(token)
     if not normalized or #normalized > 64 then return nil end
     normalized = normalized:upper()
     return normalized == "GOODBYE" and "BYE" or normalized
+end
+
+local function MessageText(entry)
+    return type(entry) == "table" and entry.text or entry
+end
+
+local function MessageEmote(entry)
+    return type(entry) == "table" and entry.emote or nil
+end
+
+local function MakeMessage(text, emote)
+    if not ValidPreset(text) then return nil end
+    if emote == nil or emote == "" then return text end
+    local token = NormalizeEmoteToken(emote)
+    if not token then return nil end
+    return { text = text, emote = token }
+end
+
+function mod:GetEmoteOptions()
+    local tokens = {}
+    local function add(token, label)
+        token = NormalizeEmoteToken(token)
+        if token and token ~= "UNUSED" then tokens[token] = tokens[token] or label or token end
+    end
+    add("OOM")
+    for _, emote in ipairs(defaultEmotes) do add(emote.token, emote.name .. " (" .. emote.token .. ")") end
+    for _, emote in ipairs(self.db.emotes) do add(emote.token, emote.name .. " (" .. emote.token .. ")") end
+    for _, entry in ipairs(self.db.presets) do add(MessageEmote(entry)) end
+    if type(MAXEMOTEINDEX) == "number" then
+        for i = 1, MAXEMOTEINDEX do
+            local token, command = _G["EMOTE" .. i .. "_TOKEN"], _G["EMOTE" .. i .. "_CMD1"]
+            if token then
+                add(token, type(command) == "string" and (command .. " (" .. token .. ")") or token)
+            end
+        end
+    end
+    local options = {}
+    for token, label in pairs(tokens) do options[#options + 1] = { token = token, label = label } end
+    table.sort(options, function(a, b) return a.token < b.token end)
+    return options
+end
+
+local function SetDropdownText(dropdown, text)
+    if dropdown.OverrideText then dropdown:OverrideText(text) else dropdown:SetDefaultText(text) end
+end
+
+function mod:SetEmoteToken(token, custom)
+    self.emoteTokenEdit:SetText(token or "")
+    SetDropdownText(self.emoteTokenDropdown, token and token ~= "" and token or "No emote")
+    if custom then
+        self.emoteTokenEdit:Show()
+        self.emoteTokenEdit:SetFocus()
+    else
+        self.emoteTokenEdit:Hide()
+    end
 end
 
 function mod:RefreshQuestObjectives(quest)
@@ -195,13 +295,15 @@ function mod:RefreshSelection()
         self.positionLabel:SetText(count > 3 and ((self.selected or 0) .. " / " .. count) or "")
         if count > 3 then self.previousPage:Show(); self.nextPage:Show()
         else self.previousPage:Hide(); self.nextPage:Hide() end
+        self:SyncMacroControls()
         return
     end
     self.display:SetSize(450, 345)
     self.questObjectivesHeading:Hide()
     self.questObjectivesScroll:Hide()
     for _, button in ipairs(self.questButtons) do button:Hide(); button:UnlockHighlight() end
-    local entries = self.activeGrid == "emotes" and self.db.emotes or self.db.presets
+    local entries = self.activeGrid == "emotes" and self.db.emotes
+        or self.activeGrid == "macros" and self.db.macros or self.db.presets
     local count = #entries
     if count == 0 then
         self.selected, self.firstRow = nil, 0
@@ -218,7 +320,10 @@ function mod:RefreshSelection()
         button.presetIndex = index <= count and index or nil
         if button.presetIndex then
             local entry = entries[index]
-            button:SetText(self.activeGrid == "emotes" and entry.name or entry)
+            local label = (self.activeGrid == "emotes" or self.activeGrid == "macros") and entry.name or MessageText(entry)
+            if self.activeGrid == "macros" and not self.macroCombat and not InCombatLockdown()
+                and not self:ResolveMacro(entry) then label = label .. " (unavailable)" end
+            button:SetText(label)
             button:Show()
         else
             button:Hide()
@@ -226,8 +331,8 @@ function mod:RefreshSelection()
         if index == self.selected then button:LockHighlight() else button:UnlockHighlight() end
     end
     if self.emptyLabel then
-        self.emptyLabel:SetText(self.activeGrid == "emotes"
-            and "No emotes. Add one in m_gamepad settings."
+        self.emptyLabel:SetText(self.activeGrid == "emotes" and "No emotes. Add one in m_gamepad settings."
+            or self.activeGrid == "macros" and "No macros. Assign one in m_gamepad settings."
             or "No messages. Add one in m_gamepad settings.")
         if count == 0 then self.emptyLabel:Show() else self.emptyLabel:Hide() end
     end
@@ -238,6 +343,8 @@ function mod:RefreshSelection()
         if count > gridColumns * gridRows then self.previousPage:Show(); self.nextPage:Show()
         else self.previousPage:Hide(); self.nextPage:Hide() end
     end
+    self:SyncMacroControls()
+    if self.activeGrid == "macros" then self:RefreshChannel() end
 end
 
 function mod:RefreshQuests(preserveSelection)
@@ -279,28 +386,46 @@ end
 function mod:RefreshPresetEditor()
     if not self.presetEdit then return end
     local isEmote = self.editorGrid == "emotes"
-    local entries = isEmote and self.db.emotes or self.db.presets
+    local isMacro = self.editorGrid == "macros"
+    local entries = isEmote and self.db.emotes or isMacro and self.db.macros or self.db.presets
     local count = #entries
     self.editIndex = count > 0 and math.max(1, math.min(count, self.editIndex or 1)) or nil
     local entry = self.editIndex and entries[self.editIndex]
-    local kind = isEmote and "Emote" or "Message"
+    local kind = isEmote and "Emote" or isMacro and "Macro" or "Message"
     self.presetPosition:SetText(self.editIndex and (kind .. " " .. self.editIndex .. " / " .. count)
-        or (isEmote and "No emotes" or "No messages"))
-    self.presetEdit:SetText(entry and (isEmote and entry.name or entry) or "")
-    if isEmote then
-        self.emoteTokenLabel:Show()
-        self.emoteTokenEdit:Show()
-        self.emoteTokenEdit:SetText(entry and entry.token or "")
-        self.addPresetButton:SetText("Add emote")
-        self.messageEditorTab:UnlockHighlight()
-        self.emoteEditorTab:LockHighlight()
-    else
+        or (isEmote and "No emotes" or isMacro and "No macros" or "No messages"))
+    if isMacro then
+        self.presetEdit:Hide()
         self.emoteTokenLabel:Hide()
+        self.emotePrivacy:Hide()
+        self.emoteTokenDropdown:Hide()
         self.emoteTokenEdit:Hide()
-        self.addPresetButton:SetText("Add message")
-        self.messageEditorTab:LockHighlight()
-        self.emoteEditorTab:UnlockHighlight()
+        self.macroDropdown:Show()
+        local index = entry and not InCombatLockdown() and self:ResolveMacro(entry)
+        self.macroDraft = index and {
+            index = index, scope = entry.scope, name = entry.name, icon = entry.icon, body = entry.body,
+        } or nil
+        SetDropdownText(self.macroDropdown, entry and (index and entry.name or (entry.name .. " (unavailable)"))
+            or "Choose a macro")
+        self.addPresetButton:SetText("Add macro")
+        self.savePresetButton:SetText("Replace")
+        self.resetQuickChatButton:Hide()
+    else
+        self.macroDropdown:Hide()
+        self.presetEdit:Show()
+        self.emoteTokenLabel:SetText(isEmote and "Emote token" or "Optional emote")
+        self.emoteTokenLabel:Show()
+        self.emotePrivacy:Show()
+        self.emoteTokenDropdown:Show()
+        self.presetEdit:SetText(entry and (isEmote and entry.name or MessageText(entry)) or "")
+        self:SetEmoteToken(entry and (isEmote and entry.token or MessageEmote(entry)))
+        self.addPresetButton:SetText(isEmote and "Add emote" or "Add message")
+        self.savePresetButton:SetText("Save changes")
+        self.resetQuickChatButton:Show()
     end
+    if self.editorGrid == "messages" then self.messageEditorTab:LockHighlight() else self.messageEditorTab:UnlockHighlight() end
+    if isEmote then self.emoteEditorTab:LockHighlight() else self.emoteEditorTab:UnlockHighlight() end
+    if isMacro then self.macroEditorTab:LockHighlight() else self.macroEditorTab:UnlockHighlight() end
     local width = self.editorContent:GetWidth()
     local buttonWidth = math.floor((width - 16) / 3)
     for i, item in ipairs(entries) do
@@ -317,6 +442,7 @@ function mod:RefreshPresetEditor()
                 end
             end
             button:SetScript("OnClick", function(clicked)
+                self:CancelQuickChatReset()
                 self.editIndex = clicked.presetIndex
                 if self.presetStatus then self.presetStatus:SetText("") end
                 self:RefreshPresetEditor()
@@ -324,7 +450,9 @@ function mod:RefreshPresetEditor()
             self.editorButtons[i] = button
         end
         button.presetIndex = i
-        button:SetText(isEmote and item.name or item)
+        local label = (isEmote or isMacro) and item.name or MessageText(item)
+        if isMacro and not InCombatLockdown() and not self:ResolveMacro(item) then label = label .. " (unavailable)" end
+        button:SetText(label)
         if i == self.editIndex then button:LockHighlight() else button:UnlockHighlight() end
         button:Show()
     end
@@ -346,8 +474,9 @@ function mod:RefreshPresetEditor()
 end
 
 function mod:SelectEditorGrid(grid)
-    if grid ~= "messages" and grid ~= "emotes" then return end
+    if grid ~= "messages" and grid ~= "emotes" and grid ~= "macros" then return end
     if self.editorGrid == grid then return end
+    self:CancelQuickChatReset()
     self.editorSelections = self.editorSelections or {}
     self.editorSelections[self.editorGrid or "messages"] = self.editIndex
     self.editorGrid = grid
@@ -356,10 +485,11 @@ function mod:SelectEditorGrid(grid)
     self:RefreshPresetEditor()
 end
 
-function mod:AddPreset(text)
-    if not ValidPreset(text) then return false end
-    table.insert(self.db.presets, text)
-    if self.editorGrid ~= "emotes" then self.editIndex = #self.db.presets end
+function mod:AddPreset(text, emote)
+    local entry = MakeMessage(text, emote)
+    if not entry then return false end
+    table.insert(self.db.presets, entry)
+    if self.editorGrid == "messages" then self.editIndex = #self.db.presets end
     self:RefreshSelection()
     self:RefreshPresetEditor()
     return true
@@ -393,11 +523,12 @@ function mod:RemoveEmote(index)
     return true
 end
 
-function mod:UpdatePreset(index, text)
-    if type(index) ~= "number" or index % 1 ~= 0 or not self.db.presets[index] or not ValidPreset(text) then
+function mod:UpdatePreset(index, text, emote)
+    local entry = MakeMessage(text, emote)
+    if type(index) ~= "number" or index % 1 ~= 0 or not self.db.presets[index] or not entry then
         return false
     end
-    self.db.presets[index] = text
+    self.db.presets[index] = entry
     self:RefreshSelection()
     self:RefreshPresetEditor()
     return true
@@ -431,7 +562,8 @@ function mod:MoveSelection(dx, dy)
         return
     end
     if not self.selected then return end
-    local count = self.activeGrid == "emotes" and #self.db.emotes or #self.db.presets
+    local count = self.activeGrid == "emotes" and #self.db.emotes
+        or self.activeGrid == "macros" and #self.db.macros or #self.db.presets
     local row = math.floor((self.selected - 1) / gridColumns)
     local col = (self.selected - 1) % gridColumns
     row = math.max(0, math.min(math.floor((count - 1) / gridColumns), row + dy))
@@ -442,11 +574,15 @@ end
 
 function mod:SendSelected()
     if not self.enabled or not self.display:IsShown() or not self.selected then return end
+    if self.activeGrid == "macros" then
+        self:Print("Select a macro and press A, or click a macro; macros work outside combat only.")
+        return
+    end
     if self.activeGrid == "emotes" then
         C_ChatInfo.PerformEmote(self.db.emotes[self.selected].token)
     else
         local channel = self.channelChosen and self.channel or GetChannel()
-        local message
+        local message, emote
         if self.activeGrid == "quests" then
             local quest = self.quests[self.selected]
             message = quest and type(GetQuestLink) == "function" and GetQuestLink(quest.id)
@@ -456,22 +592,29 @@ function mod:SendSelected()
                 return
             end
         else
-            message = self.db.presets[self.selected]
+            local entry = self.db.presets[self.selected]
+            message, emote = MessageText(entry), MessageEmote(entry)
         end
         C_ChatInfo.SendChatMessage(message, channel, nil, self.recipient)
+        if emote then
+            local ok = type(C_ChatInfo.PerformEmote) == "function" and pcall(C_ChatInfo.PerformEmote, emote)
+            if not ok then self:Print("Message sent, but the emote could not be performed.") end
+        end
     end
     self.display:Hide()
 end
 
 function mod:SwitchGrid(direction)
     if not self.enabled or not self.display:IsShown() then return end
-    local grids = { "messages", "emotes", "quests" }
-    local index = self.activeGrid == "emotes" and 2 or self.activeGrid == "quests" and 3 or 1
+    local grids = { "messages", "emotes", "quests", "macros" }
+    local index = self.activeGrid == "emotes" and 2 or self.activeGrid == "quests" and 3
+        or self.activeGrid == "macros" and 4 or 1
     self.activeGrid = grids[((index - 1 + (direction or 1)) % #grids) + 1]
     self.firstRow = 0
-    self.gridLabel:SetText(self.activeGrid == "emotes" and "Messages  |  [ Emotes ]  |  Quests"
-        or self.activeGrid == "quests" and "Messages  |  Emotes  |  [ Quests ]"
-        or "[ Messages ]  |  Emotes  |  Quests")
+    self.gridLabel:SetText(self.activeGrid == "emotes" and "Messages | [ Emotes ] | Quests | Macros"
+        or self.activeGrid == "quests" and "Messages | Emotes | [ Quests ] | Macros"
+        or self.activeGrid == "macros" and "Messages | Emotes | Quests | [ Macros ]"
+        or "[ Messages ] | Emotes | Quests | Macros")
     if self.activeGrid == "quests" then
         self.questDataRequests = {}
         self:RefreshQuests(false)
@@ -487,6 +630,11 @@ function mod:HandlePadButton(button)
     elseif button == "PADDDOWN" then self:MoveSelection(0, 1)
     elseif button == "PADDLEFT" then self:MoveSelection(-1, 0)
     elseif button == "PADDRIGHT" then self:MoveSelection(1, 0)
+    elseif button == "PAD1" and self.activeGrid == "macros" then
+        if self.macroReady and not self.macroCombat and not InCombatLockdown()
+            and self:ResolveMacro(self.db.macros[self.selected]) == self.macroIndex then return true end
+        self:SyncMacroControls()
+        self:Print("Macro unavailable. Configure and run macros outside combat.")
     elseif button == "PAD1" then self:SendSelected()
     elseif button == "PAD2" then self.display:Hide()
     elseif button == "PAD4" then self:CycleChannel()
@@ -511,6 +659,7 @@ function mod:CreateDisplay()
     frame:SetBackdropColor(0.06, 0.05, 0.04, 0.97)
     frame:SetBackdropBorderColor(0.68, 0.53, 0.30)
     frame:Hide()
+    frame:SetScript("OnHide", function() self:SyncMacroControls() end)
     if frame.EnableGamePadButton then frame:EnableGamePadButton(true) end
     frame:SetScript("OnGamePadButtonDown", function(_, button) return self:HandlePadButton(button) end)
     table.insert(UISpecialFrames, "m_utilsQuickChatFrame")
@@ -586,7 +735,7 @@ function mod:CreateDisplay()
         end
         button:SetScript("OnClick", function(button)
             self.selected = button.presetIndex
-            self:SendSelected()
+            if self.activeGrid == "macros" then self:RefreshSelection() else self:SendSelected() end
         end)
         self.buttons[i] = button
     end
@@ -625,8 +774,8 @@ function mod:ToggleQuickChat()
     else
         self.selected, self.firstRow = 1, 0
         self.activeGrid = "messages"
-        self.channel, self.recipient, self.channelChosen = GetChannel(), nil, false
-        self.gridLabel:SetText("[ Messages ]  |  Emotes  |  Quests")
+        self.channel, self.recipient, self.channelChosen, self.targetRecipient = GetChannel(), nil, false, false
+        self.gridLabel:SetText("[ Messages ] | Emotes | Quests | Macros")
         self:RefreshSelection()
         self:RefreshChannel()
         self.display:Show()
@@ -638,18 +787,22 @@ function mod:PickupQuickChat()
     if InCombatLockdown() then self:Print("Drag the Quick Chat macro outside combat."); return end
     local accountCount, characterCount = GetNumMacros()
     local accountMax = MAX_ACCOUNT_MACROS or 120
-    local found
+    local found, foundBody
     for i = 1, accountMax + characterCount do
         if i <= accountCount or i > accountMax then
             local name, _, body = GetMacroInfo(i)
             if name == macroName then
-                if body ~= macroBody then
-                    self:Print("A different macro named " .. macroName .. " already exists. Rename it first.")
-                    return
+                if body == macroBody then
+                    found, foundBody = i, body
+                    break
+                elseif not found then
+                    found, foundBody = i, body
                 end
-                found = i
             end
         end
+    end
+    if found and foundBody ~= macroBody then
+        self:Print("Picking up the existing " .. macroName .. " macro unchanged; it may not open Quick Chat.")
     end
     if not found then
         local ok, result = pcall(CreateMacro, macroName, icon, macroBody, true)
@@ -664,9 +817,17 @@ end
 
 function mod:OnEnable()
     self:InitPresets()
+    self:InitMacroGrid()
     self:CreateDisplay()
+    self.macroActive = true
+    self.macroCombat = InCombatLockdown()
     self.whisperSenders = self.whisperSenders or {}
+    self:RememberTarget()
     self:RegisterSlashCommand("quickchat", function(self) self:ToggleQuickChat() end)
+    self:RegisterEvent("PLAYER_TARGET_CHANGED", function(self) self:RememberTarget() end)
+    self:RegisterEvent("UNIT_NAME_UPDATE", function(self, _, unit)
+        if unit == "target" then self:RememberTarget() end
+    end)
     self:RegisterEvent("GROUP_ROSTER_UPDATE", function(self)
         if self.display:IsShown() and not self.channelChosen then
             self.channel, self.recipient = GetChannel(), nil
@@ -674,6 +835,20 @@ function mod:OnEnable()
         end
     end)
     self:RegisterEvent("CHAT_MSG_WHISPER", function(self, _, _, sender) self:RememberWhisper(sender) end)
+    self:RegisterEvent("UPDATE_MACROS", function(self)
+        if self.display:IsShown() then self:RefreshSelection() end
+        if self.editorGrid == "macros" then self:RefreshPresetEditor() end
+    end)
+    self:RegisterEvent("PLAYER_REGEN_DISABLED", function(self)
+        self.macroCombat = true
+        self:SyncMacroControls()
+        if self.display:IsShown() and self.activeGrid == "macros" then self:RefreshChannel() end
+    end)
+    self:RegisterEvent("PLAYER_REGEN_ENABLED", function(self)
+        self.macroCombat = false
+        if self.display:IsShown() then self:RefreshSelection() else self:SyncMacroControls() end
+        if self.editorGrid == "macros" then self:RefreshPresetEditor() end
+    end)
     self:RegisterEvent("QUEST_LOG_UPDATE", function(self)
         if self.display:IsShown() and self.activeGrid == "quests" then self:RefreshQuests(true) end
     end)
@@ -689,11 +864,14 @@ function mod:OnEnable()
 end
 
 function mod:OnDisable()
+    self.macroActive = false
     if self.display then self.display:Hide() end
+    self:SyncMacroControls()
 end
 
 function mod:BuildConfigUI(parent, offset)
     self:InitPresets()
+    self:InitMacroGrid()
     local open = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     open:SetSize(140, 32)
     open:SetPoint("TOPLEFT", 24, offset)
@@ -724,6 +902,11 @@ function mod:BuildConfigUI(parent, offset)
     self.emoteEditorTab:SetPoint("TOPLEFT", 144, offset - 75)
     self.emoteEditorTab:SetText("Emotes")
     self.emoteEditorTab:SetScript("OnClick", function() self:SelectEditorGrid("emotes") end)
+    self.macroEditorTab = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    self.macroEditorTab:SetSize(110, 26)
+    self.macroEditorTab:SetPoint("TOPLEFT", 264, offset - 75)
+    self.macroEditorTab:SetText("Macros")
+    self.macroEditorTab:SetScript("OnClick", function() self:SelectEditorGrid("macros") end)
     self.editorScroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
     self.editorScroll:SetPoint("TOPLEFT", 24, offset - 108)
     self.editorScroll:SetSize(parent:GetWidth() - 80, 125)
@@ -744,13 +927,58 @@ function mod:BuildConfigUI(parent, offset)
     self.emoteTokenLabel = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     self.emoteTokenLabel:SetPoint("TOPLEFT", 430, offset - 242)
     self.emoteTokenLabel:SetText("Emote token")
+    self.emotePrivacy = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.emotePrivacy:SetPoint("TOPLEFT", 615, offset - 242)
+    self.emotePrivacy:SetText("Emotes are visible nearby")
+    self.emoteTokenDropdown = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+    self.emoteTokenDropdown:SetSize(170, 28)
+    self.emoteTokenDropdown:SetPoint("TOPLEFT", 430, offset - 264)
+    self.emoteTokenDropdown:SetDefaultText("No emote")
+    self.emoteTokenDropdown:SetupMenu(function(_, root)
+        root:SetScrollMode(260)
+        root:CreateButton("No emote", function() self:SetEmoteToken(nil) end)
+        root:CreateButton("Custom token...", function()
+            self:SetEmoteToken(self.emoteTokenEdit:GetText(), true)
+        end)
+        for _, option in ipairs(self:GetEmoteOptions()) do
+            local token = option.token
+            root:CreateButton(option.label, function() self:SetEmoteToken(token) end)
+        end
+    end)
     self.emoteTokenEdit = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
     self.emoteTokenEdit:SetSize(150, 28)
-    self.emoteTokenEdit:SetPoint("TOPLEFT", 436, offset - 264)
+    self.emoteTokenEdit:SetPoint("TOPLEFT", 615, offset - 264)
     self.emoteTokenEdit:SetAutoFocus(false)
     if self.emoteTokenEdit.SetMaxLetters then self.emoteTokenEdit:SetMaxLetters(64) end
     self.emoteTokenEdit:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
     self.emoteTokenEdit:SetScript("OnHide", function(box) box:ClearFocus() end)
+    self.emoteTokenEdit:SetScript("OnTextChanged", function(box)
+        local token = box:GetText()
+        SetDropdownText(self.emoteTokenDropdown, token and token ~= "" and token or "No emote")
+    end)
+    self.macroDropdown = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+    self.macroDropdown:SetSize(540, 28)
+    self.macroDropdown:SetPoint("TOPLEFT", 24, offset - 264)
+    self.macroDropdown:SetDefaultText("Choose a macro")
+    self.macroDropdown:SetupMenu(function(_, root)
+        root:SetScrollMode(260)
+        if InCombatLockdown() then
+            root:CreateButton("Choose macros outside combat.", function() end)
+            return
+        end
+        local macros = self:ListAvailableMacros()
+        for _, snapshot in ipairs(macros) do
+            local choice = snapshot
+            local scope = choice.scope == "account" and "Account" or "Character"
+            local slot = choice.scope == "account" and choice.index or choice.index - (MAX_ACCOUNT_MACROS or 120)
+            local label = "|T" .. tostring(choice.icon or 134400) .. ":16:16|t " .. scope .. " " .. slot .. ": " .. choice.name
+            root:CreateButton(label, function()
+                self.macroDraft = choice
+                SetDropdownText(self.macroDropdown, scope .. " " .. slot .. ": " .. choice.name)
+            end)
+        end
+        if #macros == 0 then root:CreateButton("No macros available.", function() end) end
+    end)
     self.presetStatus = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     self.presetStatus:SetPoint("TOPLEFT", 24, offset - 338)
     local function action(label, x, callback)
@@ -759,28 +987,54 @@ function mod:BuildConfigUI(parent, offset)
         button:SetPoint("TOPLEFT", x, offset - 301)
         button:SetText(label)
         button:SetScript("OnClick", function()
+            self:CancelQuickChatReset()
             local ok = callback()
-            self.presetStatus:SetText(ok and "" or (self.editorGrid == "emotes"
+            self.presetStatus:SetText(ok and "" or (self.editorGrid == "macros"
+                and "Choose a unique, unchanged macro outside combat."
+                or self.editorGrid == "emotes"
                 and "Enter a non-empty label and emote token (letters, numbers or underscores)."
-                or "Select a message and enter non-empty text of at most 255 bytes."))
+                or "Enter a non-empty message and a valid optional emote token."))
         end)
         return button
     end
     self.savePresetButton = action("Save changes", 24, function()
+        if self.editorGrid == "macros" then return self:UpdateMacro(self.editIndex, self.macroDraft) end
         if self.editorGrid == "emotes" then
             return self:UpdateEmote(self.editIndex, self.presetEdit:GetText(), self.emoteTokenEdit:GetText())
         end
-        return self:UpdatePreset(self.editIndex, self.presetEdit:GetText())
+        return self:UpdatePreset(self.editIndex, self.presetEdit:GetText(), self.emoteTokenEdit:GetText())
     end)
     self.addPresetButton = action("Add message", 144, function()
+        if self.editorGrid == "macros" then return self:AddMacro(self.macroDraft) end
         if self.editorGrid == "emotes" then
             return self:AddEmote(self.presetEdit:GetText(), self.emoteTokenEdit:GetText())
         end
-        return self:AddPreset(self.presetEdit:GetText())
+        return self:AddPreset(self.presetEdit:GetText(), self.emoteTokenEdit:GetText())
     end)
     self.removePresetButton = action("Remove", 264, function()
+        if self.editorGrid == "macros" then return self:RemoveMacro(self.editIndex) end
         if self.editorGrid == "emotes" then return self:RemoveEmote(self.editIndex) end
         return self:RemovePreset(self.editIndex)
+    end)
+    self.resetQuickChatButton = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    self.resetQuickChatButton:SetSize(150, 28)
+    self.resetQuickChatButton:SetPoint("TOPLEFT", 384, offset - 301)
+    self.resetQuickChatButton:SetText("Reset both grids")
+    self.resetQuickChatButton:SetScript("OnClick", function(button)
+        if not self.resetQuickChatPending then
+            self.resetQuickChatPending = true
+            button:SetText("Confirm reset")
+            self.presetStatus:SetText("Click Confirm reset to replace all messages and emotes.")
+            return
+        end
+        self.resetQuickChatPending = false
+        button:SetText("Reset both grids")
+        self:ResetQuickChat()
+        self.presetStatus:SetText("Messages and emotes restored to defaults.")
+    end)
+    self.resetQuickChatButton:SetScript("OnHide", function()
+        self:CancelQuickChatReset()
+        self.presetStatus:SetText("")
     end)
     self:RefreshPresetEditor()
 
@@ -788,14 +1042,18 @@ function mod:BuildConfigUI(parent, offset)
     help:SetPoint("TOPLEFT", 24, offset - 364)
     help:SetWidth(parent:GetWidth() - 48)
     help:SetJustifyH("LEFT")
-    help:SetText("Select Messages or Emotes, then select an entry to edit, add or remove. "
-        .. "Emotes need a WoW token, such as WAVE, DANCE or BYE; not every slash alias is a token. "
-        .. "Both grids are saved per character.\n\n"
+    help:SetText("Select Messages, Emotes or Macros, then select an entry to edit, add or remove. "
+        .. "Choose an emote from the dropdown or enter a custom token, such as WAVE, DANCE or BYE. "
+        .. "A message's emote is optional and may be visible nearby even when you whisper; WoW may block it in combat. "
+        .. "The grids are saved per character. Reset both grids replaces messages and emotes, not macros.\n\n"
         .. "Drag the chat icon to an action bar, or click it and then click an action slot. "
-        .. "This creates a character macro when needed; macro creation and pickup require being out of combat.\n\n"
+        .. "This creates a character macro when needed; existing same-name macros are picked up unchanged. "
+        .. "Macro creation and pickup require being out of combat.\n\n"
         .. "For direct gamepad access, assign Open Quick Chat in WoW's key bindings under m_utils Gamepad. "
-        .. "L1 and R1 switch between messages, emotes and quests. D-pad selects, A uses the selection, "
+        .. "L1 and R1 switch between messages, emotes, quests and macros. D-pad selects, A uses the selection, "
         .. "B cancels, and Y cycles chat destinations for messages and quest links. You can also click a choice.\n\n"
-        .. "Quick Chat defaults to raid, party, or say. Y cycles say, party, raid, and the last "
-        .. "three players who whispered you this session while the module was enabled.")
+        .. "Assign and run macros outside combat. Click a macro or select it and press A. "
+        .. "Edited or ambiguous macros must be reassigned; the addon never changes them.\n\n"
+        .. "Quick Chat defaults to raid, party, or say. Y cycles say, party, raid, the current or last "
+        .. "targeted player, and the last three players who whispered you this session while the module was enabled.")
 end

@@ -1,26 +1,32 @@
 Quick Chat and emote defaults
 =============================
 
-These are curated, useful defaults, not a statistically ranked top 15:
+These are curated, useful defaults, not a statistically ranked list:
 the sources do not publish usage counts. Players can customize both lists.
 
 Quick Chat messages
 -------------------
  1. Hello!
  2. Thanks!
- 3. Invite, please!
+  3. OK!
  4. Ready!
- 5. One moment
- 6. Need help!
- 7. On my way!
- 8. Out of mana
- 9. Goodbye!
-10. Please wait!
-11. Pulling now!
-12. Watch out!
-13. Can someone resurrect me?
-14. Sorry!
-15. Well played!
+  5. Great!
+  6. Congratulations!
+  7. Yes!
+  8. No!
+  9. I'm on a gamepad and can only use preset messages.
+ 10. On my way!
+ 11. Out of mana!
+ 12. Goodbye!
+ 13. Please wait!
+ 14. Pulling now!
+ 15. Watch out!
+ 16. Can someone resurrect me?
+ 17. Sorry!
+ 18. Well played!
+ 19. Invite, please!
+ 20. Need help!
+ 21. One moment
 
 Emotes (button label | WoW emote token)
 --------------------------------------
@@ -39,6 +45,10 @@ Emotes (button label | WoW emote token)
 13. Congratulations | CONGRATULATE
 14. Shrug          | SHRUG
 15. Kiss           | KISS
+
+The default Out of mana message also attempts the OOM emote. Existing
+saved messages remain unchanged unless edited or reset. Reset both grids
+in Quick Chat settings to restore the current defaults.
 
 Selection notes
 ---------------

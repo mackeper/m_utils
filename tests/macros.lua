@@ -395,10 +395,12 @@ end
 do
     local originalAccount, originalCharacter = account, character
     local originalWrites, originalPickups, originalPicked = writes, pickups, picked
-    local previousSwap = LayerSwap_SwapKey
-    LayerSwap_SwapKey = function() error("Preview or creation executed the LayerSwap macro") end
+    local previousSwap, previousAnarchy = LayerSwap_SwapKey, LayerAnarchy_Swap
+    local function UnexpectedSwap() error("Preview or creation executed the Layer Swap macro") end
+    LayerSwap_SwapKey, LayerAnarchy_Swap = UnexpectedSwap, UnexpectedSwap
+    local layerSwapBody = "/run local swap = LayerSwap_SwapKey or LayerAnarchy_Swap; if swap then swap() end"
     local cases = {
-        { "Layer Swap", "/run LayerSwap_SwapKey()" },
+        { "Layer Swap", layerSwapBody },
         { "Activity Start", '/run m_utils:GetModule("m_professions"):StartActivitySession()' },
         { "Activity Stop", '/run m_utils:GetModule("m_professions"):EndActivitySession()' },
         { "Activity Pause", '/run m_utils:GetModule("m_professions"):ToggleActivityPause()' },
@@ -414,7 +416,26 @@ do
         assert(account[1].name == case[1] and account[1].body == case[2]
             and picked == 1 and pickups == beforePickups + 1, case[1] .. " preset creation is incorrect")
     end
-    LayerSwap_SwapKey = previousSwap
+    local swapChunk = assert(load(layerSwapBody:match("^/run (.*)$")))
+    local calls
+    local function Dispatch(layerSwap, layerAnarchy)
+        calls = {}
+        LayerSwap_SwapKey = layerSwap or nil
+        LayerAnarchy_Swap = layerAnarchy or nil
+        assert(swapChunk)()
+        return table.concat(calls, ",")
+    end
+    local function SwapCall(name)
+        return function() calls[#calls + 1] = name end
+    end
+    assert(Dispatch(SwapCall("LayerSwap"), nil) == "LayerSwap",
+        "LayerSwap-only macro did not call LayerSwap_SwapKey")
+    assert(Dispatch(nil, SwapCall("LayerAnarchy")) == "LayerAnarchy",
+        "LayerAnarchy-only macro did not call LayerAnarchy_Swap")
+    assert(Dispatch(nil, nil) == "", "Layer Swap macro failed without either swap addon")
+    assert(Dispatch(SwapCall("LayerSwap"), SwapCall("LayerAnarchy")) == "LayerSwap",
+        "Layer Swap macro did not prioritize LayerSwap_SwapKey")
+    LayerSwap_SwapKey, LayerAnarchy_Swap = previousSwap, previousAnarchy
     account, character = originalAccount, originalCharacter
     writes, pickups, picked = originalWrites, originalPickups, originalPicked
 end

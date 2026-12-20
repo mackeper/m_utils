@@ -84,28 +84,30 @@
     <button class="tab" type="button" aria-pressed="true">Messages</button>
     <button class="tab" type="button" aria-pressed="false">Emotes</button>
     <button class="tab" type="button" aria-pressed="false">Quests</button>
+    <button class="tab" type="button" aria-pressed="false">Macros</button>
     <button id="next-grid" type="button" aria-label="Next grid">R1</button>
   </nav>
   <p id="message-destination">Send to: <strong id="channel"></strong></p>
   <p id="emote-destination" hidden>Emotes are performed in-game, not sent to the selected chat.</p>
   <p id="quest-note" hidden>Example quests only. The addon uses your current quest log.</p>
+  <p id="macro-note" hidden>Example assignments. Choose existing macros in settings; run them outside combat.</p>
 
   <div class="grid" aria-label="Message presets">
     <button autofocus>Hello!</button>
     <button>Thanks!</button>
-    <button>Invite, please!</button>
+    <button>OK!</button>
     <button>Ready!</button>
-    <button>One moment</button>
-    <button>Need help!</button>
+    <button>Great!</button>
+    <button>Congratulations!</button>
+    <button>Yes!</button>
+    <button>No!</button>
+    <button>I'm on a gamepad and can only use preset messages.</button>
     <button>On my way!</button>
-    <button>Out of mana</button>
+    <button>Out of mana!</button>
     <button>Goodbye!</button>
     <button>Please wait!</button>
     <button>Pulling now!</button>
     <button>Watch out!</button>
-    <button>Can someone resurrect me?</button>
-    <button>Sorry!</button>
-    <button>Well played!</button>
   </div>
 
   <div class="grid" aria-label="Example emotes" hidden>
@@ -133,7 +135,11 @@
     <button type="button">[20] A Call for Help</button>
   </div>
   <p id="quest-details" aria-live="polite" hidden></p>
-
+  <div class="grid" aria-label="Example assigned macros" hidden>
+    <button type="button">Mount</button>
+    <button type="button">Eat and drink</button>
+    <button type="button">Target marker</button>
+  </div>
   <p class="hint">L1 / R1: Switch tab · D-pad: Move · A: Select · B: Back</p>
   <p class="hint">Keyboard preview: Q / E switch tabs; arrows move; Enter selects; Escape closes.</p>
   <form method="dialog"><button>Back</button></form>
@@ -154,10 +160,11 @@
     activeGrid = (index + grids.length) % grids.length;
     grids.forEach((grid, i) => { grid.hidden = i !== activeGrid; });
     tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === activeGrid)));
-    document.querySelector('#message-destination').hidden = activeGrid === 1;
+    document.querySelector('#message-destination').hidden = activeGrid === 1 || activeGrid === 3;
     document.querySelector('#emote-destination').hidden = activeGrid !== 1;
     document.querySelector('#quest-note').hidden = activeGrid !== 2;
     document.querySelector('#quest-details').hidden = activeGrid !== 2;
+    document.querySelector('#macro-note').hidden = activeGrid !== 3;
     const selection = activeGrid === 2 ? 0 : Math.min(presets().length - 1, Math.max(0, oldIndex));
     presets()[selection].focus();
   }
@@ -200,6 +207,11 @@
   grids.forEach((grid, gridIndex) => {
     grid.querySelectorAll('button').forEach((preset) => {
       preset.addEventListener('click', () => {
+        if (gridIndex === 3) {
+          picker.close();
+          document.querySelector('#preview').textContent = `Preview: run ${preset.textContent} macro outside combat`;
+          return;
+        }
         picker.close();
         document.querySelector('#preview').textContent = gridIndex === 1
           ? `Preview: perform ${preset.textContent} emote`
@@ -209,7 +221,6 @@
       });
     });
   });
-
   const questObjectives = [
     'Objectives\n[ ] Defeat scouts: 2/8\n[x] Find the camp',
     'Objectives\n[ ] Speak to the flight master',

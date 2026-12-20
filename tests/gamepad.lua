@@ -109,7 +109,9 @@ local function Run()
         assert(button:IsShown() and -button.point[3] + button.height <= mod.display.height - 35,
             "A default message button did not fit above the controls")
     end
-    assert(not mod.previousPage:IsShown() and not mod.nextPage:IsShown())
+    assert(#mod.db.presets == 21, "Expected 21 default messages, got " .. tostring(#mod.db.presets))
+    assert(mod.previousPage:IsShown() and mod.nextPage:IsShown(),
+        "Default message paging controls were not shown for 21 messages")
     assert(mod.channelLabel and mod.channelLabel.text == "SAY", "Solo Quick Chat must open on SAY")
     assert(CycleTarget() == "PARTY", "First Y did not select PARTY")
     assert(CycleTarget() == "RAID", "Second Y did not select RAID")
@@ -276,7 +278,7 @@ local function Run()
         and sent[1].target:lower() == "dave", "Second whisper target was not used")
     assert(not mod.display:IsShown())
 
-    -- Movement traverses five default rows and clamps at every edge.
+    -- Movement traverses seven default rows and clamps at every edge.
     mod:ToggleQuickChat()
     assert(mod.display:IsShown())
     assert(mod.selected == 1, "Selection must start at index 1 when opened")
@@ -295,7 +297,15 @@ local function Run()
     mod:MoveSelection(0, 1)
     assert(mod.selected == 15)
     mod:MoveSelection(0, 1)
-    assert(mod.selected == 15, "Selection moved past bottom edge")
+    assert(mod.selected == 18)
+    mod:MoveSelection(0, 1)
+    assert(mod.selected == 21)
+    mod:MoveSelection(0, 1)
+    assert(mod.selected == 21, "Selection moved past bottom edge")
+    mod:MoveSelection(0, -1)
+    assert(mod.selected == 18)
+    mod:MoveSelection(0, -1)
+    assert(mod.selected == 15)
     mod:MoveSelection(0, -1)
     assert(mod.selected == 12)
     mod:MoveSelection(0, -1)
@@ -313,7 +323,7 @@ local function Run()
     mod:MoveSelection(-1, 0)
     assert(mod.selected == 1, "Selection moved past left edge")
     mod:MoveSelection(99, 99)
-    assert(mod.selected == 15)
+    assert(mod.selected == 21)
     mod:MoveSelection(-99, -99)
     assert(mod.selected == 1)
 
@@ -384,15 +394,31 @@ local function Run()
         and matching.body == macroBody and #characterMacros == 1,
         "Matching existing macro was changed")
 
-    -- Same name but a different body is rejected without modifying anything.
+    -- Same name but a different body is picked up unchanged, with a warning.
     local different = { name = macroName, icon = "different-icon", body = macroBody .. " different" }
     ResetMacroMocks({}, { different })
+    local previousPrint, warning = mod.Print
+    mod.Print = function(_, message) warning = message end
     mod:PickupQuickChat()
+    mod.Print = previousPrint
     assert(#created == 0, "Same-name different-body macro was overwritten")
-    assert(#picked == 0, "Same-name different-body macro was picked up")
+    assert(#picked == 1 and picked[1] == MaxAccountMacros() + 1,
+        "Same-name different-body macro was not picked up")
+    assert(warning and warning:find("unchanged", 1, true) and warning:find("may not open", 1, true),
+        "Different macro body did not produce a warning")
     assert(different.name == macroName and different.icon == "different-icon"
         and different.body == macroBody .. " different" and #characterMacros == 1,
-        "Same-name different-body macro was modified")
+         "Same-name different-body macro was modified")
+
+    -- Prefer a matching macro when duplicate names exist; otherwise use the first.
+    ResetMacroMocks({ different }, { matching })
+    mod:PickupQuickChat()
+    assert(#created == 0 and #picked == 1 and picked[1] == MaxAccountMacros() + 1,
+        "Matching macro was not preferred over a same-name different-body macro")
+    ResetMacroMocks({ different }, {})
+    mod:PickupQuickChat()
+    assert(#created == 0 and #picked == 1 and picked[1] == 1,
+        "Account-wide same-name macro was not picked up")
 
     -- CreateMacro errors and failures do not throw or pick up anything.
     ResetMacroMocks()
@@ -488,11 +514,13 @@ local function RunCustomPresets()
 
     local ok, err = pcall(function()
         local defaults = {
-            "Hello!", "Thanks!", "Invite, please!",
-            "Ready!", "One moment", "Need help!",
-            "On my way!", "Out of mana", "Goodbye!",
+            "Hello!", "Thanks!", "OK!",
+            "Ready!", "Great!", "Congratulations!",
+            "Yes!", "No!", "I'm on a gamepad and can only use preset messages.",
+            "On my way!", { text = "Out of mana!", emote = "OOM" }, "Goodbye!",
             "Please wait!", "Pulling now!", "Watch out!",
             "Can someone resurrect me?", "Sorry!", "Well played!",
+            "Invite, please!", "Need help!", "One moment",
         }
         local function Snapshot()
             local copy = {}
@@ -503,7 +531,10 @@ local function RunCustomPresets()
             assert(type(mod.db.presets) == "table" and #mod.db.presets == #expected,
                 context .. ": preset count changed")
             for i = 1, #expected do
-                assert(mod.db.presets[i] == expected[i],
+                local actual, want = mod.db.presets[i], expected[i]
+                local matches = type(want) == "table" and type(actual) == "table"
+                    and actual.text == want.text and actual.emote == want.emote or actual == want
+                assert(matches,
                     context .. ": preset " .. i .. " changed to " .. tostring(mod.db.presets[i]))
             end
         end
@@ -1107,7 +1138,7 @@ local function RunEditableEmotes()
         mod:RefreshPresetEditor()
         mod.emoteEditorTab.scripts.OnClick()
         assert(mod.editorGrid == "emotes" and mod.editIndex == nil)
-        assert(mod.presetPosition:GetText() == "No emotes" and mod.emoteTokenEdit:IsShown())
+        assert(mod.presetPosition:GetText() == "No emotes" and mod.emoteTokenDropdown:IsShown())
         assert(not mod:AddEmote("", "WAVE"))
         assert(not mod:AddEmote("Wave", ""))
         assert(not mod:AddEmote("Wave", "/wave now"))
@@ -1115,13 +1146,13 @@ local function RunEditableEmotes()
         assert(#mod.db.emotes == 0, "Invalid emotes changed the list")
 
         mod.presetEdit:SetText("My wave")
-        mod.emoteTokenEdit:SetText(" /wave ")
+        mod:SetEmoteToken(" /wave ", true)
         mod.addPresetButton.scripts.OnClick()
         assert(#mod.db.emotes == 1 and mod.db.emotes[1].name == "My wave"
             and mod.db.emotes[1].token == "WAVE")
         assert(mod.editorButtons[1]:GetText() == "My wave" and mod.editorButtons[1].highlighted)
         mod.presetEdit:SetText("Farewell")
-        mod.emoteTokenEdit:SetText("/goodbye")
+        mod:SetEmoteToken("/goodbye", true)
         mod.savePresetButton.scripts.OnClick()
         assert(mod.db.emotes[1].name == "Farewell" and mod.db.emotes[1].token == "BYE")
         assert(mod.editorButtons[1]:GetText() == "Farewell")
@@ -1306,6 +1337,7 @@ local function RunQuestList()
         inRaid, inGroup = false, true
         mod:ToggleQuickChat()
         mod:HandlePadButton("PADLSHOULDER")
+        mod:HandlePadButton("PADLSHOULDER")
         assert(mod.activeGrid == "quests")
         mod.questButtons[2].scripts.OnClick(mod.questButtons[2])
         assert(#sent == 1 and sent[1].message == links[101] and sent[1].channel == "PARTY")
@@ -1315,11 +1347,13 @@ local function RunQuestList()
         inRaid, inGroup = true, true
         mod:ToggleQuickChat()
         mod:HandlePadButton("PADLSHOULDER")
+        mod:HandlePadButton("PADLSHOULDER")
         mod:HandlePadButton("PAD1")
         assert(#sent == 1 and sent[1].message == links[505] and sent[1].channel == "RAID")
         sent = {}
         inRaid, inGroup = false, false
         mod:ToggleQuickChat()
+        mod:HandlePadButton("PADLSHOULDER")
         mod:HandlePadButton("PADLSHOULDER")
         mod:HandlePadButton("PAD1")
         assert(#sent == 1 and sent[1].message == links[505] and sent[1].channel == "SAY")
@@ -1327,6 +1361,7 @@ local function RunQuestList()
         entries = {}
         sent = {}
         mod:ToggleQuickChat()
+        mod:HandlePadButton("PADLSHOULDER")
         mod:HandlePadButton("PADLSHOULDER")
         assert(mod.activeGrid == "quests" and #mod.quests == 0 and mod.selected == nil)
         mod:HandlePadButton("PAD1")
@@ -1346,6 +1381,8 @@ local function RunQuestList()
         mod:HandlePadButton("PADRSHOULDER")
         assert(mod.activeGrid == "quests", "R1 did not move to quests")
         mod:HandlePadButton("PADRSHOULDER")
+        assert(mod.activeGrid == "macros", "R1 did not move to macros")
+        mod:HandlePadButton("PADRSHOULDER")
         assert(mod.activeGrid == "messages", "R1 did not wrap to messages")
         mod:HandlePadButton("PAD2")
     end)
@@ -1357,11 +1394,925 @@ local function RunQuestList()
     if not ok then error(err, 0) end
 end
 
+local function RunTargetWhisper()
+    local oldExists, oldIsPlayer, oldGetUnitName = UnitExists, UnitIsPlayer, GetUnitName
+    local oldUnknown, oldQuestLog, oldGetQuestLink = UNKNOWNOBJECT, C_QuestLog, GetQuestLink
+    local oldTarget, oldSenders, oldPresets = mod.lastTarget, mod.whisperSenders, mod.db.presets
+    local target
+    UnitExists = function(unit) return unit == "target" and target ~= nil end
+    UnitIsPlayer = function(unit) return unit == "target" and target and target.player end
+    GetUnitName = function(unit)
+        assert(unit == "target")
+        return target and target.name
+    end
+    UNKNOWNOBJECT = "Unknown Entity"
+    local function TargetChanged(value)
+        target = value
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "PLAYER_TARGET_CHANGED")
+    end
+    local function CycleToTarget()
+        assert(CycleTarget() == "PARTY")
+        assert(CycleTarget() == "RAID")
+        CycleTarget()
+    end
+    local ok, err = pcall(function()
+        mod.lastTarget, mod.whisperSenders = nil, {}
+        mod.db.presets = { "Hello!" }
+        inRaid, inGroup = false, false
+        sent = {}
+        assert(addon:EnableModule("m_gamepad", true))
+        assert(mod._eventFrame.events.PLAYER_TARGET_CHANGED and mod._eventFrame.events.UNIT_NAME_UPDATE)
+        mod:ToggleQuickChat()
+        assert(CycleTarget() == "PARTY" and CycleTarget() == "RAID" and CycleTarget() == "SAY",
+            "A target entry appeared before targeting a player")
+        mod:HandlePadButton("PAD2")
+
+        TargetChanged({ player = true, name = "Alice Moonsong" })
+        assert(mod.lastTarget == "Alice Moonsong", "Full Forever target name was not retained")
+        mod:RememberWhisper("ALICE MOONSONG")
+        mod:RememberWhisper("Bob Ironbeard")
+        mod:RememberWhisper("Carol Wild")
+        mod:ToggleQuickChat()
+        CycleToTarget()
+        assert(mod.channelLabel:GetText() == "Whisper: Alice Moonsong (target)")
+        assert(mod.channel == "WHISPER" and mod.recipient == "Alice Moonsong")
+        CycleTarget(); AssertWhisperTarget("Carol Wild", "Newest non-target whisper")
+        CycleTarget(); AssertWhisperTarget("Bob Ironbeard", "Second non-target whisper")
+        assert(CycleTarget() == "SAY", "Target duplicated a recent whisper destination")
+        CycleToTarget()
+        TargetChanged({ player = true, name = "Daria Stormwind" })
+        assert(mod.lastTarget == "Daria Stormwind" and mod.recipient == "Alice Moonsong",
+            "Target change silently changed the selected recipient")
+        mod:HandlePadButton("PAD1")
+        assert(#sent == 1 and sent[1].channel == "WHISPER" and sent[1].target == "Alice Moonsong"
+            and sent[1].message == "Hello!", "Selected target did not receive the message")
+
+        TargetChanged(nil)
+        assert(mod.lastTarget == "Daria Stormwind", "Clearing the target lost the last player")
+        TargetChanged({ player = false, name = "Wolf" })
+        assert(mod.lastTarget == "Daria Stormwind", "NPC replaced the last player")
+        sent = {}
+        mod:ToggleQuickChat()
+        CycleToTarget()
+        assert(mod.recipient == "Daria Stormwind" and mod.targetRecipient,
+            "Cycle did not offer the last player when the current target was an NPC")
+        mod:HandlePadButton("PAD2")
+
+        TargetChanged({ player = true, name = UNKNOWNOBJECT })
+        assert(mod.lastTarget == "Daria Stormwind", "Unknown target name replaced the last player")
+        target.name = "Evelyn Dawn"
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "UNIT_NAME_UPDATE", "party1")
+        assert(mod.lastTarget == "Daria Stormwind", "Another unit's name update changed the target")
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "UNIT_NAME_UPDATE", "target")
+        assert(mod.lastTarget == "Evelyn Dawn", "Target name update was not captured")
+        assert(mod.db.lastTarget == nil, "Target history was stored in character settings")
+
+        C_QuestLog = {
+            GetNumQuestLogEntries = function() return 1, 1 end,
+            GetInfo = function() return { questID = 101, title = "Quest" } end,
+            GetQuestObjectives = function() return {} end,
+        }
+        GetQuestLink = function(questID) return questID == 101 and "|Hquest:101|h[Quest]|h" end
+        sent = {}
+        mod:ToggleQuickChat()
+        mod:HandlePadButton("PADLSHOULDER")
+        mod:HandlePadButton("PADLSHOULDER")
+        assert(mod.activeGrid == "quests")
+        CycleToTarget()
+        assert(mod.recipient == "Evelyn Dawn")
+        mod:HandlePadButton("PAD1")
+        assert(#sent == 1 and sent[1].channel == "WHISPER" and sent[1].target == "Evelyn Dawn"
+            and sent[1].message == "|Hquest:101|h[Quest]|h", "Quest link missed the targeted player")
+
+        assert(addon:DisableModule("m_gamepad", true))
+        assert(not mod._eventFrame.events.PLAYER_TARGET_CHANGED and not mod._eventFrame.events.UNIT_NAME_UPDATE)
+        target = { player = true, name = "Felix Ash" }
+        assert(addon:EnableModule("m_gamepad", true))
+        assert(mod.lastTarget == "Felix Ash", "Enabling did not capture the current player target")
+    end)
+    if mod.display and mod.display:IsShown() then mod.display:Hide() end
+    addon:DisableModule("m_gamepad", true)
+    UnitExists, UnitIsPlayer, GetUnitName = oldExists, oldIsPlayer, oldGetUnitName
+    UNKNOWNOBJECT, C_QuestLog, GetQuestLink = oldUnknown, oldQuestLog, oldGetQuestLink
+    mod.lastTarget, mod.whisperSenders, mod.db.presets = oldTarget, oldSenders, oldPresets
+    mod.targetRecipient = false
+    if not ok then error(err, 0) end
+end
+
+local function RunMessageEmotes()
+    local oldPresets, oldEmotes = mod.db.presets, mod.db.emotes
+    local oldSend, oldPerform = C_ChatInfo.SendChatMessage, C_ChatInfo.PerformEmote
+    local oldPrint = mod.Print
+    local oldMax, oldToken, oldCommand = MAXEMOTEINDEX, EMOTE3_TOKEN, EMOTE3_CMD1
+    local calls, warning = {}, nil
+    local function Menu()
+        local items = {}
+        local root = {
+            SetScrollMode = function(_, height) assert(height == 260) end,
+            CreateButton = function(_, label, callback) items[#items + 1] = { label = label, click = callback } end,
+        }
+        mod.emoteTokenDropdown.menuGenerator(mod.emoteTokenDropdown, root)
+        return items
+    end
+    local function Choose(label)
+        for _, item in ipairs(Menu()) do
+            if item.label == label then item.click(); return end
+        end
+        error("Missing dropdown option: " .. label)
+    end
+    local ok, err = pcall(function()
+        MAXEMOTEINDEX, EMOTE3_TOKEN, EMOTE3_CMD1 = 3, "BOOP", "/boop"
+        mod.db.presets = nil
+        assert(addon:EnableModule("m_gamepad", true))
+        assert(type(mod.db.presets[11]) == "table" and mod.db.presets[11].text == "Out of mana!"
+            and mod.db.presets[11].emote == "OOM", "New defaults do not pair Out of mana with OOM")
+        C_ChatInfo.SendChatMessage = function(message) calls[#calls + 1] = { action = "chat", text = message } end
+        C_ChatInfo.PerformEmote = function(token) calls[#calls + 1] = { action = "emote", token = token } end
+        inRaid, inGroup = false, false
+        mod:ToggleQuickChat()
+        mod:MoveSelection(1, 3)
+        mod:HandlePadButton("PAD1")
+        assert(#calls == 2 and calls[1].text == "Out of mana!" and calls[2].token == "OOM",
+            "Default Out of mana did not send the message and OOM emote")
+        calls = {}
+        mod.db.presets = { "Out of mana", "Second" }
+        mod.db.emotes = { { name = "Greeting", token = "WAVE" } }
+        assert(addon:DisableModule("m_gamepad", true) and addon:EnableModule("m_gamepad", true))
+        assert(mod.db.presets[1] == "Out of mana", "Existing messages were silently changed")
+        mod:SelectEditorGrid("messages")
+        mod.editIndex = 1
+        mod:RefreshPresetEditor()
+        assert(mod.emoteTokenDropdown:IsShown() and mod.emoteTokenEdit:GetText() == ""
+            and mod.emoteTokenDropdown.defaultText == "No emote")
+        mod.emoteTokenDropdown.OverrideText = function(dropdown, text) dropdown.overrideText = text end
+        mod:SetEmoteToken("OOM")
+        assert(mod.emoteTokenDropdown.overrideText == "OOM", "Dropdown selection text was not updated")
+        mod.emoteTokenDropdown.OverrideText = nil
+        mod:SetEmoteToken(nil)
+        Choose("OOM")
+        assert(mod.emoteTokenEdit:GetText() == "OOM" and mod.emoteTokenDropdown.defaultText == "OOM")
+        mod.presetEdit:SetText("Out of mana!")
+        mod.savePresetButton.scripts.OnClick()
+        assert(type(mod.db.presets[1]) == "table" and mod.db.presets[1].text == "Out of mana!"
+            and mod.db.presets[1].emote == "OOM", "Message emote was not saved")
+        assert(mod.editorButtons[1]:GetText() == "Out of mana!", "Message grid did not show saved text")
+        mod.editorButtons[2].scripts.OnClick(mod.editorButtons[2])
+        assert(mod.emoteTokenEdit:GetText() == "" and mod.emoteTokenDropdown.defaultText == "No emote",
+            "Message selection leaked the previous emote")
+        Choose("/boop (BOOP)")
+        mod.presetEdit:SetText("Boop!")
+        mod.addPresetButton.scripts.OnClick()
+        assert(mod.db.presets[3].text == "Boop!" and mod.db.presets[3].emote == "BOOP",
+            "Client-provided emote token was not added")
+        Choose("Custom token...")
+        assert(mod.emoteTokenEdit:IsShown(), "Custom token field did not open")
+        mod.emoteTokenEdit:SetText(" /goodbye ")
+        mod.savePresetButton.scripts.OnClick()
+        assert(mod.db.presets[3].emote == "BYE", "Custom token was not normalized")
+        assert(not mod:UpdatePreset(3, "Unchanged", "bad token!")
+            and mod.db.presets[3].text == "Boop!" and mod.db.presets[3].emote == "BYE")
+        Choose("No emote")
+        mod.savePresetButton.scripts.OnClick()
+        assert(mod.db.presets[3] == "Boop!", "No emote did not clear the attachment")
+        assert(mod:RemovePreset(2) and mod.db.presets[2] == "Boop!"
+            and mod.db.presets[1].emote == "OOM", "Removing a message misaligned its emote")
+        mod:SelectEditorGrid("emotes")
+        assert(mod.presetEdit:GetText() == "Greeting" and mod.emoteTokenDropdown:IsShown())
+        Choose("/boop (BOOP)")
+        mod.savePresetButton.scripts.OnClick()
+        assert(mod.db.emotes[1].token == "BOOP", "Emote editor did not save the dropdown choice")
+        mod:SelectEditorGrid("messages")
+        assert(mod.db.presets[1].emote == "OOM", "Editing an emote changed a message attachment")
+        assert(addon:DisableModule("m_gamepad", true) and addon:EnableModule("m_gamepad", true))
+        assert(mod.db.presets[1].emote == "OOM", "Message emote did not survive re-enabling")
+
+        C_ChatInfo.SendChatMessage = function(message, channel, _, target)
+            calls[#calls + 1] = { action = "chat", text = message, channel = channel, target = target }
+        end
+        C_ChatInfo.PerformEmote = function(token) calls[#calls + 1] = { action = "emote", token = token } end
+        inRaid, inGroup = false, false
+        mod:ToggleQuickChat()
+        assert(mod.buttons[1]:GetText() == "Out of mana!")
+        mod:HandlePadButton("PAD1")
+        assert(#calls == 2 and calls[1].action == "chat" and calls[1].text == "Out of mana!"
+            and calls[2].action == "emote" and calls[2].token == "OOM" and not mod.display:IsShown(),
+            "Message and emote were not performed once in order")
+        calls = {}
+        mod:ToggleQuickChat()
+        mod.channel, mod.recipient, mod.channelChosen = "WHISPER", "Alice Moonsong", true
+        mod:HandlePadButton("PAD1")
+        assert(#calls == 2 and calls[1].channel == "WHISPER" and calls[1].target == "Alice Moonsong"
+            and calls[2].token == "OOM", "Attached emote changed the selected whisper destination")
+        calls = {}
+        mod:ToggleQuickChat()
+        mod:MoveSelection(1, 0)
+        mod:HandlePadButton("PAD1")
+        assert(#calls == 1 and calls[1].action == "chat" and calls[1].text == "Boop!",
+            "Message without an emote performed an extra action")
+
+        calls = {}
+        mod.Print = function(_, message) warning = message end
+        C_ChatInfo.PerformEmote = function(token)
+            calls[#calls + 1] = { action = "emote", token = token }
+            error("blocked emote")
+        end
+        mod:ToggleQuickChat()
+        mod:HandlePadButton("PAD1")
+        assert(#calls == 2 and calls[1].action == "chat" and calls[2].action == "emote"
+            and not mod.display:IsShown() and warning and warning:find("Message sent", 1, true),
+            "Blocked emote did not preserve the sent message and close the picker")
+        calls = {}
+        warning = nil
+        C_ChatInfo.PerformEmote = nil
+        mod:ToggleQuickChat()
+        mod:HandlePadButton("PAD1")
+        assert(#calls == 1 and calls[1].action == "chat" and not mod.display:IsShown()
+            and warning and warning:find("Message sent", 1, true),
+            "Unavailable emote API did not preserve the sent message")
+        calls = {}
+        C_ChatInfo.SendChatMessage = function()
+            calls[#calls + 1] = { action = "chat" }
+            error("blocked chat")
+        end
+        C_ChatInfo.PerformEmote = function() calls[#calls + 1] = { action = "emote" } end
+        mod:ToggleQuickChat()
+        local sentOK = pcall(mod.SendSelected, mod)
+        assert(not sentOK and #calls == 1 and calls[1].action == "chat" and mod.display:IsShown(),
+            "Failed chat performed an emote or closed the picker")
+    end)
+    if mod.display and mod.display:IsShown() then mod.display:Hide() end
+    addon:DisableModule("m_gamepad", true)
+    mod.db.presets, mod.db.emotes = oldPresets, oldEmotes
+    C_ChatInfo.SendChatMessage, C_ChatInfo.PerformEmote = oldSend, oldPerform
+    mod.Print = oldPrint
+    MAXEMOTEINDEX, EMOTE3_TOKEN, EMOTE3_CMD1 = oldMax, oldToken, oldCommand
+    mod:SelectEditorGrid("messages")
+    mod:RefreshPresetEditor()
+    if not ok then error(err, 0) end
+end
+
+local function RunResetQuickChat()
+    local savedPresets, savedEmotes = mod.db.presets, mod.db.emotes
+    local savedEnabled, savedModuleEnabled = mod.db.enabled, mod.enabled
+    local savedEditIndex, savedEditorGrid = mod.editIndex, mod.editorGrid
+    local savedSelections = mod.editorSelections
+    local savedStatus = mod.presetStatus and mod.presetStatus:GetText() or nil
+    local savedShown = mod.display and mod.display:IsShown() or false
+    local unrelatedKey = "_resetQuickChatTest"
+    local savedUnrelated = mod.db[unrelatedKey]
+    local hadUnrelated = mod.db[unrelatedKey] ~= nil
+    local expectedPresets = {
+        "Hello!", "Thanks!", "OK!",
+        "Ready!", "Great!", "Congratulations!",
+        "Yes!", "No!", "I'm on a gamepad and can only use preset messages.",
+        "On my way!", { text = "Out of mana!", emote = "OOM" }, "Goodbye!",
+        "Please wait!", "Pulling now!", "Watch out!",
+        "Can someone resurrect me?", "Sorry!", "Well played!",
+        "Invite, please!", "Need help!", "One moment",
+    }
+    local expectedEmotes = {
+        { name = "Wave", token = "WAVE" },
+        { name = "Cheer", token = "CHEER" },
+        { name = "Thank", token = "THANK" },
+        { name = "Dance", token = "DANCE" },
+        { name = "Laugh", token = "LAUGH" },
+        { name = "Bow", token = "BOW" },
+        { name = "Point", token = "POINT" },
+        { name = "Salute", token = "SALUTE" },
+        { name = "Goodbye", token = "BYE" },
+        { name = "Nod", token = "NOD" },
+        { name = "No", token = "NO" },
+        { name = "Apologize", token = "APOLOGIZE" },
+        { name = "Congratulations", token = "CONGRATULATE" },
+        { name = "Shrug", token = "SHRUG" },
+        { name = "Kiss", token = "KISS" },
+    }
+    local function AssertDefaultPresets(context)
+        assert(type(mod.db.presets) == "table" and #mod.db.presets == #expectedPresets,
+            context .. ": expected " .. #expectedPresets .. " default messages, got "
+            .. tostring(type(mod.db.presets) == "table" and #mod.db.presets or mod.db.presets))
+        for i, want in ipairs(expectedPresets) do
+            local actual = mod.db.presets[i]
+            local matches = (type(want) == "table" and type(actual) == "table"
+                and actual.text == want.text and actual.emote == want.emote) or actual == want
+            assert(matches, context .. ": default message " .. i .. " was " .. tostring(actual))
+        end
+    end
+    local function AssertDefaultEmotes(context)
+        assert(type(mod.db.emotes) == "table" and #mod.db.emotes == #expectedEmotes,
+            context .. ": expected " .. #expectedEmotes .. " default emotes, got "
+            .. tostring(type(mod.db.emotes) == "table" and #mod.db.emotes or mod.db.emotes))
+        for i, want in ipairs(expectedEmotes) do
+            local actual = mod.db.emotes[i]
+            assert(type(actual) == "table" and actual.name == want.name and actual.token == want.token,
+                context .. ": default emote " .. i .. " was " .. tostring(actual))
+        end
+    end
+
+    local ok, err = pcall(function()
+        assert(mod.resetQuickChatButton, "Quick Chat config reset button is missing")
+        assert(type(mod.resetQuickChatButton.scripts) == "table"
+            and type(mod.resetQuickChatButton.scripts.OnClick) == "function",
+            "Quick Chat config reset button has no click handler")
+
+        -- ResetQuickChat restores both lists and leaves unrelated settings alone.
+        local unrelated = { marker = "keep" }
+        mod.db[unrelatedKey] = unrelated
+        mod.db.enabled = false
+        mod.db.presets = { "Custom message", { text = "Custom emote message", emote = "WAVE" } }
+        mod.db.emotes = { { name = "Custom emote", token = "CUSTOM" } }
+        local result = mod:ResetQuickChat()
+        assert(result ~= false, "ResetQuickChat reported failure")
+        AssertDefaultPresets("ResetQuickChat messages")
+        AssertDefaultEmotes("ResetQuickChat emotes")
+        assert(mod.db[unrelatedKey] == unrelated and mod.db[unrelatedKey].marker == "keep",
+            "ResetQuickChat changed an unrelated db field")
+        assert(mod.db.enabled == false, "ResetQuickChat changed the module opt-out")
+
+        -- Every reset must create fresh copies, including nested entry tables.
+        local firstPresets, firstEmotes = mod.db.presets, mod.db.emotes
+        local firstPresetEmote, firstEmote = firstPresets[11], firstEmotes[1]
+        firstPresets[1] = "Mutated message"
+        firstPresets[11].text = "Mutated emote message"
+        firstPresets[11].emote = "MUTATED"
+        firstEmotes[1].name = "Mutated emote"
+        firstEmotes[1].token = "MUTATED"
+        result = mod:ResetQuickChat()
+        assert(result ~= false, "Second ResetQuickChat reported failure")
+        AssertDefaultPresets("Second ResetQuickChat messages")
+        AssertDefaultEmotes("Second ResetQuickChat emotes")
+        assert(mod.db.presets ~= firstPresets, "ResetQuickChat reused the previous message list")
+        assert(mod.db.emotes ~= firstEmotes, "ResetQuickChat reused the previous emote list")
+        assert(mod.db.presets[11] ~= firstPresetEmote,
+            "ResetQuickChat shared a message entry across resets")
+        assert(mod.db.emotes[1] ~= firstEmote,
+            "ResetQuickChat shared an emote entry across resets")
+        assert(mod.db[unrelatedKey] == unrelated and mod.db.enabled == false,
+            "A second ResetQuickChat changed unrelated settings")
+
+        -- The config button only resets on the second click after a warning.
+        mod.db.presets = { "Button custom" }
+        mod.db.emotes = { { name = "Button emote", token = "BUTTON" } }
+        mod.presetStatus:SetText("")
+        local button = mod.resetQuickChatButton
+        button.scripts.OnClick(button)
+        assert(#mod.db.presets == 1 and mod.db.presets[1] == "Button custom",
+            "First reset click changed the message list")
+        assert(#mod.db.emotes == 1 and mod.db.emotes[1].name == "Button emote"
+            and mod.db.emotes[1].token == "BUTTON",
+            "First reset click changed the emote list")
+        local warning = mod.presetStatus:GetText()
+        assert(type(warning) == "string" and warning ~= "",
+            "First reset click did not show a confirmation warning")
+        button.scripts.OnClick(button)
+        AssertDefaultPresets("Reset button messages")
+        AssertDefaultEmotes("Reset button emotes")
+        assert(mod.db[unrelatedKey] == unrelated and mod.db.enabled == false,
+            "Reset button changed unrelated settings")
+    end)
+
+    if mod.display and mod.display:IsShown() then mod.display:Hide() end
+    if savedModuleEnabled then
+        if not mod.enabled then addon:EnableModule("m_gamepad", true) end
+    elseif mod.enabled then
+        addon:DisableModule("m_gamepad", true)
+    end
+    mod.db.presets, mod.db.emotes = savedPresets, savedEmotes
+    mod.db.enabled = savedEnabled
+    if hadUnrelated then
+        mod.db[unrelatedKey] = savedUnrelated
+    else
+        mod.db[unrelatedKey] = nil
+    end
+    mod.editorGrid, mod.editorSelections = savedEditorGrid, savedSelections
+    mod.editIndex = savedEditIndex
+    if mod.RefreshPresetEditor then mod:RefreshPresetEditor() end
+    if mod.presetStatus and mod.presetStatus.SetText then
+        mod.presetStatus:SetText(savedStatus or "")
+    end
+    if savedShown and mod.enabled and mod.display then mod.display:Show() end
+    if not ok then error(err, 0) end
+end
+
+local function RunMacroGrid()
+    local savedMacros = mod.db.macros
+    local savedEnabled, savedDbEnabled = mod.enabled, mod.db.enabled
+    local savedEditorGrid, savedEditorSelections = mod.editorGrid, mod.editorSelections
+    local savedSelectionsCopy = {}
+    if type(savedEditorSelections) == "table" then
+        for key, value in pairs(savedEditorSelections) do savedSelectionsCopy[key] = value end
+    end
+    local savedEditIndex = mod.editIndex
+    local savedStatus = mod.presetStatus and mod.presetStatus:GetText() or nil
+    local savedActiveGrid, savedSelected, savedFirstRow = mod.activeGrid, mod.selected, mod.firstRow
+    local savedChannel, savedRecipient = mod.channel, mod.recipient
+    local savedChannelChosen, savedTargetRecipient = mod.channelChosen, mod.targetRecipient
+    local savedShown = mod.display and mod.display:IsShown() or false
+    local savedMacroOwner, savedMacroAction = mod.macroOwner, mod.macroAction
+    local savedMacroActions = mod.macroActions
+    local savedMacroReady, savedMacroIndex = mod.macroReady, mod.macroIndex
+    local savedMacroCombat, savedMacroActive = mod.macroCombat, mod.macroActive
+    local savedActionGlobal = _G.m_utilsQuickChatMacroAction
+    local savedActionGlobals = {}
+    for i = 1, 15 do savedActionGlobals[i] = _G["m_utilsQuickChatMacroAction" .. i] end
+    local savedPrint = mod.Print
+    local savedInCombat, savedInRaid, savedInGroup = inCombat, inRaid, inGroup
+    local savedAccount, savedCharacter = accountMacros, characterMacros
+    local savedCreated, savedPicked = created, picked
+    local savedCreateMode = createMode
+    local savedSent = sent
+
+    local printed = {}
+    local function MacroEntry(name, icon, body)
+        return { name = name, icon = icon, body = body }
+    end
+    local function ResetLive(account, character)
+        ResetMacroMocks(account, character)
+        inCombat = false
+    end
+    local function PAD1Binding()
+        return mod.macroOwner and mod.macroOwner.bindings and mod.macroOwner.bindings.PAD1
+    end
+    local function AssertOverlayControls(context)
+        context = context or "Macro overlays"
+        assert(type(mod.macroActions) == "table" and #mod.macroActions == 15,
+            context .. ": expected 15 secure macro overlays")
+        for i, action in ipairs(mod.macroActions) do
+            assert(action.template == "SecureActionButtonTemplate",
+                context .. ": macro overlay " .. i .. " used the wrong template")
+            assert(action.parent == UIParent,
+                context .. ": macro overlay " .. i .. " was not on UIParent")
+            assert(mod.macroOwner:GetFrameRef("action" .. i) == action,
+                context .. ": macro overlay " .. i .. " frame ref is wrong")
+            assert(action:GetAttribute("useOnKeyDown") == false,
+                context .. ": macro overlay " .. i .. " click behavior was not configured")
+            assert(action.mouseEnabled == true,
+                context .. ": macro overlay " .. i .. " did not enable mouse input")
+            assert(type(action.scripts.PostClick) == "function",
+                context .. ": macro overlay " .. i .. " PostClick hook missing")
+        end
+    end
+    local function SelectedSlot(context)
+        local slot = mod.selected and mod.selected - (mod.firstRow or 0) * 3
+        assert(slot and slot >= 1 and slot <= #mod.macroActions,
+            context .. ": selected macro slot is outside the formula grid")
+        return slot
+    end
+    local function AssertReady(index, context)
+        context = context or "Macro ready"
+        assert(mod.macroOwner, context .. ": secure macro owner missing")
+        assert(mod.macroAction, context .. ": macro action missing")
+        assert(mod.macroOwner.template == "SecureHandlerStateTemplate",
+            context .. ": macro owner used the wrong template")
+        assert(mod.macroAction.template == "SecureActionButtonTemplate",
+            context .. ": macro action used the wrong template")
+        AssertOverlayControls(context)
+        local slot = SelectedSlot(context)
+        assert(mod.macroAction == mod.macroActions[slot],
+            context .. ": macro action does not point to the selected overlay")
+        assert(mod.macroOwner:GetFrameRef("action" .. slot) == mod.macroAction,
+            context .. ": macro owner selected action frame ref is wrong")
+        for i, action in ipairs(mod.macroActions) do
+            local entry = mod.db.macros[(mod.firstRow or 0) * 3 + i]
+            local resolved = entry and mod:ResolveMacro(entry)
+            if resolved then
+                assert(action:IsShown() and action:GetAttribute("type") == "macro"
+                    and action:GetAttribute("macro") == resolved,
+                    context .. ": macro overlay " .. i .. " did not match its macro slot")
+            else
+                assert(not action:IsShown() and action:GetAttribute("type") == nil
+                    and action:GetAttribute("macro") == nil,
+                    context .. ": unused macro overlay " .. i .. " remained configured")
+            end
+        end
+        assert(mod.macroAction:GetAttribute("type") == "macro",
+            context .. ": macro action type is not macro")
+        assert(mod.macroAction:GetAttribute("macro") == index,
+            context .. ": macro action used index "
+                .. tostring(mod.macroAction:GetAttribute("macro")) .. ", expected " .. tostring(index))
+        assert(mod.macroAction:IsShown(), context .. ": macro action is hidden")
+        assert(mod.macroReady and mod.macroIndex == index,
+            context .. ": macro state was ready=" .. tostring(mod.macroReady)
+                .. " index=" .. tostring(mod.macroIndex))
+        local binding = PAD1Binding()
+        assert(binding, context .. ": PAD1 override missing")
+        assert(type(binding.target) == "string",
+            context .. ": PAD1 override did not target an action name")
+        assert(binding.target == "m_utilsQuickChatMacroAction" .. slot,
+            context .. ": PAD1 override targeted " .. tostring(binding.target)
+                .. ", expected m_utilsQuickChatMacroAction" .. slot)
+        assert(_G[binding.target] == mod.macroAction,
+            context .. ": PAD1 override action name did not resolve to the selected overlay")
+        assert(binding.button == "LeftButton", context .. ": PAD1 override did not use LeftButton")
+    end
+    local function AssertNoOverride(context)
+        context = context or "Macro inactive"
+        assert(not PAD1Binding(), context .. ": stale PAD1 binding remains")
+        assert(mod.macroAction, context .. ": macro action missing")
+        AssertOverlayControls(context)
+        assert(not mod.macroReady, context .. ": macro still marked ready")
+        for i, action in ipairs(mod.macroActions) do
+            assert(not action:IsShown(),
+                context .. ": macro overlay " .. i .. " remained shown")
+            assert(action:GetAttribute("type") == nil and action:GetAttribute("macro") == nil,
+                context .. ": stale macro overlay " .. i .. " attributes remain")
+        end
+    end
+    local function AssertSelectedUnavailable(context)
+        context = context or "Unavailable macro selection"
+        assert(not PAD1Binding(), context .. ": stale PAD1 binding remains")
+        assert(mod.macroAction, context .. ": macro action missing")
+        AssertOverlayControls(context)
+        assert(not mod.macroReady, context .. ": macro still marked ready")
+        local slot = SelectedSlot(context)
+        assert(mod.macroAction == mod.macroActions[slot],
+            context .. ": macro action does not point to the selected overlay")
+        local selectedAction = mod.macroActions[slot]
+        assert(not selectedAction:IsShown(),
+            context .. ": selected macro overlay remained shown")
+        assert(selectedAction:GetAttribute("type") == nil
+            and selectedAction:GetAttribute("macro") == nil,
+            context .. ": selected macro overlay remained configured")
+        for i, action in ipairs(mod.macroActions) do
+            if i ~= slot then
+                local entry = mod.db.macros[(mod.firstRow or 0) * 3 + i]
+                local resolved = entry and mod:ResolveMacro(entry)
+                if resolved then
+                    assert(action:IsShown() and action:GetAttribute("type") == "macro"
+                        and action:GetAttribute("macro") == resolved,
+                        context .. ": available macro overlay " .. i .. " was not shown")
+                else
+                    assert(not action:IsShown() and action:GetAttribute("type") == nil
+                        and action:GetAttribute("macro") == nil,
+                        context .. ": unavailable macro overlay " .. i .. " remained configured")
+                end
+            end
+        end
+    end
+
+    local ok, err = pcall(function()
+        ResetLive({
+            MacroEntry("Account One", "icon-a", "/account-one"),
+            MacroEntry("Account Two", "icon-b", "/account-two"),
+        }, {
+            MacroEntry("Character One", "icon-c", "/character-one"),
+        })
+        local accOne, accTwo = accountMacros[1], accountMacros[2]
+        local chrOne = characterMacros[1]
+        mod.db.macros = {}
+        assert(addon:EnableModule("m_gamepad", true), "m_gamepad failed to enable for macro grid test")
+        assert(type(mod.db.macros) == "table" and #mod.db.macros == 0,
+            "Macro grid was not initialized empty")
+        mod.Print = function(_, message) printed[#printed + 1] = message end
+
+        -- Account and character macros are listed and resolved within their scope.
+        local listed = mod:ListAvailableMacros()
+        assert(#listed == 3, "Expected three available macros, got " .. #listed)
+        assert(listed[1].scope == "account" and listed[1].index == 1
+            and listed[1].name == "Account One" and listed[1].icon == "icon-a"
+            and listed[1].body == "/account-one", "Account macro 1 was listed incorrectly")
+        assert(listed[2].scope == "account" and listed[2].index == 2
+            and listed[2].name == "Account Two" and listed[2].icon == "icon-b"
+            and listed[2].body == "/account-two", "Account macro 2 was listed incorrectly")
+        assert(listed[3].scope == "character" and listed[3].index == MaxAccountMacros() + 1
+            and listed[3].name == "Character One" and listed[3].icon == "icon-c"
+            and listed[3].body == "/character-one", "Character macro was listed incorrectly")
+        local snapAcc1, snapAcc2, snapChr1 = listed[1], listed[2], listed[3]
+        assert(mod:ResolveMacro(snapAcc1) == 1, "Account snapshot did not resolve")
+        assert(mod:ResolveMacro(snapAcc2) == 2, "Second account snapshot did not resolve")
+        assert(mod:ResolveMacro(snapChr1) == MaxAccountMacros() + 1,
+            "Character snapshot did not resolve to its scoped slot")
+        assert(mod:ResolveMacro({ scope = "character", name = "Account One",
+            icon = "icon-a", body = "/account-one" }) == nil,
+            "Account snapshot resolved in character scope")
+        assert(mod:ResolveMacro({ scope = "account", name = "Account One",
+            icon = "wrong", body = "/account-one" }) == nil,
+            "Snapshot matched a changed icon")
+        assert(mod:ResolveMacro({ scope = "account", name = "Account One",
+            icon = "icon-a", body = "/changed" }) == nil,
+            "Snapshot matched a changed body")
+        assert(mod:ResolveMacro({ scope = "account", index = 1,
+            name = "Account One", icon = "icon-a" }) == nil,
+            "Snapshot without a body string resolved")
+        assert(mod:ResolveMacro(nil) == nil and mod:ResolveMacro("bad") == nil
+            and mod:ResolveMacro({ scope = "other", name = "Account One",
+                icon = "icon-a", body = "/account-one" }) == nil,
+            "Invalid macro snapshot resolved")
+
+        -- Add and remove validate snapshots and only persist references.
+        assert(not mod:AddMacro(nil), "Nil macro snapshot was added")
+        assert(not mod:AddMacro({ scope = "account", index = 1,
+            name = "Account One", icon = "icon-a", body = "/wrong" }),
+            "Stale macro snapshot was added")
+        assert(not mod:AddMacro({ scope = "account", index = 4,
+            name = "Account One", icon = "icon-a", body = "/account-one" }),
+            "Out-of-range macro index was added")
+        assert(not mod:AddMacro({ scope = "account", index = 1.5,
+            name = "Account One", icon = "icon-a", body = "/account-one" }),
+            "Fractional macro index was added")
+        assert(not mod:AddMacro({ scope = "character", index = 1,
+            name = "Character One", icon = "icon-c", body = "/character-one" }),
+            "Character macro accepted an account index")
+        assert(not mod:AddMacro({ scope = "account", index = MaxAccountMacros() + 1,
+            name = "Account One", icon = "icon-a", body = "/account-one" }),
+            "Account macro accepted a character index")
+        assert(#mod.db.macros == 0, "Rejected macro adds changed the saved grid")
+        assert(mod:AddMacro(snapAcc1) == true, "AddMacro rejected a valid account macro")
+        assert(mod:AddMacro(snapChr1) == true, "AddMacro rejected a valid character macro")
+        assert(#mod.db.macros == 2)
+        assert(mod.db.macros[1].scope == "account" and mod.db.macros[1].name == "Account One"
+            and mod.db.macros[1].icon == "icon-a" and mod.db.macros[1].body == "/account-one"
+            and mod.db.macros[1].index == nil, "Saved account macro snapshot was wrong")
+        assert(mod.db.macros[2].scope == "character" and mod.db.macros[2].name == "Character One"
+            and mod.db.macros[2].icon == "icon-c" and mod.db.macros[2].body == "/character-one"
+            and mod.db.macros[2].index == nil, "Saved character macro snapshot was wrong")
+        assert(#accountMacros == 2 and #characterMacros == 1 and #created == 0 and #picked == 0,
+            "Adding macros modified live macros")
+        for _, badIndex in ipairs({ 0, 3, -1, 1.5, "1" }) do
+            assert(mod:RemoveMacro(badIndex) == false,
+                "RemoveMacro accepted index " .. tostring(badIndex))
+        end
+        assert(mod:RemoveMacro(nil) == false and #mod.db.macros == 2,
+            "Invalid macro removal changed the saved grid")
+        assert(mod:RemoveMacro(1) == true and #mod.db.macros == 1
+            and mod.db.macros[1].scope == "character",
+            "RemoveMacro did not remove and shift saved macros")
+
+        -- Config tab switching edits macros through the existing widgets.
+        mod.macroEditorTab.scripts.OnClick()
+        assert(mod.editorGrid == "macros" and mod.macroEditorTab.highlighted
+            and not mod.messageEditorTab.highlighted and not mod.emoteEditorTab.highlighted,
+            "Macro editor tab did not become active")
+        assert(mod.macroDropdown:IsShown() and not mod.presetEdit:IsShown(),
+            "Macro editor widgets were not switched in")
+        assert(mod.addPresetButton:GetText() == "Add macro"
+            and mod.savePresetButton:GetText() == "Replace"
+            and not mod.resetQuickChatButton:IsShown(),
+            "Macro editor button labels or reset visibility were wrong")
+        assert(mod.presetPosition:GetText() == "Macro 1 / 1",
+            "Macro position label was " .. tostring(mod.presetPosition:GetText()))
+        local menuItems = {}
+        local root = {
+            SetScrollMode = function() end,
+            CreateButton = function(_, label, callback)
+                menuItems[#menuItems + 1] = { label = label, click = callback }
+            end,
+        }
+        mod.macroDropdown.menuGenerator(mod.macroDropdown, root)
+        assert(#menuItems == 3, "Macro dropdown did not list all live macros")
+        local function Choose(text)
+            for _, item in ipairs(menuItems) do
+                if item.label:find(text, 1, true) then item.click(); return end
+            end
+            error("Missing macro dropdown option: " .. text)
+        end
+        Choose("Account 1: Account One")
+        assert(mod.macroDraft and mod.macroDraft.index == 1
+            and mod.macroDraft.scope == "account" and mod.macroDraft.name == "Account One",
+            "Choosing an account macro did not update the draft")
+        assert(mod.macroDropdown.defaultText == "Account 1: Account One",
+            "Macro dropdown did not show the chosen account macro")
+        mod.addPresetButton.scripts.OnClick()
+        assert(mod.presetStatus:GetText() == "", "Valid config add reported an error")
+        assert(#mod.db.macros == 2 and mod.db.macros[2].name == "Account One",
+            "Config add did not save the chosen account macro")
+        Choose("Character 1: Character One")
+        assert(mod.macroDraft and mod.macroDraft.index == MaxAccountMacros() + 1
+            and mod.macroDraft.scope == "character", "Choosing a character macro failed")
+        mod.addPresetButton.scripts.OnClick()
+        assert(mod.presetStatus:GetText() == "" and #mod.db.macros == 3
+            and mod.db.macros[3].scope == "character" and mod.editIndex == 3,
+            "Config add did not save the chosen character macro")
+        mod.messageEditorTab.scripts.OnClick()
+        assert(mod.editorGrid == "messages" and mod.presetEdit:IsShown()
+            and not mod.macroDropdown:IsShown() and mod.resetQuickChatButton:IsShown(),
+            "Switching to the message editor did not restore message widgets")
+        assert(not mod.macroEditorTab.highlighted and mod.messageEditorTab.highlighted)
+        mod.macroEditorTab.scripts.OnClick()
+        assert(mod.editorGrid == "macros" and mod.editIndex == 3
+            and mod.presetPosition:GetText() == "Macro 3 / 3",
+            "Switching back did not restore the macro editor selection")
+        mod.editorButtons[2].scripts.OnClick(mod.editorButtons[2])
+        assert(mod.editIndex == 2 and mod.macroDraft
+            and mod.macroDraft.name == "Account One" and mod.macroDraft.index == 1,
+            "Selecting a saved macro did not load its draft")
+        Choose("Account 2: Account Two")
+        mod.savePresetButton.scripts.OnClick()
+        assert(mod.presetStatus:GetText() == "" and mod.db.macros[2].name == "Account Two"
+            and mod.db.macros[1].name == "Character One",
+            "Config replace did not update the selected macro slot")
+        mod.removePresetButton.scripts.OnClick()
+        assert(mod.presetStatus:GetText() == "" and #mod.db.macros == 2,
+            "Config remove did not delete the selected macro slot")
+
+        -- Runtime macro grid, safe selection, and secure PAD1 binding.
+        ResetLive({ accOne, accTwo }, { chrOne })
+        mod.db.macros = {}
+        assert(mod:AddMacro(snapAcc1) and mod:AddMacro(snapAcc2) and mod:AddMacro(snapChr1),
+            "Runtime macro grid setup failed")
+        inRaid, inGroup = false, false
+        sent, printed = {}, {}
+        mod:ToggleQuickChat()
+        assert(mod.display:IsShown() and mod.activeGrid == "messages")
+        assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "emotes")
+        assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "quests")
+        assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "macros")
+        assert(mod.gridLabel:GetText():find("Macros", 1, true), "Macro tab label was not shown")
+        assert(mod.selected == 1 and mod.buttons[1]:GetText() == "Account One"
+            and mod.buttons[3]:GetText() == "Character One", "Macro grid labels were wrong")
+        assert(mod.channelLabel:GetText() == "Select a macro and press A, or click a macro",
+            "Macro tab channel label was " .. tostring(mod.channelLabel:GetText()))
+        assert(#sent == 0 and #performed == 0, "Opening macro tab performed an action")
+        AssertReady(1, "Opening macro tab")
+        local combatSnippet = mod.macroOwner:GetAttribute("_onstate-combat")
+        assert(type(combatSnippet) == "string"
+            and combatSnippet:find("self:ClearBindings()", 1, true)
+            and combatSnippet:find("for i = 1, 15 do", 1, true)
+            and combatSnippet:find('self:GetFrameRef("action" .. i):Hide()', 1, true),
+            "Secure combat state handler was not registered")
+        assert(mod.macroAction:GetAttribute("useOnKeyDown") == false,
+            "Secure action button click behavior was not configured")
+        assert(mod:HandlePadButton("PAD1") == true,
+            "PAD1 did not propagate while macro binding was ready")
+        assert(mod.display:IsShown() and #sent == 0 and #printed == 0,
+            "Ready PAD1 closed the picker or performed an action directly")
+        assert(mod:HandlePadButton("PADDRIGHT") == false and mod.selected == 2)
+        AssertReady(2, "Moving macro selection")
+        assert(mod:HandlePadButton("PAD1") == true)
+        assert(mod:HandlePadButton("PADDRIGHT") == false and mod.selected == 3)
+        AssertReady(MaxAccountMacros() + 1, "Moving to character macro")
+        local channelBefore = mod.channel
+        assert(mod:HandlePadButton("PAD4") == false and mod.channel == channelBefore
+            and mod.channelLabel:GetText() == "Select a macro and press A, or click a macro"
+            and #sent == 0, "Y changed chat destination on the macro tab")
+        assert(mod:HandlePadButton("PAD2") == false and not mod.display:IsShown(),
+            "PAD2 did not close the macro picker")
+        AssertNoOverride("PAD2 close")
+
+        -- Mouse clicks use the selected secure overlay; releasing closes the picker.
+        mod:ToggleQuickChat()
+        assert(mod.display:IsShown() and mod.activeGrid == "messages")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "macros")
+        AssertReady(1, "Reopened macro tab for overlay click")
+        local overlay = mod.macroActions[2]
+        assert(overlay:IsShown() and overlay:GetAttribute("type") == "macro"
+            and overlay:GetAttribute("macro") == 2,
+            "Secure overlay for Account Two was not ready for a mouse click")
+        overlay.scripts.PostClick(overlay, "LeftButton", true)
+        assert(mod.display:IsShown() and mod.macroReady and #sent == 0,
+            "Macro overlay mouse-down closed the picker or sent chat")
+        overlay.scripts.PostClick(overlay, "LeftButton", false)
+        assert(not mod.display:IsShown() and #sent == 0 and #printed == 0,
+            "Macro overlay click did not close the picker cleanly")
+        AssertNoOverride("Macro overlay click")
+
+        -- Reordered and changed live macros resolve by identity and fail closed.
+        mod:ToggleQuickChat()
+        assert(mod.display:IsShown() and mod.activeGrid == "messages")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "macros",
+            "L1 did not wrap from messages to macros")
+        AssertReady(1, "Wrap to macro tab")
+        accountMacros = { accTwo, accOne }
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "UPDATE_MACROS")
+        assert(mod.buttons[1]:GetText() == "Account One",
+            "Reordered live macro was marked unavailable")
+        AssertReady(2, "Reordered macro slot")
+        accOne.body = "/account-one-changed"
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "UPDATE_MACROS")
+        assert(mod.buttons[1]:GetText() == "Account One (unavailable)",
+            "Changed live macro was not marked unavailable")
+        assert(mod.channelLabel:GetText() == "Macro changed or missing; reassign it in settings",
+            "Changed macro did not update the channel label")
+        AssertSelectedUnavailable("Changed live macro")
+        printed = {}
+        assert(mod:HandlePadButton("PAD1") == false,
+            "PAD1 propagated for a changed live macro")
+        assert(mod.display:IsShown() and #sent == 0 and #printed >= 1
+            and printed[#printed]:find("Macro unavailable", 1, true),
+            "Changed macro PAD1 did not refuse safely")
+        accOne.body = "/account-one"
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "UPDATE_MACROS")
+        AssertReady(2, "Restored changed macro")
+        accountMacros = { accTwo, accOne, MacroEntry("Account One", "icon-a", "/account-one") }
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "UPDATE_MACROS")
+        assert(mod.buttons[1]:GetText() == "Account One (unavailable)",
+            "Ambiguous duplicate macro was not marked unavailable")
+        AssertSelectedUnavailable("Ambiguous duplicate macro")
+        assert(mod:HandlePadButton("PAD1") == false,
+            "PAD1 propagated for an ambiguous duplicate macro")
+        assert(mod.display:IsShown() and #sent == 0)
+        accountMacros = { accOne, accTwo }
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "UPDATE_MACROS")
+        AssertReady(1, "Restored macro order")
+
+        -- Combat refuses saved-list edits, PAD1, and clears secure bindings.
+        inCombat = true
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "PLAYER_REGEN_DISABLED")
+        assert(mod.macroCombat == true, "Combat event did not mark macro combat state")
+        assert(mod.channelLabel:GetText() == "Macros unavailable in combat",
+            "Combat macro label was " .. tostring(mod.channelLabel:GetText()))
+        local countBeforeCombat = #mod.db.macros
+        local combatSnapshot = mod:ListAvailableMacros()[1]
+        assert(not mod:AddMacro(combatSnapshot), "AddMacro changed saved macros in combat")
+        assert(not mod:UpdateMacro(1, combatSnapshot),
+            "UpdateMacro changed saved macros in combat")
+        assert(not mod:RemoveMacro(1), "RemoveMacro changed saved macros in combat")
+        assert(#mod.db.macros == countBeforeCombat,
+            "Combat macro edits changed the saved grid")
+        printed = {}
+        assert(mod:HandlePadButton("PAD1") == false,
+            "PAD1 propagated during combat lockdown")
+        assert(mod.display:IsShown() and #sent == 0 and #printed >= 1
+            and printed[#printed]:find("Macro unavailable", 1, true),
+            "Combat PAD1 did not refuse safely")
+        assert(not mod.macroReady, "Macro remained ready during combat")
+        mod:SyncMacroControls()
+        assert(not mod.macroReady, "SyncMacroControls marked macro ready in combat")
+        inCombat = false
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "PLAYER_REGEN_ENABLED")
+        assert(mod.macroCombat == false, "Combat end did not clear macro combat state")
+        AssertReady(1, "Combat ended")
+        assert(mod:HandlePadButton("PAD1") == true,
+            "PAD1 did not propagate after combat ended")
+        -- Without lockdown, the combat event handler clears the borrowed override.
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "PLAYER_REGEN_DISABLED")
+        assert(mod.macroCombat == true)
+        AssertNoOverride("Combat event")
+        assert(mod.channelLabel:GetText() == "Macros unavailable in combat")
+        assert(mod:HandlePadButton("PAD1") == false and mod.display:IsShown()
+            and #sent == 0, "Non-lockdown combat state did not refuse PAD1")
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "PLAYER_REGEN_ENABLED")
+        AssertReady(1, "Combat state restored")
+
+        -- Changing tabs and disabling clear and restore the secure override.
+        mod:SwitchGrid(1)
+        assert(mod.activeGrid == "messages")
+        AssertNoOverride("Switched away from macros")
+        mod:SwitchGrid(-1)
+        assert(mod.activeGrid == "macros")
+        AssertReady(1, "Returned to macros")
+        assert(addon:DisableModule("m_gamepad", true), "Disable failed on macro tab")
+        AssertNoOverride("Disabled on macro tab")
+        assert(not mod.display:IsShown())
+        assert(addon:EnableModule("m_gamepad", true), "Re-enable failed after macro tab test")
+        AssertNoOverride("Enabled with closed popup")
+        assert(#accountMacros == 2 and #characterMacros == 1 and #created == 0 and #picked == 0,
+            "Macro grid test modified live macros or invoked client mutation APIs")
+    end)
+
+    inCombat = false
+    mod.Print = savedPrint
+    if mod.display and mod.display:IsShown() then mod.display:Hide() end
+    if mod.macroOwner and mod.macroOwner.bindings then pcall(ClearOverrideBindings, mod.macroOwner) end
+    accountMacros, characterMacros = savedAccount, savedCharacter
+    created, picked = savedCreated, savedPicked
+    createMode = savedCreateMode
+    if savedEnabled then
+        if not mod.enabled then pcall(addon.EnableModule, addon, "m_gamepad", true) end
+    elseif mod.enabled then
+        pcall(addon.DisableModule, addon, "m_gamepad", true)
+    end
+    mod.db.macros = savedMacros
+    mod.db.enabled = savedDbEnabled
+    mod.editorGrid, mod.editIndex = savedEditorGrid, savedEditIndex
+    if type(savedEditorSelections) == "table" then
+        for key in pairs(savedEditorSelections) do savedEditorSelections[key] = nil end
+        for key, value in pairs(savedSelectionsCopy) do savedEditorSelections[key] = value end
+        mod.editorSelections = savedEditorSelections
+    else
+        mod.editorSelections = savedEditorSelections
+    end
+    mod.activeGrid, mod.selected, mod.firstRow = savedActiveGrid, savedSelected, savedFirstRow
+    mod.channel, mod.recipient = savedChannel, savedRecipient
+    mod.channelChosen, mod.targetRecipient = savedChannelChosen, savedTargetRecipient
+    mod.macroOwner, mod.macroAction = savedMacroOwner, savedMacroAction
+    mod.macroActions = savedMacroActions
+    mod.macroReady, mod.macroIndex = savedMacroReady, savedMacroIndex
+    mod.macroCombat, mod.macroActive = savedMacroCombat, savedMacroActive
+    _G.m_utilsQuickChatMacroAction = savedActionGlobal
+    for i = 1, 15 do _G["m_utilsQuickChatMacroAction" .. i] = savedActionGlobals[i] end
+    inCombat, inRaid, inGroup = savedInCombat, savedInRaid, savedInGroup
+    sent = savedSent
+    if mod.presetStatus and mod.presetStatus.SetText then
+        mod.presetStatus:SetText(savedStatus or "")
+    end
+    if savedEditorGrid ~= "macros" or type(savedMacros) == "table" then
+        if mod.RefreshPresetEditor then pcall(mod.RefreshPresetEditor, mod) end
+    end
+    if mod.RefreshSelection then pcall(mod.RefreshSelection, mod) end
+    if savedShown and mod.enabled and mod.display then mod.display:Show() end
+    if not ok then error(err, 0) end
+end
+
 local ok, err = pcall(Run)
 if ok then ok, err = pcall(RunCustomPresets) end
 if ok then ok, err = pcall(RunEmoteGrid) end
 if ok then ok, err = pcall(RunEditableEmotes) end
 if ok then ok, err = pcall(RunQuestList) end
+if ok then ok, err = pcall(RunTargetWhisper) end
+if ok then ok, err = pcall(RunMessageEmotes) end
+if ok then ok, err = pcall(RunResetQuickChat) end
+if ok then ok, err = pcall(RunMacroGrid) end
 if saved.C_ChatInfo then
     saved.C_ChatInfo.SendChatMessage = savedSend
     saved.C_ChatInfo.PerformEmote = savedPerformEmote
