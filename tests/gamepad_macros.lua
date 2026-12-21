@@ -5,6 +5,7 @@ local mod, addon = test.mod, test.addon
 -- WoW macro content as read-only: UpdateMacro/RemoveMacro replace or remove
 -- addon-saved references in mod.db.macros, not the player's real macros.
 
+local wheelSlots = 8
 local globalNames = {
     "GetMacroInfo", "GetNumMacros", "MAX_ACCOUNT_MACROS", "MAX_CHARACTER_MACROS",
     "InCombatLockdown", "SetOverrideBindingClick", "ClearOverrideBindings", "RegisterStateDriver",
@@ -12,7 +13,7 @@ local globalNames = {
     "IsInRaid", "IsInGroup", "C_ChatInfo", "m_utilsQuickChatMacroAction",
 }
 local macroActionNames = {}
-for i = 1, 15 do
+for i = 1, wheelSlots do
     local name = "m_utilsQuickChatMacroAction" .. i
     macroActionNames[i] = name
     globalNames[#globalNames + 1] = name
@@ -37,6 +38,19 @@ local savedMacroActions = mod.macroActions
 local savedMacroActive, savedMacroCombat = mod.macroActive, mod.macroCombat
 local savedMacroReady, savedMacroIndex = mod.macroReady, mod.macroIndex
 local savedMacroActionGlobal = _G.m_utilsQuickChatMacroAction
+local savedEditorGrid = mod.editorGrid
+local savedEditIndex = mod.editIndex
+local savedEditorSelections = mod.editorSelections
+local savedMacroDraft = mod.macroDraft
+local savedPresetStatus = mod.presetStatus and mod.presetStatus:GetText() or nil
+local savedQuestOffset = mod.questOffset
+local savedQuestNeedsSelection = mod.questNeedsSelection
+local savedQuestDataRequests = mod.questDataRequests
+local savedQuestUnavailable = mod.questUnavailable
+local savedQuests = mod.quests
+local savedObjectiveQuestID = mod.objectiveQuestID
+local savedWhisperSenders = mod.whisperSenders
+local savedLastTarget = mod.lastTarget
 
 local oldChatInfo = C_ChatInfo
 local chatInfo = type(oldChatInfo) == "table" and oldChatInfo or {}
@@ -202,19 +216,24 @@ local function PAD1Binding()
     local list = bindings[owner] or owner.bindings
     return list and list.PAD1
 end
+local function R3Binding()
+    local owner = mod.macroOwner
+    local list = owner and (bindings[owner] or owner.bindings)
+    return list and list.PADRSTICK
+end
 local function SelectedSlot()
     if type(mod.selected) ~= "number" or type(mod.firstRow) ~= "number" then return nil end
-    local slot = mod.selected - mod.firstRow * 3
-    if slot >= 1 and slot <= 15 then return slot end
+    local slot = mod.selected - mod.firstRow * wheelSlots
+    if slot >= 1 and slot <= wheelSlots then return slot end
 end
 local function AssertSecureControls(context)
     context = context or "Gamepad"
     assert(mod.macroOwner, context .. ": macroOwner secure owner is missing")
     assert(mod.macroOwner.template == "SecureHandlerStateTemplate",
         context .. ": macroOwner is not a secure state handler")
-    assert(type(mod.macroActions) == "table" and #mod.macroActions == 15,
-        context .. ": macroActions did not contain 15 overlay buttons")
-    for slot = 1, 15 do
+    assert(type(mod.macroActions) == "table" and #mod.macroActions == wheelSlots,
+        context .. ": macroActions did not contain " .. wheelSlots .. " overlay buttons")
+    for slot = 1, wheelSlots do
         local action = assert(mod.macroActions[slot], context .. ": macro overlay " .. slot .. " is missing")
         assert(action.template == "SecureActionButtonTemplate",
             context .. ": macro overlay " .. slot .. " is not a secure action button")
@@ -229,12 +248,65 @@ local function AssertSecureControls(context)
         assert(action:GetAttribute("useOnKeyDown") == false,
             context .. ": macro overlay " .. slot .. " click behavior is not configured")
     end
+    local combatSnippet = mod.macroOwner:GetAttribute("_onstate-combat")
+    assert(type(combatSnippet) == "string"
+        and combatSnippet:find("for i = 1, " .. wheelSlots .. " do", 1, true)
+        and combatSnippet:find('self:GetFrameRef("action" .. i):Hide()', 1, true),
+        context .. ": combat state handler does not hide all " .. wheelSlots .. " macro overlays")
     local action = assert(mod.macroAction, context .. ": macroAction compatibility button is missing")
     local found
     for _, candidate in ipairs(mod.macroActions) do
         if candidate == action then found = true; break end
     end
     assert(found, context .. ": macroAction does not point at a macro overlay")
+end
+local function AssertWheelGeometry(context)
+    context = context or "Wheel geometry"
+    local display = assert(mod.display, context .. ": Quick Chat display is missing")
+    assert(display.width == 560 and display.height == 440,
+        context .. ": Quick Chat frame was " .. tostring(display.width) .. "x" .. tostring(display.height))
+    assert(type(mod.buttons) == "table" and #mod.buttons == wheelSlots,
+        context .. ": expected " .. wheelSlots .. " wheel buttons")
+    assert(type(mod.macroActions) == "table" and #mod.macroActions == wheelSlots,
+        context .. ": expected " .. wheelSlots .. " wheel overlays")
+    local positions = {}
+    local function Near(actual, expected, label)
+        assert(type(actual) == "number" and math.abs(actual - expected) < 1e-6,
+            context .. ": " .. label .. " was " .. tostring(actual) .. ", expected " .. tostring(expected))
+    end
+    for slot = 1, wheelSlots do
+        local angle = (slot - 1) * 2 * math.pi / wheelSlots
+        local expectedX, expectedY = 190 * math.sin(angle), 135 * math.cos(angle)
+        local x, y = mod:GetWheelPosition(slot)
+        Near(x, expectedX, "slot " .. slot .. " wheel x")
+        Near(y, expectedY, "slot " .. slot .. " wheel y")
+        local key = string.format("%.4f,%.4f", x, y)
+        assert(not positions[key], context .. ": slot " .. slot .. " reused wheel position " .. key)
+        positions[key] = true
+        local oppositeX, oppositeY = mod:GetWheelPosition((slot - 1 + wheelSlots / 2) % wheelSlots + 1)
+        Near(x + oppositeX, 0, "slot " .. slot .. " opposite wheel x")
+        Near(y + oppositeY, 0, "slot " .. slot .. " opposite wheel y")
+        local button = assert(mod.buttons[slot], context .. ": wheel button " .. slot .. " is missing")
+        local point = assert(button.point, context .. ": wheel button " .. slot .. " has no position")
+        assert(point[1] == "CENTER" and point[2] == display and point[3] == "CENTER",
+            context .. ": wheel button " .. slot .. " is not centered on the display")
+        Near(point[4], x, "slot " .. slot .. " button x")
+        Near(point[5], y - 10, "slot " .. slot .. " button y")
+        local action = assert(mod.macroActions[slot], context .. ": wheel overlay " .. slot .. " is missing")
+        local actionPoint = assert(action.point, context .. ": wheel overlay " .. slot .. " has no position")
+        assert(actionPoint[1] == "CENTER" and actionPoint[2] == UIParent and actionPoint[3] == "CENTER",
+            context .. ": wheel overlay " .. slot .. " is not centered on UIParent")
+        Near(actionPoint[4], x, "slot " .. slot .. " overlay x")
+        Near(actionPoint[5], y - 10, "slot " .. slot .. " overlay y")
+    end
+    local topX, topY = mod:GetWheelPosition(1)
+    Near(topX, 0, "top slot x"); Near(topY, 135, "top slot y")
+    local rightX, rightY = mod:GetWheelPosition(3)
+    Near(rightX, 190, "right slot x"); Near(rightY, 0, "right slot y")
+    local bottomX, bottomY = mod:GetWheelPosition(5)
+    Near(bottomX, 0, "bottom slot x"); Near(bottomY, -135, "bottom slot y")
+    local leftX, leftY = mod:GetWheelPosition(7)
+    Near(leftX, -190, "left slot x"); Near(leftY, 0, "left slot y")
 end
 local function AssertOverlayConfigured(slot, liveIndex, context)
     context = context or "Macro overlay"
@@ -260,10 +332,10 @@ local function AssertOverlayHidden(slot, context, requireClearedAttributes)
 end
 local function AssertVisibleMacroOverlays(context)
     context = context or "Macro overlays"
-    assert(mod.macroActions and #mod.macroActions == 15, context .. ": macroActions missing")
+    assert(mod.macroActions and #mod.macroActions == wheelSlots, context .. ": macroActions missing")
     local entries = mod.db.macros or {}
-    local first = (mod.firstRow or 0) * 3
-    for slot = 1, 15 do
+    local first = (mod.firstRow or 0) * wheelSlots
+    for slot = 1, wheelSlots do
         local entry = entries[first + slot]
         local liveIndex = entry and mod:ResolveMacro(entry)
         if liveIndex then
@@ -278,6 +350,19 @@ local function AssertVisibleMacroOverlays(context)
         assert(mod.macroAction == mod.macroActions[selectedSlot],
             context .. ": macroAction did not point at selected overlay " .. selectedSlot)
     end
+end
+local function AssertNoDefaultMacroSelection(context, expectedFirstRow)
+    context = context or "Unselected macro tab"
+    expectedFirstRow = expectedFirstRow or 0
+    assert(mod.selected == nil, context .. ": macro tab had a default selection")
+    assert(mod.firstRow == expectedFirstRow, context .. ": unselected macro tab was on page "
+        .. tostring(mod.firstRow) .. ", expected page " .. tostring(expectedFirstRow))
+    assert(not PAD1Binding(), context .. ": unselected macro tab installed a PAD1 override")
+    assert(not R3Binding(), context .. ": unselected macro tab installed an R3 override")
+    assert(not mod.macroReady, context .. ": unselected macro tab marked a macro ready")
+    assert(mod.macroAction, context .. ": macroAction compatibility button is missing")
+    AssertSecureControls(context)
+    AssertVisibleMacroOverlays(context)
 end
 local function AssertMacroActionConfigured(snapshot, liveIndex, context)
     context = context or "Selected macro"
@@ -303,6 +388,9 @@ local function AssertMacroReady(snapshot, liveIndex, context)
     assert(_G[binding.target] == action,
         context .. ": PAD1 override name did not resolve to the selected action")
     assert(binding.button == "LeftButton", context .. ": PAD1 override did not use LeftButton")
+    local r3 = R3Binding()
+    assert(r3 and r3.target == binding.target and r3.button == binding.button,
+        context .. ": R3 override did not target the selected macro")
     assert(mod.macroReady, context .. ": macro was not marked ready")
     assert(mod.macroIndex == liveIndex, context .. ": macroIndex was "
         .. tostring(mod.macroIndex) .. ", expected " .. tostring(liveIndex))
@@ -310,9 +398,10 @@ end
 local function AssertNoMacroOverride(context, requireControls)
     context = context or "Inactive macro tab"
     assert(not PAD1Binding(), context .. ": stale PAD1 override remains")
+    assert(not R3Binding(), context .. ": stale R3 override remains")
     if requireControls then
         assert(mod.macroAction, context .. ": macroAction compatibility button is missing")
-        assert(mod.macroActions and #mod.macroActions == 15,
+        assert(mod.macroActions and #mod.macroActions == wheelSlots,
             context .. ": macro overlays are missing")
     end
     if mod.macroAction then
@@ -327,6 +416,7 @@ end
 local function AssertNoSelectedOverride(context)
     context = context or "Unavailable macro"
     assert(not PAD1Binding(), context .. ": stale PAD1 override remains")
+    assert(not R3Binding(), context .. ": stale R3 override remains")
     if mod.macroAction then
         assert(not mod.macroAction:IsShown(), context .. ": selected macro overlay remained shown")
     end
@@ -426,6 +516,11 @@ local LiveAccount = CopyList({ Charge, Taunt })
 local LiveCharacter = CopyList({ Potion, Bandage })
 
 local ok, err = pcall(function()
+    -- Detach controls left by earlier tests so this test creates fresh owners
+    -- against its own mocked secure APIs; cleanup restores the originals.
+    mod.macroOwner, mod.macroActions, mod.macroAction = nil, nil, nil
+    mod.macroReady, mod.macroIndex = nil, nil
+    for i = 1, wheelSlots do _G[macroActionNames[i]] = nil end
     -- Start from a known enabled module with a fresh saved macro list.
     if mod.enabled then addon:DisableModule("m_gamepad", true) end
     mod.db.macros = {}
@@ -656,19 +751,28 @@ local ok, err = pcall(function()
     end
     assert(visibleMacroButtons == 4, "Macro grid showed " .. visibleMacroButtons .. " buttons, expected 4")
     assert(tauntButton, "Macro grid did not show the saved Taunt macro")
-    assert(mod.selected == 1, "Macro tab did not start with the first saved macro selected")
+    assert(mod.selected == nil, "Macro tab opened with a default selection")
     AssertSecureControls("Open macro tab")
     GuardSecureControls()
+    AssertWheelGeometry("Open macro tab")
+    AssertNoDefaultMacroSelection("Open macro tab without selection")
     AssertNoChatOrEmote("Opening macro tab")
-    -- Opening the macro tab with a valid selection installs the secure binding.
-    AssertMacroReady(snapCharge, 1, "Open macro tab")
     -- Multiple active overlays correspond to their own live macro indexes.
     AssertOverlayConfigured(1, 1, "Overlay slot 1")
     AssertOverlayConfigured(2, 2, "Overlay slot 2")
     AssertOverlayConfigured(3, MAX_ACCOUNT + 1, "Overlay slot 3")
     AssertOverlayConfigured(4, MAX_ACCOUNT + 2, "Overlay slot 4")
-    for slot = 5, 15 do AssertOverlayHidden(slot, "Unused overlay slot", true) end
-    assert(mod.macroAction == mod.macroActions[1], "Initial macroAction was not slot 1")
+    for slot = 5, wheelSlots do AssertOverlayHidden(slot, "Unused overlay slot", true) end
+    -- Opening the macro tab without a selection installs no PAD1 override.
+    assert(mod:HandlePadButton("PAD1") == false,
+        "PAD1 propagated on the macro tab before any macro was selected")
+    assert(mod.display:IsShown(), "Unselected macro PAD1 closed the picker")
+    AssertNoChatOrEmote("Unselected macro PAD1")
+    -- Selecting a visible macro installs the secure binding.
+    mod:MoveSelection(0, 1)
+    assert(mod.selected == 1, "D-pad selection did not choose the first saved macro")
+    AssertMacroReady(snapCharge, 1, "Select first macro")
+    AssertNoMutations("Opening macro tab")
     -- A stale/invalid visible entry has no visible overlay while its valid
     -- neighbors remain active.
     accountMacros[1].body = "changed only overlay validation"
@@ -677,7 +781,7 @@ local ok, err = pcall(function()
     AssertOverlayConfigured(2, 2, "Valid overlay beside invalid entry")
     AssertOverlayConfigured(3, MAX_ACCOUNT + 1, "Valid character overlay beside invalid entry")
     AssertOverlayConfigured(4, MAX_ACCOUNT + 2, "Second valid character overlay beside invalid entry")
-    mod:MoveSelection(1, 0)
+    mod:MoveSelection(0, 1)
     assert(mod.selected == 2, "D-pad movement did not select saved slot 2")
     AssertMacroReady(snapTaunt, 2, "Selected valid macro next to invalid entry")
     accountMacros[1].body = Charge.body
@@ -687,12 +791,15 @@ local ok, err = pcall(function()
     AssertNoMutations("Overlay setup")
 
     -- Moving selection updates the secure selected action and PAD1 target,
-    -- not chat/execution state.
+    -- not chat/execution state. Horizontal D-pad input pages, not selects.
     mod:MoveSelection(1, 0)
+    assert(mod.selected == 2 and mod.firstRow == 0,
+        "Horizontal movement changed selection on a single-page grid")
+    mod:MoveSelection(0, 1)
     assert(mod.selected == 3, "D-pad movement did not select saved slot 3")
     AssertNoChatOrEmote("Move macro selection")
     AssertMacroReady(snapPotion, MAX_ACCOUNT + 1, "Move macro selection")
-    mod:MoveSelection(-1, 0)
+    mod:MoveSelection(0, -1)
     assert(mod.selected == 2)
     AssertMacroReady(snapTaunt, 2, "Move macro selection back")
 
@@ -723,6 +830,8 @@ local ok, err = pcall(function()
     sent, performed, runMacroCalls = {}, {}, {}
     assert(mod:HandlePadButton("PAD1") == true,
         "PAD1 did not propagate the secure binding while macro tab was ready")
+    assert(mod:HandlePadButton("PADRSTICK") == true,
+        "R3 did not propagate the secure binding while macro tab was ready")
     assert(mod.display:IsShown(), "Propagating PAD1 closed the macro picker")
     AssertNoChatOrEmote("PAD1 on ready macro tab")
     AssertNoMutations("PAD1 on ready macro tab")
@@ -776,48 +885,126 @@ local ok, err = pcall(function()
     mod:SyncMacroControls()
     AssertMacroReady(mod.db.macros[2], 2, "Restored macro grid")
 
-    -- Paging reconfigures all 15 overlays for the newly visible slots and
-    -- moves the selected PAD1 target with the visible page.
+    -- Paging reconfigures all 8 overlays using firstRow * 8, clears the
+    -- selection on a page change, and keeps PAD1 aligned to the visible slot.
     local savedPageMacros = CopyList(mod.db.macros)
     local pageEntries = {}
     for i = 1, 18 do
         pageEntries[i] = SnapshotCopy(savedPageMacros[(i - 1) % #savedPageMacros + 1])
     end
+    local function ShownWheelButtons()
+        local count = 0
+        for _, button in ipairs(mod.buttons) do
+            if button:IsShown() then count = count + 1 end
+        end
+        return count
+    end
     mod.db.macros = pageEntries
     mod.selected, mod.firstRow = 1, 0
     mod:RefreshSelection()
     assert(mod.selected == 1 and mod.firstRow == 0, "Page 1 setup did not show the first page")
+    assert(mod.positionLabel:GetText() == "Page 1 / 3",
+        "Page 1 position label was " .. tostring(mod.positionLabel:GetText()))
+    assert(mod.previousPage:IsShown() and mod.nextPage:IsShown(),
+        "Paging controls were hidden for 18 macros")
+    assert(ShownWheelButtons() == wheelSlots, "Page 1 did not show all 8 wheel buttons")
     AssertMacroReady(pageEntries[1], 1, "Page 1 selected macro")
-    for slot = 1, 15 do
+    for slot = 1, wheelSlots do
         local expected = assert(mod:ResolveMacro(pageEntries[slot]), "Page 1 slot did not resolve")
         AssertOverlayConfigured(slot, expected, "Page 1 overlay " .. slot)
     end
     assert(mod.macroActions[1]:GetAttribute("macro") == 1
         and mod.macroActions[3]:GetAttribute("macro") == MAX_ACCOUNT + 1
-        and mod.macroActions[4]:GetAttribute("macro") == MAX_ACCOUNT + 2,
+        and mod.macroActions[4]:GetAttribute("macro") == MAX_ACCOUNT + 2
+        and mod.macroActions[8]:GetAttribute("macro") == MAX_ACCOUNT + 2,
         "First page overlays did not map to their visible saved slots")
-    mod:MoveSelection(0, 5)
-    assert(mod.selected == 16 and mod.firstRow == 1,
-        "Paging did not move to the second page: selected=" .. tostring(mod.selected)
+    mod:MoveSelection(1, 0)
+    assert(mod.selected == nil and mod.firstRow == 1,
+        "Paging did not clear selection on page 2: selected=" .. tostring(mod.selected)
             .. " firstRow=" .. tostring(mod.firstRow))
-    AssertMacroReady(pageEntries[16], mod:ResolveMacro(pageEntries[16]), "Page 2 selected macro")
-    for slot = 1, 15 do
-        local expected = assert(mod:ResolveMacro(pageEntries[3 + slot]),
+    assert(mod.positionLabel:GetText() == "Page 2 / 3",
+        "Page 2 position label was " .. tostring(mod.positionLabel:GetText()))
+    assert(ShownWheelButtons() == wheelSlots, "Page 2 did not show all 8 wheel buttons")
+    AssertNoDefaultMacroSelection("Page 2 without selection", 1)
+    for slot = 1, wheelSlots do
+        local expected = assert(mod:ResolveMacro(pageEntries[8 + slot]),
             "Page 2 slot did not resolve")
         AssertOverlayConfigured(slot, expected, "Page 2 overlay " .. slot)
     end
-    assert(mod.macroActions[1]:GetAttribute("macro") == MAX_ACCOUNT + 2,
-        "Second page first overlay did not map to visible saved slot 4")
-    assert(mod.macroActions[15]:GetAttribute("macro") == 2,
-        "Second page last overlay did not map to visible saved slot 18")
-    assert(PAD1Binding() and PAD1Binding().target == "m_utilsQuickChatMacroAction13",
-        "PAD1 did not target the selected overlay on page 2")
-    mod:MoveSelection(0, -5)
-    assert(mod.selected == 1 and mod.firstRow == 0, "Paging back did not return to page 1")
+    assert(mod.macroActions[1]:GetAttribute("macro") == 1,
+        "Second page first overlay did not map to visible saved slot 9")
+    assert(mod.macroActions[8]:GetAttribute("macro") == MAX_ACCOUNT + 2,
+        "Second page last overlay did not map to visible saved slot 16")
+    mod:MoveSelection(0, 1)
+    assert(mod.selected == 9 and mod.firstRow == 1,
+        "D-pad down did not select the first slot on page 2")
+    AssertMacroReady(pageEntries[9], mod:ResolveMacro(pageEntries[9]), "Page 2 first selected macro")
+    assert(PAD1Binding() and PAD1Binding().target == "m_utilsQuickChatMacroAction1",
+        "PAD1 did not target slot 1 on page 2")
+    mod:MoveSelection(0, 99)
+    assert(mod.selected == 16 and mod.firstRow == 1,
+        "D-pad down did not clamp to the last slot on page 2")
+    AssertMacroReady(pageEntries[16], mod:ResolveMacro(pageEntries[16]), "Page 2 last selected macro")
+    assert(PAD1Binding() and PAD1Binding().target == "m_utilsQuickChatMacroAction8",
+        "PAD1 did not target slot 8 on page 2")
+    mod:MoveSelection(1, 0)
+    assert(mod.selected == nil and mod.firstRow == 2,
+        "Paging did not clear selection on the partial third page")
+    assert(mod.positionLabel:GetText() == "Page 3 / 3",
+        "Page 3 position label was " .. tostring(mod.positionLabel:GetText()))
+    assert(ShownWheelButtons() == 2, "Partial page 3 did not show only two wheel buttons")
+    AssertNoDefaultMacroSelection("Page 3 without selection", 2)
+    for slot = 1, 2 do
+        local expected = assert(mod:ResolveMacro(pageEntries[16 + slot]),
+            "Page 3 slot did not resolve")
+        AssertOverlayConfigured(slot, expected, "Page 3 overlay " .. slot)
+    end
+    for slot = 3, wheelSlots do AssertOverlayHidden(slot, "Page 3 unused overlay", true) end
+    mod:MoveSelection(0, 1)
+    assert(mod.selected == 17 and mod.firstRow == 2)
+    AssertMacroReady(pageEntries[17], mod:ResolveMacro(pageEntries[17]), "Page 3 first selected macro")
+    mod:MoveSelection(0, 99)
+    assert(mod.selected == 18 and mod.firstRow == 2,
+        "D-pad down did not clamp to the last macro on the partial page")
+    AssertMacroReady(pageEntries[18], mod:ResolveMacro(pageEntries[18]), "Page 3 last selected macro")
+    assert(PAD1Binding() and PAD1Binding().target == "m_utilsQuickChatMacroAction2",
+        "PAD1 did not target slot 2 on the partial page")
+    mod:MoveSelection(-1, 0)
+    assert(mod.selected == nil and mod.firstRow == 1,
+        "Paging left did not move to page 2 and clear selection")
+    mod:MoveSelection(-1, 0)
+    assert(mod.selected == nil and mod.firstRow == 0,
+        "Paging left did not move to page 1 and clear selection")
+    mod:MoveSelection(-1, 0)
+    assert(mod.selected == nil and mod.firstRow == 0,
+        "Paging left wrapped past the first page")
+    mod:MoveSelection(0, 1)
+    assert(mod.selected == 1 and mod.firstRow == 0,
+        "D-pad down did not select the first slot on page 1")
     AssertMacroReady(pageEntries[1], 1, "Page 1 after paging back")
+    mod:MoveSelection(-1, 0)
+    assert(mod.selected == 1 and mod.firstRow == 0,
+        "Paging left past the first page changed selection")
+    mod:MoveSelection(1, 0)
+    assert(mod.selected == nil and mod.firstRow == 1,
+        "Paging right from page 1 did not clear selection")
+    mod:MoveSelection(-1, 0)
+    assert(mod.selected == nil and mod.firstRow == 0)
+    mod:MoveSelection(0, 1)
+    assert(mod.selected == 1 and mod.firstRow == 0)
+    mod.nextPage.scripts.OnClick()
+    assert(mod.selected == nil and mod.firstRow == 1,
+        "Next page button did not page forward and clear selection")
+    mod.previousPage.scripts.OnClick()
+    assert(mod.selected == nil and mod.firstRow == 0,
+        "Previous page button did not page back and clear selection")
+    mod:MoveSelection(0, 1)
+    AssertMacroReady(pageEntries[1], 1, "Page 1 after page button checks")
     mod.db.macros = savedPageMacros
     mod.selected, mod.firstRow = 2, 0
     mod:RefreshSelection()
+    assert(mod.positionLabel:GetText() == "",
+        "Short macro list kept a stale page label: " .. tostring(mod.positionLabel:GetText()))
     AssertMacroReady(mod.db.macros[2], 2, "Restored grid after page checks")
 
     -- The secure combat state driver clears the borrowed PAD1 binding and
@@ -847,6 +1034,7 @@ local ok, err = pcall(function()
     assert(insecureWrites == 0, "SyncMacroControls made an insecure write during combat")
     AssertNoMacroOverride("Combat sync guard")
     assert(mod:HandlePadButton("PAD1") == false, "PAD1 propagated during combat")
+    assert(mod:HandlePadButton("PADRSTICK") == false, "R3 propagated during combat")
     assert(mod.display:IsShown(), "Combat macro PAD1 closed the picker")
     AssertNoChatOrEmote("Combat macro PAD1")
     beforeSaved = SavedSnapshot()
@@ -880,13 +1068,16 @@ local ok, err = pcall(function()
     assert(not mod.display:IsShown(), "Hidden picker responded to overlay PostClick")
     AssertNoMacroOverride("PostClick while picker hidden")
 
-    -- Override restoration on popup close, tab change, and disable.
+    -- Override restoration on popup close, tab change, and disable. Tabs
+    -- reopen without a default selection and therefore without a PAD1 override.
     mod:ToggleQuickChat()
     assert(mod.display:IsShown() and mod.activeGrid == "messages")
     mod:SwitchGrid(-1)
     assert(mod.activeGrid == "macros", "Could not reopen the macro tab after direct click")
-    AssertMacroReady(mod.db.macros[mod.selected], mod:ResolveMacro(mod.db.macros[mod.selected]),
-        "Reopened macro tab after direct overlay click")
+    AssertNoDefaultMacroSelection("Reopened macro tab after direct overlay click")
+    mod:MoveSelection(0, 1)
+    assert(mod.selected == 1)
+    AssertMacroReady(mod.db.macros[1], 1, "Reopened macro tab selected macro")
     assert(mod:HandlePadButton("PAD2") == false and not mod.display:IsShown(),
         "PAD2 did not close the macro picker")
     AssertNoMacroOverride("Popup closed with PAD2")
@@ -894,22 +1085,25 @@ local ok, err = pcall(function()
     assert(mod.display:IsShown() and mod.activeGrid == "messages")
     mod:SwitchGrid(-1)
     assert(mod.activeGrid == "macros")
-    AssertMacroReady(mod.db.macros[mod.selected], mod:ResolveMacro(mod.db.macros[mod.selected]),
-        "Reopened macro tab")
+    AssertNoDefaultMacroSelection("Reopened macro tab")
+    mod:MoveSelection(0, 1)
+    AssertMacroReady(mod.db.macros[1], 1, "Reopened macro tab after selecting a macro")
     mod:SwitchGrid(1)
     assert(mod.activeGrid == "messages")
     AssertNoMacroOverride("Tab changed away from macros")
     mod:SwitchGrid(-1)
     assert(mod.activeGrid == "macros")
-    AssertMacroReady(mod.db.macros[mod.selected], mod:ResolveMacro(mod.db.macros[mod.selected]),
-        "Returned to macro tab")
+    AssertNoDefaultMacroSelection("Returned to macro tab")
+    mod:MoveSelection(0, 1)
+    AssertMacroReady(mod.db.macros[1], 1, "Returned to macro tab after selecting a macro")
     mod:HandlePadButton("PADLSHOULDER")
     assert(mod.activeGrid == "quests")
     AssertNoMacroOverride("Shoulder changed away from macros")
     mod:HandlePadButton("PADRSHOULDER")
     assert(mod.activeGrid == "macros")
-    AssertMacroReady(mod.db.macros[mod.selected], mod:ResolveMacro(mod.db.macros[mod.selected]),
-        "Shoulder returned to macros")
+    AssertNoDefaultMacroSelection("Shoulder returned to macros")
+    mod:MoveSelection(0, 1)
+    AssertMacroReady(mod.db.macros[1], 1, "Selected macro before disabling")
     assert(addon:DisableModule("m_gamepad", true), "Disable failed on macro tab")
     AssertNoMacroOverride("Disable on macro tab")
     assert(not mod.display:IsShown(), "Disable left the Quick Chat frame shown")
@@ -964,6 +1158,17 @@ mod.macroActions = savedMacroActions
 mod.macroActive, mod.macroCombat = savedMacroActive, savedMacroCombat
 mod.macroReady, mod.macroIndex = savedMacroReady, savedMacroIndex
 _G.m_utilsQuickChatMacroAction = savedMacroActionGlobal
+mod.editorGrid, mod.editIndex = savedEditorGrid, savedEditIndex
+mod.editorSelections = savedEditorSelections
+mod.macroDraft = savedMacroDraft
+if mod.presetStatus and savedPresetStatus and mod.presetStatus.SetText then
+    mod.presetStatus:SetText(savedPresetStatus)
+end
+if mod.RefreshPresetEditor then pcall(mod.RefreshPresetEditor, mod) end
+mod.questOffset, mod.questNeedsSelection = savedQuestOffset, savedQuestNeedsSelection
+mod.questDataRequests, mod.questUnavailable = savedQuestDataRequests, savedQuestUnavailable
+mod.quests, mod.objectiveQuestID = savedQuests, savedObjectiveQuestID
+mod.whisperSenders, mod.lastTarget = savedWhisperSenders, savedLastTarget
 
 chatInfo.SendChatMessage = oldSend
 chatInfo.PerformEmote = oldPerform

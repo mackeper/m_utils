@@ -5,7 +5,7 @@ if not mod then return end
 local combatSnippet = [[
     if newstate == "combat" then
         self:ClearBindings()
-        for i = 1, 15 do
+        for i = 1, 8 do
             self:GetFrameRef("action" .. i):Hide()
         end
     end
@@ -102,9 +102,9 @@ function mod:CreateMacroControls()
     for i = 1, #self.buttons do
         local action = CreateFrame("Button", "m_utilsQuickChatMacroAction" .. i, UIParent, "SecureActionButtonTemplate")
         action:SetSize(128, 36)
-        -- Match the centered grid without anchoring protected frames to the picker.
-        action:SetPoint("TOPLEFT", UIParent, "CENTER", -200 + ((i - 1) % 3) * 136,
-            90.5 - math.floor((i - 1) / 3) * 44)
+        -- Match the wheel without anchoring protected frames to the picker.
+        local x, y = self:GetWheelPosition(i)
+        action:SetPoint("CENTER", UIParent, "CENTER", x, y - 10)
         action:SetFrameStrata("DIALOG")
         action:SetFrameLevel(self.display:GetFrameLevel() + 10)
         action:EnableMouse(true)
@@ -126,7 +126,7 @@ function mod:SyncMacroControls()
     self.macroReady = false
     if InCombatLockdown() then return end
     if not self.macroOwner and self.macroActive and not self.macroCombat and self.enabled
-        and self.display:IsShown() and self.activeGrid == "macros" and self.selected then
+        and self.display:IsShown() and self.activeGrid == "macros" then
         self:CreateMacroControls()
     end
     if not self.macroOwner then return end
@@ -137,9 +137,9 @@ function mod:SyncMacroControls()
         action:SetAttribute("macro", nil)
     end
     if not self.macroActive or self.macroCombat or not self.enabled or not self.display:IsShown()
-        or self.activeGrid ~= "macros" or not self.selected then return end
+        or self.activeGrid ~= "macros" then return end
     for i, action in ipairs(self.macroActions) do
-        local entryIndex = self.firstRow * 3 + i
+        local entryIndex = self.firstRow * 8 + i
         local index = self:ResolveMacro(self.db.macros[entryIndex])
         if index then
             action:SetAttribute("type", "macro")
@@ -150,6 +150,7 @@ function mod:SyncMacroControls()
             self.macroAction = action
             if index then
                 SetOverrideBindingClick(self.macroOwner, true, "PAD1", "m_utilsQuickChatMacroAction" .. i, "LeftButton")
+                SetOverrideBindingClick(self.macroOwner, true, "PADRSTICK", "m_utilsQuickChatMacroAction" .. i, "LeftButton")
                 self.macroIndex = index
                 self.macroReady = true
             end

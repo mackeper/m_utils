@@ -88,6 +88,8 @@ function Frame:WrapScript(frame, script, pre, post)
     frame.secureWrap = { header = self, script = script, pre = pre, post = post }
 end
 function Frame:EnableKeyboard(enabled) self.keyboardEnabled = enabled end
+function Frame:EnableGamePadButton(enabled) self.gamepadButtonEnabled = enabled end
+function Frame:EnableGamePadStick(enabled) self.gamepadStickEnabled = enabled end
 function Frame:SetPropagateKeyboardInput(enabled) self.propagateKeyboard = enabled end
 function Frame:SetDefaultText(text) self.defaultText = text end
 function Frame:SetupMenu(generator) self.menuGenerator = generator end

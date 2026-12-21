@@ -36,7 +36,13 @@ local defaultEmotes = {
 local macroName = "m Quick Chat"
 local macroBody = "/quickchat"
 local icon = "UI_Chat"
-local gridColumns, gridRows = 3, 5
+local wheelSlots = 8
+local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
+
+function mod:GetWheelPosition(slot)
+    local angle = (slot - 1) * 2 * math.pi / wheelSlots
+    return 190 * math.sin(angle), 135 * math.cos(angle)
+end
 
 BINDING_HEADER_MUTILS_GAMEPAD = "m_utils Gamepad"
 BINDING_NAME_MUTILS_QUICK_CHAT = "Open Quick Chat"
@@ -53,7 +59,7 @@ function mod:RefreshChannel()
         local assigned = self.selected and self.db.macros[self.selected]
         self.channelLabel:SetText((self.macroCombat or InCombatLockdown()) and "Macros unavailable in combat"
             or assigned and not self:ResolveMacro(assigned) and "Macro changed or missing; reassign it in settings"
-            or "Select a macro and press A, or click a macro")
+            or "Select a macro and press A or R3, or click a macro")
         return
     end
     local text = self.channel
@@ -262,6 +268,7 @@ function mod:RefreshSelection()
     if not self.buttons then return end
     if self.activeGrid == "quests" then
         self.display:SetSize(450, 410)
+        self.hint:SetText("L1 / R1: tab   D-pad: select / scroll   A / R3: use   B: back   Y: chat")
         self.questObjectivesHeading:Show()
         self.questObjectivesScroll:Show()
         local count = #self.quests
@@ -298,7 +305,8 @@ function mod:RefreshSelection()
         self:SyncMacroControls()
         return
     end
-    self.display:SetSize(450, 345)
+    self.display:SetSize(560, 440)
+    self.hint:SetText("L1 / R1: tab   Right stick: select   D-pad: page   A / R3: use   B: back   Y: chat")
     self.questObjectivesHeading:Hide()
     self.questObjectivesScroll:Hide()
     for _, button in ipairs(self.questButtons) do button:Hide(); button:UnlockHighlight() end
@@ -308,15 +316,14 @@ function mod:RefreshSelection()
     if count == 0 then
         self.selected, self.firstRow = nil, 0
     else
-        self.selected = math.max(1, math.min(count, self.selected or 1))
-        local row = math.floor((self.selected - 1) / gridColumns)
-        local maxFirstRow = math.max(0, math.ceil(count / gridColumns) - gridRows)
-        self.firstRow = math.max(0, math.min(self.firstRow or 0, maxFirstRow))
-        if row < self.firstRow then self.firstRow = row end
-        if row >= self.firstRow + gridRows then self.firstRow = row - gridRows + 1 end
+        self.firstRow = math.max(0, math.min(self.firstRow or 0, math.floor((count - 1) / wheelSlots)))
+        if self.selected then
+            self.selected = math.max(1, math.min(count, self.selected))
+            self.firstRow = math.floor((self.selected - 1) / wheelSlots)
+        end
     end
     for i, button in ipairs(self.buttons) do
-        local index = self.firstRow * gridColumns + i
+        local index = self.firstRow * wheelSlots + i
         button.presetIndex = index <= count and index or nil
         if button.presetIndex then
             local entry = entries[index]
@@ -337,10 +344,11 @@ function mod:RefreshSelection()
         if count == 0 then self.emptyLabel:Show() else self.emptyLabel:Hide() end
     end
     if self.positionLabel then
-        self.positionLabel:SetText(count > gridColumns * gridRows and (self.selected .. " / " .. count) or "")
+        self.positionLabel:SetText(count > wheelSlots
+            and ("Page " .. (self.firstRow + 1) .. " / " .. math.ceil(count / wheelSlots)) or "")
     end
     if self.previousPage then
-        if count > gridColumns * gridRows then self.previousPage:Show(); self.nextPage:Show()
+        if count > wheelSlots then self.previousPage:Show(); self.nextPage:Show()
         else self.previousPage:Hide(); self.nextPage:Hide() end
     end
     self:SyncMacroControls()
@@ -561,21 +569,45 @@ function mod:MoveSelection(dx, dy)
         self:RefreshSelection()
         return
     end
-    if not self.selected then return end
     local count = self.activeGrid == "emotes" and #self.db.emotes
         or self.activeGrid == "macros" and #self.db.macros or #self.db.presets
-    local row = math.floor((self.selected - 1) / gridColumns)
-    local col = (self.selected - 1) % gridColumns
-    row = math.max(0, math.min(math.floor((count - 1) / gridColumns), row + dy))
-    col = math.max(0, math.min(gridColumns - 1, col + dx))
-    self.selected = math.min(count, row * gridColumns + col + 1)
+    if count == 0 then return end
+    if dx ~= 0 then
+        local page = math.max(0, math.min(math.floor((count - 1) / wheelSlots), self.firstRow + dx))
+        if page ~= self.firstRow then self.firstRow, self.selected = page, nil end
+    elseif dy ~= 0 then
+        local first = self.firstRow * wheelSlots + 1
+        local last = math.min(count, first + wheelSlots - 1)
+        self.selected = self.selected and math.max(first, math.min(last, self.selected + dy))
+            or (dy > 0 and first or last)
+    end
     self:RefreshSelection()
+end
+
+function mod:HandlePadStick(stick, x, y, len)
+    if not self.enabled or not self.display:IsShown() or self.activeGrid == "quests" then return true end
+    if stick == "Camera" then return false end
+    if stick ~= "Right" and stick ~= "RightStick" then return true end
+    local selected
+    if len and len >= 0.3 then
+        local angle = atan2(x, y)
+        local slot = math.floor((angle / (2 * math.pi) * wheelSlots) + 0.5) % wheelSlots + 1
+        local entries = self.activeGrid == "emotes" and self.db.emotes
+            or self.activeGrid == "macros" and self.db.macros or self.db.presets
+        local index = self.firstRow * wheelSlots + slot
+        if index <= #entries then selected = index end
+    end
+    if selected ~= self.selected then
+        self.selected = selected
+        self:RefreshSelection()
+    end
+    return false
 end
 
 function mod:SendSelected()
     if not self.enabled or not self.display:IsShown() or not self.selected then return end
     if self.activeGrid == "macros" then
-        self:Print("Select a macro and press A, or click a macro; macros work outside combat only.")
+        self:Print("Select a macro and press A or R3, or click a macro; macros work outside combat only.")
         return
     end
     if self.activeGrid == "emotes" then
@@ -610,7 +642,7 @@ function mod:SwitchGrid(direction)
     local index = self.activeGrid == "emotes" and 2 or self.activeGrid == "quests" and 3
         or self.activeGrid == "macros" and 4 or 1
     self.activeGrid = grids[((index - 1 + (direction or 1)) % #grids) + 1]
-    self.firstRow = 0
+    self.firstRow, self.selected = 0, nil
     self.gridLabel:SetText(self.activeGrid == "emotes" and "Messages | [ Emotes ] | Quests | Macros"
         or self.activeGrid == "quests" and "Messages | Emotes | [ Quests ] | Macros"
         or self.activeGrid == "macros" and "Messages | Emotes | Quests | [ Macros ]"
@@ -630,12 +662,12 @@ function mod:HandlePadButton(button)
     elseif button == "PADDDOWN" then self:MoveSelection(0, 1)
     elseif button == "PADDLEFT" then self:MoveSelection(-1, 0)
     elseif button == "PADDRIGHT" then self:MoveSelection(1, 0)
-    elseif button == "PAD1" and self.activeGrid == "macros" then
+    elseif (button == "PAD1" or button == "PADRSTICK") and self.activeGrid == "macros" then
         if self.macroReady and not self.macroCombat and not InCombatLockdown()
             and self:ResolveMacro(self.db.macros[self.selected]) == self.macroIndex then return true end
         self:SyncMacroControls()
         self:Print("Macro unavailable. Configure and run macros outside combat.")
-    elseif button == "PAD1" then self:SendSelected()
+    elseif button == "PAD1" or button == "PADRSTICK" then self:SendSelected()
     elseif button == "PAD2" then self.display:Hide()
     elseif button == "PAD4" then self:CycleChannel()
     elseif button == "PADLSHOULDER" then self:SwitchGrid(-1)
@@ -647,7 +679,7 @@ end
 function mod:CreateDisplay()
     if self.display then return end
     local frame = self:TrackFrame(CreateFrame("Frame", "m_utilsQuickChatFrame", UIParent, "BackdropTemplate"))
-    frame:SetSize(450, 345)
+    frame:SetSize(560, 440)
     frame:SetPoint("CENTER")
     frame:SetFrameStrata("DIALOG")
     frame:SetBackdrop({
@@ -660,8 +692,12 @@ function mod:CreateDisplay()
     frame:SetBackdropBorderColor(0.68, 0.53, 0.30)
     frame:Hide()
     frame:SetScript("OnHide", function() self:SyncMacroControls() end)
-    if frame.EnableGamePadButton then frame:EnableGamePadButton(true) end
+    if not InCombatLockdown() then
+        if frame.EnableGamePadButton then frame:EnableGamePadButton(true); self.padEnabled = true end
+        if frame.EnableGamePadStick then frame:EnableGamePadStick(true); self.stickEnabled = true end
+    end
     frame:SetScript("OnGamePadButtonDown", function(_, button) return self:HandlePadButton(button) end)
+    frame:SetScript("OnGamePadStick", function(_, stick, x, y, len) return self:HandlePadStick(stick, x, y, len) end)
     table.insert(UISpecialFrames, "m_utilsQuickChatFrame")
 
     local title = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
@@ -681,9 +717,8 @@ function mod:CreateDisplay()
     nextGrid:SetScript("OnClick", function() self:SwitchGrid(1) end)
     self.channelLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     self.channelLabel:SetPoint("TOP", 0, -59)
-    local hint = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    hint:SetPoint("BOTTOM", 0, 16)
-    hint:SetText("L1 / R1: tab   D-pad: select   A: use   B: back   Y: chat")
+    self.hint = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self.hint:SetPoint("BOTTOM", 0, 16)
     self.emptyLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     self.emptyLabel:SetPoint("TOP", 0, -140)
     self.emptyLabel:SetText("No messages. Add one in m_gamepad settings.")
@@ -711,21 +746,21 @@ function mod:CreateDisplay()
     self.previousPage:SetPoint("BOTTOMLEFT", 20, 12)
     self.previousPage:SetText("<")
     self.previousPage:SetScript("OnClick", function()
-        self:MoveSelection(0, self.activeGrid == "quests" and -3 or -gridRows)
+        if self.activeGrid == "quests" then self:MoveSelection(0, -3) else self:MoveSelection(-1, 0) end
     end)
     self.nextPage = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     self.nextPage:SetSize(42, 24)
     self.nextPage:SetPoint("BOTTOMRIGHT", -20, 12)
     self.nextPage:SetText(">")
     self.nextPage:SetScript("OnClick", function()
-        self:MoveSelection(0, self.activeGrid == "quests" and 3 or gridRows)
+        if self.activeGrid == "quests" then self:MoveSelection(0, 3) else self:MoveSelection(1, 0) end
     end)
     self.buttons = {}
-    for i = 1, gridColumns * gridRows do
+    for i = 1, wheelSlots do
         local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
         button:SetSize(128, 36)
-        button:SetPoint("TOPLEFT", 25 + ((i - 1) % gridColumns) * 136,
-            -82 - math.floor((i - 1) / gridColumns) * 44)
+        local x, y = self:GetWheelPosition(i)
+        button:SetPoint("CENTER", frame, "CENTER", x, y - 10)
         if button.GetFontString then
             local label = button:GetFontString()
             if label then
@@ -772,7 +807,7 @@ function mod:ToggleQuickChat()
     if self.display:IsShown() then
         self.display:Hide()
     else
-        self.selected, self.firstRow = 1, 0
+        self.selected, self.firstRow = nil, 0
         self.activeGrid = "messages"
         self.channel, self.recipient, self.channelChosen, self.targetRecipient = GetChannel(), nil, false, false
         self.gridLabel:SetText("[ Messages ] | Emotes | Quests | Macros")
@@ -846,6 +881,14 @@ function mod:OnEnable()
     end)
     self:RegisterEvent("PLAYER_REGEN_ENABLED", function(self)
         self.macroCombat = false
+        if not self.padEnabled and self.display.EnableGamePadButton then
+            self.display:EnableGamePadButton(true)
+            self.padEnabled = true
+        end
+        if not self.stickEnabled and self.display.EnableGamePadStick then
+            self.display:EnableGamePadStick(true)
+            self.stickEnabled = true
+        end
         if self.display:IsShown() then self:RefreshSelection() else self:SyncMacroControls() end
         if self.editorGrid == "macros" then self:RefreshPresetEditor() end
     end)
@@ -1052,7 +1095,7 @@ function mod:BuildConfigUI(parent, offset)
         .. "For direct gamepad access, assign Open Quick Chat in WoW's key bindings under m_utils Gamepad. "
         .. "L1 and R1 switch between messages, emotes, quests and macros. D-pad selects, A uses the selection, "
         .. "B cancels, and Y cycles chat destinations for messages and quest links. You can also click a choice.\n\n"
-        .. "Assign and run macros outside combat. Click a macro or select it and press A. "
+        .. "Assign and run macros outside combat. Click a macro or select it and press A or R3. "
         .. "Edited or ambiguous macros must be reassigned; the addon never changes them.\n\n"
         .. "Quick Chat defaults to raid, party, or say. Y cycles say, party, raid, the current or last "
         .. "targeted player, and the last three players who whispered you this session while the module was enabled.")
