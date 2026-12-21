@@ -263,7 +263,7 @@ end
 local function AssertWheelGeometry(context)
     context = context or "Wheel geometry"
     local display = assert(mod.display, context .. ": Quick Chat display is missing")
-    assert(display.width == 560 and display.height == 440,
+    assert(display.width == 560 and display.height == 650,
         context .. ": Quick Chat frame was " .. tostring(display.width) .. "x" .. tostring(display.height))
     assert(type(mod.buttons) == "table" and #mod.buttons == wheelSlots,
         context .. ": expected " .. wheelSlots .. " wheel buttons")
@@ -276,7 +276,7 @@ local function AssertWheelGeometry(context)
     end
     for slot = 1, wheelSlots do
         local angle = (slot - 1) * 2 * math.pi / wheelSlots
-        local expectedX, expectedY = 190 * math.sin(angle), 135 * math.cos(angle)
+        local expectedX, expectedY = 150 * math.sin(angle), 150 * math.cos(angle)
         local x, y = mod:GetWheelPosition(slot)
         Near(x, expectedX, "slot " .. slot .. " wheel x")
         Near(y, expectedY, "slot " .. slot .. " wheel y")
@@ -291,22 +291,24 @@ local function AssertWheelGeometry(context)
         assert(point[1] == "CENTER" and point[2] == display and point[3] == "CENTER",
             context .. ": wheel button " .. slot .. " is not centered on the display")
         Near(point[4], x, "slot " .. slot .. " button x")
-        Near(point[5], y - 10, "slot " .. slot .. " button y")
+        Near(point[5], y, "slot " .. slot .. " button y")
         local action = assert(mod.macroActions[slot], context .. ": wheel overlay " .. slot .. " is missing")
         local actionPoint = assert(action.point, context .. ": wheel overlay " .. slot .. " has no position")
         assert(actionPoint[1] == "CENTER" and actionPoint[2] == UIParent and actionPoint[3] == "CENTER",
             context .. ": wheel overlay " .. slot .. " is not centered on UIParent")
         Near(actionPoint[4], x, "slot " .. slot .. " overlay x")
-        Near(actionPoint[5], y - 10, "slot " .. slot .. " overlay y")
+        Near(actionPoint[5], y, "slot " .. slot .. " overlay y")
+        assert(button.width == action.width and button.height == action.height,
+            context .. ": macro overlay size does not match slot " .. slot)
     end
     local topX, topY = mod:GetWheelPosition(1)
-    Near(topX, 0, "top slot x"); Near(topY, 135, "top slot y")
+    Near(topX, 0, "top slot x"); Near(topY, 150, "top slot y")
     local rightX, rightY = mod:GetWheelPosition(3)
-    Near(rightX, 190, "right slot x"); Near(rightY, 0, "right slot y")
+    Near(rightX, 150, "right slot x"); Near(rightY, 0, "right slot y")
     local bottomX, bottomY = mod:GetWheelPosition(5)
-    Near(bottomX, 0, "bottom slot x"); Near(bottomY, -135, "bottom slot y")
+    Near(bottomX, 0, "bottom slot x"); Near(bottomY, -150, "bottom slot y")
     local leftX, leftY = mod:GetWheelPosition(7)
-    Near(leftX, -190, "left slot x"); Near(leftY, 0, "left slot y")
+    Near(leftX, -150, "left slot x"); Near(leftY, 0, "left slot y")
 end
 local function AssertOverlayConfigured(slot, liveIndex, context)
     context = context or "Macro overlay"
@@ -756,6 +758,8 @@ local ok, err = pcall(function()
     GuardSecureControls()
     AssertWheelGeometry("Open macro tab")
     AssertNoDefaultMacroSelection("Open macro tab without selection")
+    assert(mod.buttons[1].icon:IsShown() and mod.buttons[1].icon.textureID == snapCharge.icon,
+        "Macro wheel did not show the saved macro icon")
     AssertNoChatOrEmote("Opening macro tab")
     -- Multiple active overlays correspond to their own live macro indexes.
     AssertOverlayConfigured(1, 1, "Overlay slot 1")
@@ -836,6 +840,21 @@ local ok, err = pcall(function()
     AssertNoChatOrEmote("PAD1 on ready macro tab")
     AssertNoMutations("PAD1 on ready macro tab")
     AssertMacroReady(mod.db.macros[2], 2, "After PAD1 propagation")
+
+    local oldSendOnRelease = mod.db.sendOnRelease
+    mod.db.sendOnRelease = true
+    mod:HandlePadStick("Right", 1, 1, 1)
+    mod:HandlePadStick("Right", 0, 0, 0)
+    assert(mod.display:IsShown() and mod.selected == nil,
+        "Stick release activated a macro")
+    AssertNoChatOrEmote("Stick release on macro tab")
+    AssertNoMutations("Stick release on macro tab")
+    assert(not PAD1Binding() and not R3Binding() and not mod.macroReady,
+        "Stick release left a macro confirmation binding")
+    mod.db.sendOnRelease = oldSendOnRelease
+    mod.selected = 2
+    mod:RefreshSelection()
+    AssertMacroReady(mod.db.macros[2], 2, "Reselected after stick release")
 
     -- Stale selected snapshot removes the override and PAD1 is handled locally.
     local originalTaunt = accountMacros[2]

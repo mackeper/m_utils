@@ -84,7 +84,7 @@ local function AssertWhisperTarget(sender, context)
 end
 
 local function FireStick(stick, x, y, len)
-    local frame = mod.display
+    local frame = mod.stickReceiver
     assert(frame and type(frame.scripts.OnGamePadStick) == "function",
         "Quick Chat frame has no OnGamePadStick handler")
     return frame.scripts.OnGamePadStick(frame, stick, x, y, len)
@@ -2408,6 +2408,7 @@ end
 
 local function RunWheel()
     local oldPresets, oldEmotes = mod.db.presets, mod.db.emotes
+    local oldSendOnRelease = mod.db.sendOnRelease
     local oldQuestLog, oldGetQuestLink = C_QuestLog, GetQuestLink
     local savedEnabled, savedDbEnabled = mod.enabled, mod.db.enabled
     local savedActiveGrid, savedSelected, savedFirstRow = mod.activeGrid, mod.selected, mod.firstRow
@@ -2417,12 +2418,15 @@ local function RunWheel()
     local savedInRaid, savedInGroup = inRaid, inGroup
     local ok, err = pcall(function()
         mod.db.presets = {}
+        mod.db.sendOnRelease = false
         for i = 1, 17 do mod.db.presets[i] = "Wheel " .. i end
         mod.db.emotes = { { name = "Wave", token = "WAVE" } }
         assert(addon:EnableModule("m_gamepad", true))
         inRaid, inGroup = false, false
         sent, performed = {}, {}
-        local frame = mod.display
+        local frame = mod.stickReceiver
+        assert(mod.stickReceiver and mod.stickReceiver.propagateKeyboard == true,
+            "Stick input must propagate so left-stick movement reaches the game")
         assert(frame and type(frame.scripts.OnGamePadStick) == "function",
             "Quick Chat frame has no OnGamePadStick handler")
         assert(frame.gamepadStickEnabled == true,
@@ -2432,6 +2436,28 @@ local function RunWheel()
         end
         mod:ToggleQuickChat()
         assert(mod.display:IsShown())
+        assert(mod.wheelBackground.atlas == "gamepad-radial-menu-wheelbg"
+            and mod.wheelBackground:IsShown(), "Native wheel background is missing")
+        assert(mod.wheelHighlight.atlas == "gamepad-radial-menu-selected"
+            and not mod.wheelHighlight:IsShown(), "Native selection highlight is incorrect")
+        local blocker = assert(mod.stickBlocker, "Right-stick camera blocker is missing")
+        assert(blocker.propagateKeyboard == false and blocker.gamepadStickEnabled,
+            "Camera blocker must consume stick input")
+        frame.scripts.OnUpdate(frame)
+        OnStick("Left", 0, 1, 1)
+        assert(not blocker:IsShown(), "Left-stick movement was blocked")
+        OnStick("Right", 1, 0, 1)
+        assert(not blocker:IsShown(), "Camera blocker intercepted pending movement")
+        OnStick("Movement", 0, 1, 1)
+        assert(blocker:IsShown() and mod.selected == 3,
+            "Camera blocker did not wait for movement before blocking the right stick")
+        blocker.scripts.OnGamePadStick(blocker, "Camera", 1, 0, 1)
+        assert(not blocker:IsShown(), "Camera blocker remained active after the camera event")
+        frame.scripts.OnUpdate(frame)
+        OnStick("Right", 0, 1, 1)
+        assert(blocker:IsShown(), "Right stick did not block camera movement")
+        frame.scripts.OnUpdate(frame)
+        assert(not blocker:IsShown(), "Camera blocker remained active after the frame")
         assert(#mod.buttons == 8, "Wheel must have 8 buttons, got " .. #mod.buttons)
         for i, button in ipairs(mod.buttons) do
             assert(button:IsShown(), "Wheel button " .. i .. " was hidden on a full page")
@@ -2474,11 +2500,19 @@ local function RunWheel()
                 "Right stick wedge " .. slot .. " selected " .. tostring(mod.selected))
             assert(mod.buttons[slot].highlighted and mod.buttons[slot]:GetText() == "Wheel " .. slot,
                 "Right stick wedge " .. slot .. " did not highlight its button")
+            assert(mod.wheelHighlight:IsShown()
+                and math.abs(mod.wheelHighlight.rotation - (-math.pi - (slot - 1) * math.pi / 4)) < 1e-6,
+                "Wheel highlight did not follow wedge " .. slot)
+            assert(mod.wheelCenter:GetText() == "Wheel " .. slot
+                and mod.wheelDetail:GetText() == "Wheel " .. slot,
+                "Selected wheel entry was not shown in the center and detail")
         end
 
         -- Centered or below-deadzone right stick clears the selection.
         OnStick("Right", 0, 0, 0)
         assert(mod.selected == nil, "Centered right stick did not clear the selection")
+        assert(not mod.wheelHighlight:IsShown() and mod.wheelCenter:GetText() == "",
+            "Centered stick left a wheel highlight or label")
         for i, button in ipairs(mod.buttons) do
             assert(not button.highlighted,
                 "Wheel button " .. i .. " stayed highlighted after centering")
@@ -2520,6 +2554,54 @@ local function RunWheel()
         assert(mod:HandlePadButton("PADDLEFT") == false and mod.firstRow == 0
             and mod.selected == nil, "D-pad left did not clamp at the first page")
 
+        -- Release sends only an armed message or emote when the setting is enabled.
+        assert(mod.sendOnReleaseCheck, "Send-on-release checkbox is missing")
+        assert(mod.sendOnReleaseCheck:GetChecked(), "Send on release must be checked by default")
+        mod.sendOnReleaseCheck:SetChecked(false)
+        mod.sendOnReleaseCheck.scripts.OnClick(mod.sendOnReleaseCheck)
+        assert(mod.db.sendOnRelease == false, "Checkbox did not disable send on release")
+        OnStick("Right", 0, 1, 1)
+        OnStick("Right", 0, 0, 0)
+        assert(mod.display:IsShown() and #sent == 0 and mod.selected == nil,
+            "Disabled send-on-release sent a message")
+        mod.sendOnReleaseCheck:SetChecked(true)
+        mod.sendOnReleaseCheck.scripts.OnClick(mod.sendOnReleaseCheck)
+        assert(mod.db.sendOnRelease == true, "Checkbox did not enable send on release")
+        mod.db.sendOnRelease = nil
+        OnStick("Right", 0, 0, 0)
+        assert(mod.display:IsShown() and #sent == 0, "Centered stick sent without a selection")
+        OnStick("Right", 0, 1, 1)
+        OnStick("Left", 0, 0, 0)
+        assert(mod.display:IsShown() and #sent == 0, "Left stick release sent a message")
+        OnStick("Right", 0, 0, 0)
+        assert(not mod.display:IsShown() and #sent == 1 and sent[1].message == "Wheel 1",
+            "Default setting did not send the selected message on release")
+        OnStick("Right", 0, 0, 0)
+        assert(#sent == 1, "Repeated release sent a duplicate message")
+        sent = {}
+        mod:ToggleQuickChat()
+        OnStick("Right", 0, 1, 1)
+        mod:HandlePadButton("PADDRIGHT")
+        OnStick("Right", 0, 0, 0)
+        assert(mod.display:IsShown() and #sent == 0, "Paging did not disarm release")
+        mod:HandlePadButton("PADDRIGHT")
+        OnStick("Right", 1, 1, 1)
+        OnStick("Right", 0, 0, 0)
+        assert(mod.display:IsShown() and #sent == 0, "Empty wedge sent a message")
+        mod:HandlePadButton("PADRSHOULDER")
+        OnStick("Right", 0, 1, 1)
+        OnStick("Right", 0, 0, 0)
+        assert(not mod.display:IsShown() and #performed == 1 and performed[1] == "WAVE",
+            "Release did not perform the selected emote")
+        performed = {}
+        mod:ToggleQuickChat()
+        OnStick("Right", 0, 1, 1)
+        mod:HandlePadButton("PADRSHOULDER")
+        OnStick("Right", 0, 0, 0)
+        assert(mod.display:IsShown() and #sent == 0 and #performed == 0,
+            "Switching tabs did not disarm release")
+        mod:HandlePadButton("PADLSHOULDER")
+
         -- The existing quest list ignores the right stick and keeps its controls.
         C_QuestLog = {
             GetNumQuestLogEntries = function() return 2, 2 end,
@@ -2532,10 +2614,14 @@ local function RunWheel()
         GetQuestLink = function(questID) return "|Hquest:" .. questID .. "|h[Quest]|h" end
         assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "emotes")
         assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "quests")
+        assert(not mod.wheelBackground:IsShown() and not mod.wheelHighlight:IsShown(),
+            "Wheel textures remained visible on the quest list")
         assert(mod.selected == 1, "Quest list did not open on its existing selection")
         OnStick("Right", 0, -1, 1)
         assert(mod.selected == 1 and mod.questObjectivesScroll:GetVerticalScroll() == 0,
             "Right stick changed the existing quest list")
+        OnStick("Right", 0, 0, 0)
+        assert(mod.display:IsShown() and #sent == 0, "Stick release sent a quest link")
         assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 2,
             "D-pad down did not keep moving quest selection")
         assert(mod:HandlePadButton("PADDUP") == false and mod.selected == 1,
@@ -2545,7 +2631,8 @@ local function RunWheel()
     if mod.display and mod.display:IsShown() then mod.display:Hide() end
     addon:DisableModule("m_gamepad", true)
     C_QuestLog, GetQuestLink = oldQuestLog, oldGetQuestLink
-    mod.db.presets, mod.db.emotes = oldPresets, oldEmotes
+    mod.db.presets, mod.db.emotes, mod.db.sendOnRelease = oldPresets, oldEmotes, oldSendOnRelease
+    if mod.sendOnReleaseCheck then mod.sendOnReleaseCheck:SetChecked(oldSendOnRelease ~= false) end
     mod.db.enabled = savedDbEnabled
     if savedEnabled then
         if not mod.enabled then pcall(addon.EnableModule, addon, "m_gamepad", true) end

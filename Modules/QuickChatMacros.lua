@@ -101,10 +101,10 @@ function mod:CreateMacroControls()
     self.macroActions = {}
     for i = 1, #self.buttons do
         local action = CreateFrame("Button", "m_utilsQuickChatMacroAction" .. i, UIParent, "SecureActionButtonTemplate")
-        action:SetSize(128, 36)
+        action:SetSize(100, 54)
         -- Match the wheel without anchoring protected frames to the picker.
         local x, y = self:GetWheelPosition(i)
-        action:SetPoint("CENTER", UIParent, "CENTER", x, y - 10)
+        action:SetPoint("CENTER", UIParent, "CENTER", x, y)
         action:SetFrameStrata("DIALOG")
         action:SetFrameLevel(self.display:GetFrameLevel() + 10)
         action:EnableMouse(true)

@@ -41,7 +41,7 @@ local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
 
 function mod:GetWheelPosition(slot)
     local angle = (slot - 1) * 2 * math.pi / wheelSlots
-    return 190 * math.sin(angle), 135 * math.cos(angle)
+    return 150 * math.sin(angle), 150 * math.cos(angle)
 end
 
 BINDING_HEADER_MUTILS_GAMEPAD = "m_utils Gamepad"
@@ -268,6 +268,14 @@ function mod:RefreshSelection()
     if not self.buttons then return end
     if self.activeGrid == "quests" then
         self.display:SetSize(450, 410)
+        self.display:SetBackdropColor(0.06, 0.05, 0.04, 0.97)
+        self.display:SetBackdropBorderColor(0.68, 0.53, 0.30)
+        self.wheelBackground:Hide()
+        self.wheelHeader:Hide()
+        self.wheelFooter:Hide()
+        self.wheelHighlight:Hide()
+        self.wheelCenter:Hide()
+        self.wheelDetail:Hide()
         self.hint:SetText("L1 / R1: tab   D-pad: select / scroll   A / R3: use   B: back   Y: chat")
         self.questObjectivesHeading:Show()
         self.questObjectivesScroll:Show()
@@ -305,8 +313,17 @@ function mod:RefreshSelection()
         self:SyncMacroControls()
         return
     end
-    self.display:SetSize(560, 440)
-    self.hint:SetText("L1 / R1: tab   Right stick: select   D-pad: page   A / R3: use   B: back   Y: chat")
+    self.display:SetSize(560, 650)
+    self.display:SetBackdropColor(0, 0, 0, 0)
+    self.display:SetBackdropBorderColor(0, 0, 0, 0)
+    self.wheelBackground:Show()
+    self.wheelHeader:Show()
+    self.wheelFooter:Show()
+    self.wheelCenter:Show()
+    self.wheelDetail:Show()
+    self.hint:SetText(self.db.sendOnRelease ~= false and self.activeGrid ~= "macros"
+        and "L1 / R1: tab   Stick: select / release to send   D-pad: page   A / R3: use   B: back"
+        or "L1 / R1: tab   Right stick: select   D-pad: page   A / R3: use   B: back   Y: chat")
     self.questObjectivesHeading:Hide()
     self.questObjectivesScroll:Hide()
     for _, button in ipairs(self.questButtons) do button:Hide(); button:UnlockHighlight() end
@@ -331,11 +348,36 @@ function mod:RefreshSelection()
             if self.activeGrid == "macros" and not self.macroCombat and not InCombatLockdown()
                 and not self:ResolveMacro(entry) then label = label .. " (unavailable)" end
             button:SetText(label)
+            if self.activeGrid == "macros" and entry.icon then
+                button.icon:SetTexture(entry.icon)
+                button.icon:Show()
+                button.label:ClearAllPoints()
+                button.label:SetPoint("TOP", button.icon, "BOTTOM", 0, -2)
+            else
+                button.icon:Hide()
+                button.label:ClearAllPoints()
+                button.label:SetPoint("CENTER")
+            end
             button:Show()
         else
             button:Hide()
         end
         if index == self.selected then button:LockHighlight() else button:UnlockHighlight() end
+    end
+    local selected = self.selected and entries[self.selected]
+    local selectedText = selected and ((self.activeGrid == "emotes" or self.activeGrid == "macros")
+        and selected.name or MessageText(selected)) or ""
+    self.wheelCenter:SetText(selectedText)
+    self.wheelDetail:SetText(selectedText)
+    if selected then
+        local slot = self.selected - self.firstRow * wheelSlots
+        local x, y = self:GetWheelPosition(slot)
+        self.wheelHighlight:ClearAllPoints()
+        self.wheelHighlight:SetPoint("CENTER", self.wheelBackground, "CENTER", x, y)
+        self.wheelHighlight:SetRotation(-math.pi - (slot - 1) * 2 * math.pi / wheelSlots)
+        self.wheelHighlight:Show()
+    else
+        self.wheelHighlight:Hide()
     end
     if self.emptyLabel then
         self.emptyLabel:SetText(self.activeGrid == "emotes" and "No emotes. Add one in m_gamepad settings."
@@ -552,6 +594,7 @@ end
 
 function mod:MoveSelection(dx, dy)
     if not self.enabled or not self.display:IsShown() then return end
+    self.stickSelection = nil
     if self.activeGrid == "quests" then
         if dx ~= 0 and self.selected then
             local scroll = self.questObjectivesScroll:GetVerticalScroll() + dx * 40
@@ -596,6 +639,15 @@ function mod:HandlePadStick(stick, x, y, len)
             or self.activeGrid == "macros" and self.db.macros or self.db.presets
         local index = self.firstRow * wheelSlots + slot
         if index <= #entries then selected = index end
+        self.stickSelection = selected
+    else
+        local armed = self.stickSelection
+        self.stickSelection = nil
+        if armed and armed == self.selected and self.db.sendOnRelease ~= false
+            and (self.activeGrid == "messages" or self.activeGrid == "emotes") then
+            self:SendSelected()
+            return false
+        end
     end
     if selected ~= self.selected then
         self.selected = selected
@@ -638,6 +690,7 @@ end
 
 function mod:SwitchGrid(direction)
     if not self.enabled or not self.display:IsShown() then return end
+    self.stickSelection = nil
     local grids = { "messages", "emotes", "quests", "macros" }
     local index = self.activeGrid == "emotes" and 2 or self.activeGrid == "quests" and 3
         or self.activeGrid == "macros" and 4 or 1
@@ -676,10 +729,53 @@ function mod:HandlePadButton(button)
     return false
 end
 
+function mod:CreateStickControls()
+    if self.stickReceiver or InCombatLockdown() then return end
+    local receiver = CreateFrame("Frame", nil, self.display)
+    if not receiver.EnableGamePadStick or not receiver.SetPropagateKeyboardInput then return end
+    receiver:SetFrameLevel(self.display:GetFrameLevel() + 1)
+    receiver:SetPropagateKeyboardInput(true)
+    receiver:EnableGamePadStick(true)
+
+    local blocker = CreateFrame("Frame", nil, receiver)
+    blocker:SetFrameStrata("TOOLTIP")
+    blocker:SetPropagateKeyboardInput(false)
+    blocker:EnableGamePadStick(true)
+    blocker:Hide()
+    self.stickReceiver, self.stickBlocker = receiver, blocker
+
+    local function route(stick, x, y, len)
+        if stick == "Left" or stick == "LeftStick" then
+            self.stickSeenLeft = true
+        elseif stick == "Movement" and self.stickBlockPending then
+            self.stickBlockPending = nil
+            blocker:Show()
+        elseif (stick == "Right" or stick == "RightStick") and len and len > 0
+            and self.activeGrid ~= "quests" then
+            -- The client dispatches raw sticks before their Movement/Camera counterparts.
+            -- Let Movement propagate before blocking the corresponding Camera event.
+            if self.stickSeenLeft then self.stickBlockPending = true else blocker:Show() end
+        end
+        return self:HandlePadStick(stick, x, y, len)
+    end
+    receiver:SetScript("OnGamePadStick", function(_, ...) return route(...) end)
+    blocker:SetScript("OnGamePadStick", function(_, stick, ...)
+        if stick == "Camera" then
+            blocker:Hide()
+        elseif stick == "Left" or stick == "LeftStick" or stick == "Right" or stick == "RightStick" then
+            route(stick, ...)
+        end
+    end)
+    receiver:SetScript("OnUpdate", function()
+        self.stickSeenLeft, self.stickBlockPending = nil, nil
+        blocker:Hide()
+    end)
+end
+
 function mod:CreateDisplay()
     if self.display then return end
     local frame = self:TrackFrame(CreateFrame("Frame", "m_utilsQuickChatFrame", UIParent, "BackdropTemplate"))
-    frame:SetSize(560, 440)
+    frame:SetSize(560, 650)
     frame:SetPoint("CENTER")
     frame:SetFrameStrata("DIALOG")
     frame:SetBackdrop({
@@ -691,14 +787,41 @@ function mod:CreateDisplay()
     frame:SetBackdropColor(0.06, 0.05, 0.04, 0.97)
     frame:SetBackdropBorderColor(0.68, 0.53, 0.30)
     frame:Hide()
-    frame:SetScript("OnHide", function() self:SyncMacroControls() end)
+    frame:SetScript("OnHide", function()
+        self.stickSelection = nil
+        self.stickSeenLeft, self.stickBlockPending = nil, nil
+        if self.stickBlocker then self.stickBlocker:Hide() end
+        self:SyncMacroControls()
+    end)
     if not InCombatLockdown() then
         if frame.EnableGamePadButton then frame:EnableGamePadButton(true); self.padEnabled = true end
-        if frame.EnableGamePadStick then frame:EnableGamePadStick(true); self.stickEnabled = true end
     end
     frame:SetScript("OnGamePadButtonDown", function(_, button) return self:HandlePadButton(button) end)
-    frame:SetScript("OnGamePadStick", function(_, stick, x, y, len) return self:HandlePadStick(stick, x, y, len) end)
     table.insert(UISpecialFrames, "m_utilsQuickChatFrame")
+
+    self.wheelBackground = frame:CreateTexture(nil, "BACKGROUND")
+    self.wheelBackground:SetAtlas("gamepad-radial-menu-wheelbg", true)
+    self.wheelBackground:SetPoint("CENTER")
+    self.wheelHeader = frame:CreateTexture(nil, "BACKGROUND")
+    self.wheelHeader:SetAtlas("gamepad-radial-menu-toptext", true)
+    self.wheelHeader:SetPoint("TOP", 0, -20)
+    self.wheelFooter = frame:CreateTexture(nil, "BACKGROUND")
+    self.wheelFooter:SetAtlas("gamepad-radial-menu-bottomtext", true)
+    self.wheelFooter:SetPoint("TOP", frame, "CENTER", 0, -225)
+    self.wheelHighlight = frame:CreateTexture(nil, "ARTWORK")
+    self.wheelHighlight:SetAtlas("gamepad-radial-menu-selected", true)
+    self.wheelHighlight:Hide()
+    self.wheelCenter = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    self.wheelCenter:SetPoint("CENTER")
+    self.wheelCenter:SetSize(125, 95)
+    self.wheelCenter:SetJustifyH("CENTER")
+    self.wheelCenter:SetWordWrap(true)
+    if self.wheelCenter.SetMaxLines then self.wheelCenter:SetMaxLines(5) end
+    self.wheelDetail = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    self.wheelDetail:SetPoint("TOP", frame, "CENTER", 0, -235)
+    self.wheelDetail:SetSize(500, 48)
+    self.wheelDetail:SetJustifyH("CENTER")
+    self.wheelDetail:SetWordWrap(true)
 
     local title = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     title:SetPoint("TOP", 0, -18)
@@ -757,17 +880,21 @@ function mod:CreateDisplay()
     end)
     self.buttons = {}
     for i = 1, wheelSlots do
-        local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-        button:SetSize(128, 36)
+        local button = CreateFrame("Button", nil, frame)
+        button:SetSize(100, 54)
         local x, y = self:GetWheelPosition(i)
-        button:SetPoint("CENTER", frame, "CENTER", x, y - 10)
-        if button.GetFontString then
-            local label = button:GetFontString()
-            if label then
-                label:SetWidth(116)
-                if label.SetMaxLines then label:SetMaxLines(2) end
-            end
-        end
+        button:SetPoint("CENTER", frame, "CENTER", x, y)
+        button.icon = button:CreateTexture(nil, "ARTWORK")
+        button.icon:SetSize(30, 30)
+        button.icon:SetPoint("CENTER", 0, 9)
+        button.icon:Hide()
+        button.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        button.label:SetSize(96, 42)
+        button.label:SetPoint("CENTER")
+        button.label:SetJustifyH("CENTER")
+        button.label:SetWordWrap(true)
+        if button.label.SetMaxLines then button.label:SetMaxLines(2) end
+        button:SetFontString(button.label)
         button:SetScript("OnClick", function(button)
             self.selected = button.presetIndex
             if self.activeGrid == "macros" then self:RefreshSelection() else self:SendSelected() end
@@ -854,6 +981,7 @@ function mod:OnEnable()
     self:InitPresets()
     self:InitMacroGrid()
     self:CreateDisplay()
+    self:CreateStickControls()
     self.macroActive = true
     self.macroCombat = InCombatLockdown()
     self.whisperSenders = self.whisperSenders or {}
@@ -885,10 +1013,7 @@ function mod:OnEnable()
             self.display:EnableGamePadButton(true)
             self.padEnabled = true
         end
-        if not self.stickEnabled and self.display.EnableGamePadStick then
-            self.display:EnableGamePadStick(true)
-            self.stickEnabled = true
-        end
+        self:CreateStickControls()
         if self.display:IsShown() then self:RefreshSelection() else self:SyncMacroControls() end
         if self.editorGrid == "macros" then self:RefreshPresetEditor() end
     end)
@@ -930,6 +1055,18 @@ function mod:BuildConfigUI(parent, offset)
     drag:RegisterForDrag("LeftButton")
     drag:SetScript("OnDragStart", function() self:PickupQuickChat() end)
     drag:SetScript("OnClick", function() self:PickupQuickChat() end)
+
+    local sendOnRelease = CreateFrame("CheckButton", "m_utilsQuickChatSendOnRelease", parent, "UICheckButtonTemplate")
+    sendOnRelease:SetPoint("TOPLEFT", 225, offset)
+    sendOnRelease:SetSize(32, 32)
+    _G.m_utilsQuickChatSendOnReleaseText:SetText("Send on release thumbstick")
+    sendOnRelease:SetChecked(self.db.sendOnRelease ~= false)
+    sendOnRelease:SetScript("OnClick", function(check)
+        self.db.sendOnRelease = check:GetChecked() == true
+        self.stickSelection = nil
+        self:RefreshSelection()
+    end)
+    self.sendOnReleaseCheck = sendOnRelease
 
     local heading = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     heading:SetPoint("TOPLEFT", 24, offset - 52)
@@ -1093,7 +1230,8 @@ function mod:BuildConfigUI(parent, offset)
         .. "This creates a character macro when needed; existing same-name macros are picked up unchanged. "
         .. "Macro creation and pickup require being out of combat.\n\n"
         .. "For direct gamepad access, assign Open Quick Chat in WoW's key bindings under m_utils Gamepad. "
-        .. "L1 and R1 switch between messages, emotes, quests and macros. D-pad selects, A uses the selection, "
+        .. "L1 and R1 switch between messages, emotes, quests and macros. Tilt the right stick to select. "
+        .. "Release it to send messages and emotes when enabled; A or R3 also uses the selection. "
         .. "B cancels, and Y cycles chat destinations for messages and quest links. You can also click a choice.\n\n"
         .. "Assign and run macros outside combat. Click a macro or select it and press A or R3. "
         .. "Edited or ambiguous macros must be reassigned; the addon never changes them.\n\n"
