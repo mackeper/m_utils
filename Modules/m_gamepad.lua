@@ -5,6 +5,7 @@ local mod = addon:RegisterModule({
     name = "m_gamepad",
     description = "Quick Chat preset messages for gamepad and action bars",
     defaultEnabled = true,
+    requiresOutOfCombat = true,
 })
 
 local defaultPresets = {
@@ -729,11 +730,10 @@ function mod:HandlePadButton(button)
     return false
 end
 
-function mod:CreateStickControls()
-    if self.stickReceiver or InCombatLockdown() then return end
-    local receiver = CreateFrame("Frame", nil, self.display)
+function mod:CreateWheelStickReceiver(display, blocksCamera, onStick)
+    local receiver = CreateFrame("Frame", nil, display)
     if not receiver.EnableGamePadStick or not receiver.SetPropagateKeyboardInput then return end
-    receiver:SetFrameLevel(self.display:GetFrameLevel() + 1)
+    receiver:SetFrameLevel(display:GetFrameLevel() + 1)
     receiver:SetPropagateKeyboardInput(true)
     receiver:EnableGamePadStick(true)
 
@@ -742,21 +742,22 @@ function mod:CreateStickControls()
     blocker:SetPropagateKeyboardInput(false)
     blocker:EnableGamePadStick(true)
     blocker:Hide()
-    self.stickReceiver, self.stickBlocker = receiver, blocker
+    local seenLeft, blockPending
 
     local function route(stick, x, y, len)
         if stick == "Left" or stick == "LeftStick" then
-            self.stickSeenLeft = true
-        elseif stick == "Movement" and self.stickBlockPending then
-            self.stickBlockPending = nil
+            seenLeft = true
+        elseif stick == "Movement" and blockPending then
+            blockPending = nil
             blocker:Show()
         elseif (stick == "Right" or stick == "RightStick") and len and len > 0
-            and self.activeGrid ~= "quests" then
+            and blocksCamera() then
             -- The client dispatches raw sticks before their Movement/Camera counterparts.
             -- Let Movement propagate before blocking the corresponding Camera event.
-            if self.stickSeenLeft then self.stickBlockPending = true else blocker:Show() end
+            if seenLeft then blockPending = true else blocker:Show() end
         end
-        return self:HandlePadStick(stick, x, y, len)
+        if onStick then return onStick(stick, x, y, len) end
+        return true
     end
     receiver:SetScript("OnGamePadStick", function(_, ...) return route(...) end)
     blocker:SetScript("OnGamePadStick", function(_, stick, ...)
@@ -766,10 +767,20 @@ function mod:CreateStickControls()
             route(stick, ...)
         end
     end)
-    receiver:SetScript("OnUpdate", function()
-        self.stickSeenLeft, self.stickBlockPending = nil, nil
+    local function resetRouting()
+        seenLeft, blockPending = nil, nil
         blocker:Hide()
-    end)
+    end
+    receiver:SetScript("OnUpdate", resetRouting)
+    display:HookScript("OnHide", resetRouting)
+    return receiver, blocker
+end
+
+function mod:CreateStickControls()
+    if self.stickReceiver or InCombatLockdown() then return end
+    self.stickReceiver, self.stickBlocker = self:CreateWheelStickReceiver(self.display,
+        function() return self.activeGrid ~= "quests" end,
+        function(...) return self:HandlePadStick(...) end)
 end
 
 function mod:CreateDisplay()
@@ -789,8 +800,6 @@ function mod:CreateDisplay()
     frame:Hide()
     frame:SetScript("OnHide", function()
         self.stickSelection = nil
-        self.stickSeenLeft, self.stickBlockPending = nil, nil
-        if self.stickBlocker then self.stickBlocker:Hide() end
         self:SyncMacroControls()
     end)
     if not InCombatLockdown() then
@@ -931,6 +940,7 @@ end
 
 function mod:ToggleQuickChat()
     if not self.enabled then return end
+    if self.bar8Display and self.bar8Display:IsShown() then return end
     if self.display:IsShown() then
         self.display:Hide()
     else
@@ -945,11 +955,15 @@ function mod:ToggleQuickChat()
 end
 
 function mod:PickupQuickChat()
+    self:PickupWheelMacro(macroName, macroBody, icon, "Quick Chat")
+end
+
+function mod:PickupWheelMacro(macroName, macroBody, macroIcon, label, previousName)
     if not self.enabled then self:Print("Enable m_gamepad first."); return end
-    if InCombatLockdown() then self:Print("Drag the Quick Chat macro outside combat."); return end
+    if InCombatLockdown() then self:Print("Drag the " .. label .. " macro outside combat."); return end
     local accountCount, characterCount = GetNumMacros()
     local accountMax = MAX_ACCOUNT_MACROS or 120
-    local found, foundBody
+    local found, foundBody, previous
     for i = 1, accountMax + characterCount do
         if i <= accountCount or i > accountMax then
             local name, _, body = GetMacroInfo(i)
@@ -960,16 +974,26 @@ function mod:PickupQuickChat()
                 elseif not found then
                     found, foundBody = i, body
                 end
+            elseif previousName and name == previousName and body == macroBody and i > accountMax then
+                previous = previous or i
             end
         end
     end
+    if previous and foundBody ~= macroBody then
+        if not found then
+            local ok, index = pcall(EditMacro, previous, macroName)
+            if ok and type(index) == "number" and index > 0 then previous = index end
+        end
+        PickupMacro(previous)
+        return
+    end
     if found and foundBody ~= macroBody then
-        self:Print("Picking up the existing " .. macroName .. " macro unchanged; it may not open Quick Chat.")
+        self:Print("Picking up the existing " .. macroName .. " macro unchanged; it may not open " .. label .. ".")
     end
     if not found then
-        local ok, result = pcall(CreateMacro, macroName, icon, macroBody, true)
+        local ok, result = pcall(CreateMacro, macroName, macroIcon, macroBody, true)
         if not ok or type(result) ~= "number" or result <= 0 then
-            self:Print("Could not create the Quick Chat character macro. Check your macro slots.")
+            self:Print("Could not create the " .. label .. " character macro. Check your macro slots.")
             return
         end
         found = result
@@ -982,6 +1006,7 @@ function mod:OnEnable()
     self:InitMacroGrid()
     self:CreateDisplay()
     self:CreateStickControls()
+    self:EnableBar8Prototype()
     self.macroActive = true
     self.macroCombat = InCombatLockdown()
     self.whisperSenders = self.whisperSenders or {}
@@ -1032,6 +1057,7 @@ function mod:OnEnable()
 end
 
 function mod:OnDisable()
+    self:DisableBar8Prototype()
     self.macroActive = false
     if self.display then self.display:Hide() end
     self:SyncMacroControls()
@@ -1067,6 +1093,8 @@ function mod:BuildConfigUI(parent, offset)
         self:RefreshSelection()
     end)
     self.sendOnReleaseCheck = sendOnRelease
+
+    self:CreateBar8Drag(parent, offset)
 
     local heading = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     heading:SetPoint("TOPLEFT", 24, offset - 52)
@@ -1230,6 +1258,7 @@ function mod:BuildConfigUI(parent, offset)
         .. "This creates a character macro when needed; existing same-name macros are picked up unchanged. "
         .. "Macro creation and pickup require being out of combat.\n\n"
         .. "For direct gamepad access, assign Open Quick Chat in WoW's key bindings under m_utils Gamepad. "
+        .. "For Bar 8 actions, drag the Macro Wheel icon to a gamepad action slot or bind Open Macro Wheel. "
         .. "L1 and R1 switch between messages, emotes, quests and macros. Tilt the right stick to select. "
         .. "Release it to send messages and emotes when enabled; A or R3 also uses the selection. "
         .. "B cancels, and Y cycles chat destinations for messages and quest links. You can also click a choice.\n\n"

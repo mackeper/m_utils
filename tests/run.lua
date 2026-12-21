@@ -986,6 +986,7 @@ assert(m_utilsConfigTab11.text == "m_action_ring")
 assert(m_utilsConfigTab12.text == "m_gamepad")
 assert(loadfile("tests/gamepad.lua"))({ mod = m_utils:GetModule("m_gamepad"), addon = m_utils })
 assert(loadfile("tests/gamepad_macros.lua"))({ mod = m_utils:GetModule("m_gamepad"), addon = m_utils })
+assert(loadfile("tests/gamepad_bar8.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
 assert(loadfile("tests/addon_extender.lua"))({
     addon = m_utils, mod = m_utils:GetModule("m_addon_extender"), fire = fire,
 })

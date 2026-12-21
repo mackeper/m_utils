@@ -8,6 +8,7 @@ local saved = {
     GetNumMacros = GetNumMacros,
     GetMacroInfo = GetMacroInfo,
     CreateMacro = CreateMacro,
+    EditMacro = EditMacro,
     PickupMacro = PickupMacro,
     InCombatLockdown = InCombatLockdown,
 }
@@ -491,6 +492,36 @@ local function Run()
     inCombat = false
     assert(#created == 0 and #picked == 0 and #characterMacros == 0,
         "PickupQuickChat created or picked up a macro in combat")
+
+    local bar8Drag = assert(_G.m_utilsBar8WheelDrag, "Macro Wheel drag icon is missing")
+    assert(bar8Drag.width == 32 and bar8Drag.height == 32 and not bar8Drag.template,
+        "Macro Wheel should use an icon instead of a panel button")
+    ResetMacroMocks()
+    bar8Drag.scripts.OnDragStart(bar8Drag)
+    assert(#created == 1 and created[1].perCharacter and created[1].name == "Macro Wheel"
+        and created[1].body == "/click m_utilsBar8WheelOpen LeftButton 1",
+        "Draggable macro did not target the secure Bar 8 opener on button down")
+    assert(#picked == 1 and picked[1] == MaxAccountMacros() + 1,
+        "Bar 8 drag did not pick up the macro")
+    bar8Drag.scripts.OnClick(bar8Drag)
+    assert(#created == 1 and #picked == 2 and picked[2] == picked[1],
+        "Bar 8 click did not reuse the existing macro")
+    inCombat = true
+    bar8Drag.scripts.OnDragStart(bar8Drag)
+    inCombat = false
+    assert(#picked == 2, "Bar 8 drag picked up a macro in combat")
+
+    local previousWheel = { name = "m Bar 8 Wheel", icon = characterMacros[1].icon, body = characterMacros[1].body }
+    ResetMacroMocks({}, { previousWheel })
+    EditMacro = function(index, name, icon, body)
+        assert(index == MaxAccountMacros() + 1 and not icon and not body, "Rename should only change the macro name")
+        previousWheel.name = name
+        return index
+    end
+    bar8Drag.scripts.OnDragStart(bar8Drag)
+    EditMacro = saved.EditMacro
+    assert(previousWheel.name == "Macro Wheel" and #created == 0 and picked[1] == MaxAccountMacros() + 1,
+        "Drag did not rename and reuse the original character macro")
 
     -- Disabling hides the frame and blocks opening, sending and macro pickup.
     mod:ToggleQuickChat()
@@ -2666,6 +2697,7 @@ C_ChatInfo = saved.C_ChatInfo
 IsInRaid, IsInGroup = saved.IsInRaid, saved.IsInGroup
 GetNumMacros, GetMacroInfo = saved.GetNumMacros, saved.GetMacroInfo
 CreateMacro, PickupMacro = saved.CreateMacro, saved.PickupMacro
+EditMacro = saved.EditMacro
 InCombatLockdown = saved.InCombatLockdown
 addon:DisableModule("m_gamepad", true)
 if not ok then error(err, 0) end
