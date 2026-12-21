@@ -4,6 +4,9 @@ if not wasEnabled then assert(addon:EnableModule(mod, true)) end
 local owner, display = mod.bar8Owner, mod.bar8Display
 local action = owner:GetFrameRef("action")
 local savedGamePad, savedActionBar = C_GamePad, C_ActionBar
+local savedCursor, savedPickup, savedPlace = GetCursorInfo, PickupAction, PlaceAction
+local savedEditorGrid = mod.editorGrid
+local savedLegacyMacros = mod.db.macros
 local savedStickIndex = owner:GetAttribute("right-stick-index")
 local savedCombat = InCombatLockdown
 local actions = { [169] = true, [171] = true, [177] = true, [180] = true }
@@ -77,7 +80,8 @@ local ok, err = pcall(function()
     assert(not display:IsShown(), "Centered right stick did not hide the confirmed wheel")
 
     Click("LeftButton", true)
-    Press("PADDRIGHT", true)
+    assert(not bindings.PADDLEFT and not bindings.PADDRIGHT, "Macro Wheel still borrows D-pad paging")
+    Press("PADRTRIGGER", true)
     assert(owner:GetAttribute("page") == 1)
     stick.x, stick.y, stick.len = 0, -1, 1
     assert(Press("PADRSTICK", false) == nil and display:IsShown(), "Invalid wedge used a slot beyond Bar 8")
@@ -92,8 +96,8 @@ local ok, err = pcall(function()
     Click("LeftButton", true)
     stick.x, stick.y = 1, 1
     assert(Press("PAD1", false) == nil and display:IsShown(), "Empty slot used an action")
-    Press("PADDRIGHT", true)
-    Press("PADDLEFT", true)
+    Press("PADRTRIGGER", true)
+    Press("PADLTRIGGER", true)
     assert(owner:GetAttribute("page") == 0)
     Press("PAD2", true)
     assert(not display:IsShown() and next(bindings) == nil, "B did not clear the wheel bindings")
@@ -103,11 +107,71 @@ local ok, err = pcall(function()
     Click("LeftButton", true)
     Click("LeftButton", true)
     assert(not display:IsShown() and next(bindings) == nil, "Opener did not close the wheel")
+
+    -- The settings panel edits the live Bar 8 slots, not a separate saved list.
+    InCombatLockdown = function() return false end
+    local cursor, picked, placed = "new spell", {}, {}
+    local slotContents = { [169] = "old spell", [180] = "macro" }
+    C_ActionBar.GetActionTexture = function(slot) return slotContents[slot] end
+    GetCursorInfo = function() return cursor end
+    PickupAction = function(slot)
+        picked[#picked + 1] = slot
+        cursor, slotContents[slot] = slotContents[slot], nil
+    end
+    PlaceAction = function(slot)
+        placed[#placed + 1] = slot
+        cursor, slotContents[slot] = slotContents[slot], cursor
+    end
+    local legacyMacros = { { name = "Previously saved" } }
+    mod.db.macros = legacyMacros
+    mod:SelectEditorGrid("actions")
+    assert(mod.bar8Settings:IsShown() and not mod.editorScroll:IsShown())
+    assert(#mod.bar8Settings.buttons == 12, "Settings must expose all twelve action slots")
+    for i, button in ipairs(mod.bar8Settings.buttons) do
+        assert(button.actionSlot == 168 + i, "Wrong action slot " .. i)
+    end
+    local first, last = mod.bar8Settings.buttons[1], mod.bar8Settings.buttons[12]
+    assert(first.icon.textureID == "old spell" and last.icon.textureID == "macro",
+        "Settings did not display live action icons")
+    first.scripts.OnReceiveDrag(first)
+    assert(placed[1] == 169 and slotContents[169] == "new spell" and cursor == "old spell",
+        "Drop did not preserve the displaced action on the cursor")
+    cursor = nil
+    first.scripts.OnClick(first)
+    assert(#placed == 1, "Click with empty cursor unexpectedly modified the bar")
+    last.scripts.OnDragStart(last)
+    assert(picked[1] == 180 and cursor == "macro" and slotContents[180] == nil,
+        "Drag did not pick up the live action")
+    first.scripts.OnClick(first)
+    assert(placed[2] == 169 and slotContents[169] == "macro" and cursor == "new spell",
+        "Click did not swap the picked-up action")
+    slotContents[180] = "external update"
+    mod.bar8Settings.scripts.OnEvent(mod.bar8Settings, "ACTIONBAR_SLOT_CHANGED", 180)
+    assert(last.icon.textureID == "external update", "Settings did not refresh after a bar change")
+    cursor = "item"
+    InCombatLockdown = function() return true end
+    first.scripts.OnReceiveDrag(first)
+    last.scripts.OnDragStart(last)
+    first.scripts.OnClick(first)
+    assert(#placed == 2 and #picked == 1 and cursor == "item", "Combat allowed editing Bar 8")
+    mod.bar8Settings.scripts.OnEvent(mod.bar8Settings, "PLAYER_REGEN_DISABLED")
+    assert(first.icon.desaturated and mod.bar8Settings.status:GetText():find("combat", 1, true))
+    InCombatLockdown = function() return false end
+    mod.bar8Settings.scripts.OnEvent(mod.bar8Settings, "PLAYER_REGEN_ENABLED")
+    assert(not first.icon.desaturated, "Settings stayed locked after combat")
+    mod:SelectEditorGrid("messages")
+    assert(not mod.bar8Settings:IsShown() and mod.editorScroll:IsShown(), "Editor did not restore messages")
+    mod:SelectEditorGrid("macros")
+    assert(mod.editorGrid == "messages" and mod.db.macros == legacyMacros,
+        "Removed macro editor was accessible or legacy assignments changed")
 end)
 
 RunSnippet(owner:GetAttribute("close"), owner)
 owner.ClearBindings, owner.SetBindingClick, owner.RunAttribute, owner.CallMethod = nil, nil, nil, nil
 C_GamePad, C_ActionBar, InCombatLockdown = savedGamePad, savedActionBar, savedCombat
+GetCursorInfo, PickupAction, PlaceAction = savedCursor, savedPickup, savedPlace
+mod.db.macros = savedLegacyMacros
+if mod.editorGrid ~= savedEditorGrid then mod:SelectEditorGrid(savedEditorGrid or "messages") end
 owner:SetAttribute("right-stick-index", savedStickIndex)
 if not wasEnabled then assert(addon:DisableModule(mod, true)) end
 mod.db.enabled = savedOptIn

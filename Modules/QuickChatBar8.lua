@@ -30,6 +30,73 @@ function mod:CreateBar8Drag(parent, offset)
     drag:SetScript("OnClick", PickupMacroWheel)
 end
 
+function mod:RefreshBar8Settings()
+    if not self.bar8Settings then return end
+    local locked = InCombatLockdown()
+    self.bar8Settings.status:SetText(locked and "Action Bar 8 cannot be edited in combat."
+        or "Drag spells, items, or macros here. Drag an action to move or remove it.")
+    for _, button in ipairs(self.bar8Settings.buttons) do
+        local texture = C_ActionBar and C_ActionBar.GetActionTexture
+            and C_ActionBar.GetActionTexture(button.actionSlot)
+        button.icon:SetTexture(texture)
+        button.icon:SetDesaturated(locked)
+    end
+end
+
+function mod:CreateBar8Settings(parent, offset)
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetPoint("TOPLEFT", 24, offset - 110)
+    frame:SetSize(750, 200)
+    frame.buttons = {}
+    frame.status = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    frame.status:SetPoint("TOPLEFT", 0, 0)
+    frame.status:SetWidth(740)
+    frame.status:SetJustifyH("LEFT")
+
+    for i = 1, lastSlot - firstSlot + 1 do
+        local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+        button:SetSize(44, 44)
+        button:SetPoint("TOPLEFT", (i - 1) * 52, -32)
+        button.actionSlot = firstSlot + i - 1
+        button:RegisterForDrag("LeftButton")
+        button.icon = button:CreateTexture(nil, "ARTWORK")
+        button.icon:SetPoint("CENTER")
+        button.icon:SetSize(34, 34)
+        local number = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        number:SetPoint("TOP", button, "BOTTOM", 0, -4)
+        number:SetText(tostring(i))
+        button:SetScript("OnDragStart", function(clicked)
+            if InCombatLockdown() or type(PickupAction) ~= "function" then return end
+            PickupAction(clicked.actionSlot)
+            self:RefreshBar8Settings()
+        end)
+        local function Place(clicked)
+            if InCombatLockdown() or type(PlaceAction) ~= "function"
+                or type(GetCursorInfo) ~= "function" or not GetCursorInfo() then return end
+            PlaceAction(clicked.actionSlot)
+            self:RefreshBar8Settings()
+        end
+        button:SetScript("OnReceiveDrag", Place)
+        button:SetScript("OnClick", Place)
+        button:SetScript("OnEnter", function(clicked)
+            if GameTooltip and type(HasAction) == "function" and HasAction(clicked.actionSlot) then
+                GameTooltip:SetOwner(clicked, "ANCHOR_RIGHT")
+                GameTooltip:SetAction(clicked.actionSlot)
+                GameTooltip:Show()
+            end
+        end)
+        button:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        frame.buttons[i] = button
+    end
+    frame:SetScript("OnShow", function() self:RefreshBar8Settings() end)
+    frame:SetScript("OnEvent", function() if frame:IsShown() then self:RefreshBar8Settings() end end)
+    frame:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
+    frame:RegisterEvent("PLAYER_REGEN_DISABLED")
+    frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    frame:Hide()
+    self.bar8Settings = frame
+end
+
 local closeSnippet = [[
     self:ClearBindings()
     self:SetAttribute("open", false)
@@ -51,8 +118,8 @@ local controlSnippet = [[
         local action = self:GetFrameRef("action")
         self:SetBindingClick(true, "PAD1", action, "LeftButton")
         self:SetBindingClick(true, "PADRSTICK", action, "LeftButton")
-        self:SetBindingClick(true, "PADDLEFT", self, "Previous")
-        self:SetBindingClick(true, "PADDRIGHT", self, "Next")
+        self:SetBindingClick(true, "PADLTRIGGER", self, "Previous")
+        self:SetBindingClick(true, "PADRTRIGGER", self, "Next")
         self:SetBindingClick(true, "PAD2", self, "Cancel")
         self:SetBindingClick(true, "ESCAPE", self, "Cancel")
     elseif not self:GetAttribute("open") then
@@ -174,7 +241,7 @@ local function CreateDisplay(owner)
     frame.Refresh = function()
         local page = owner:GetAttribute("page")
         title:SetText(wheelName .. "  ·  Page " .. (page + 1) .. " / 2")
-        hint:SetText("Right stick: select   D-pad L/R: page   A / R3: use   B: close")
+        hint:SetText("Right stick: select   LT / RT: page   A / R3: use   B: close")
         for wedge, icon in ipairs(icons) do
             local slot = firstSlot + page * slotsPerPage + wedge - 1
             icon:SetTexture(slot <= lastSlot and C_ActionBar.GetActionTexture(slot) or nil)

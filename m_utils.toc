@@ -31,5 +31,4 @@ Modules/m_navigate.lua
 Modules/m_addon_extender.lua
 Modules/m_action_ring.lua
 Modules/m_gamepad.lua
-Modules/QuickChatMacros.lua
 Modules/QuickChatBar8.lua

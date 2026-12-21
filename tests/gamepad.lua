@@ -106,11 +106,11 @@ local function SelectEntry(index)
     local page = math.floor((index - 1) / 8)
     local current = mod.firstRow or 0
     while current < page do
-        assert(mod:HandlePadButton("PADDRIGHT") == false, "PADDRIGHT must be handled")
+        assert(mod:HandlePadButton("PADRTRIGGER") == false, "RT must be handled")
         current = current + 1
     end
     while current > page do
-        assert(mod:HandlePadButton("PADDLEFT") == false, "PADDLEFT must be handled")
+        assert(mod:HandlePadButton("PADLTRIGGER") == false, "LT must be handled")
         current = current - 1
     end
     SelectSlot(((index - 1) % 8) + 1)
@@ -383,15 +383,17 @@ local function Run()
     assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 2)
     assert(mod:HandlePadButton("PADDUP") == false and mod.selected == 1)
     assert(mod:HandlePadButton("PADDUP") == false and mod.selected == 1, "PADDUP did not clamp")
-    assert(mod:HandlePadButton("PADDRIGHT") == false, "PADDRIGHT must be handled")
-    assert(mod.firstRow == 1 and mod.selected == nil, "PADDRIGHT did not change page and clear selection")
-    assert(mod:HandlePadButton("PADDRIGHT") == false and mod.firstRow == 2 and mod.selected == nil)
-    assert(mod:HandlePadButton("PADDRIGHT") == false and mod.firstRow == 2 and mod.selected == nil,
-        "PADDRIGHT did not clamp at the last page")
-    assert(mod:HandlePadButton("PADDLEFT") == false and mod.firstRow == 1 and mod.selected == nil)
-    assert(mod:HandlePadButton("PADDLEFT") == false and mod.firstRow == 0 and mod.selected == nil)
-    assert(mod:HandlePadButton("PADDLEFT") == false and mod.firstRow == 0 and mod.selected == nil,
-        "PADDLEFT did not clamp at the first page")
+    assert(mod:HandlePadButton("PADDRIGHT") == true and mod.firstRow == 0,
+        "D-pad right should not page the wheel")
+    assert(mod:HandlePadButton("PADRTRIGGER") == false, "RT must be handled")
+    assert(mod.firstRow == 1 and mod.selected == nil, "RT did not change page and clear selection")
+    assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 2 and mod.selected == nil)
+    assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 2 and mod.selected == nil,
+        "RT did not clamp at the last page")
+    assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 1 and mod.selected == nil)
+    assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 0 and mod.selected == nil)
+    assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 0 and mod.selected == nil,
+        "LT did not clamp at the first page")
     SelectSlot(1)
     assert(mod.selected == 1)
     sent = {}
@@ -409,8 +411,6 @@ local function Run()
     mod:ToggleQuickChat()
     SelectSlot(1)
     sent = {}
-    assert(mod:HandlePadButton("PADRTRIGGER") == true, "RT must not confirm")
-    assert(mod.display:IsShown() and #sent == 0, "RT changed Quick Chat state")
     assert(mod:HandlePadButton("PADRSTICK") == false, "R3 must be handled")
     assert(#sent == 1 and sent[1].message == mod.db.presets[1] and not mod.display:IsShown(),
         "R3 did not send the selected message and close Quick Chat")
@@ -826,7 +826,7 @@ local function RunCustomPresets()
         sent = {}
         assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 1)
         assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 2)
-        assert(mod:HandlePadButton("PADDRIGHT") == false and mod.firstRow == 1 and mod.selected == nil)
+        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1 and mod.selected == nil)
         assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 9,
             "D-pad down on page 2 did not select preset 9, selected " .. tostring(mod.selected))
         assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 10)
@@ -1179,7 +1179,7 @@ local function RunEmoteGrid()
             assert(mod.activeGrid == "messages", "Opening did not reset the message grid")
             mod:HandlePadButton("PADRSHOULDER")
             if i > 8 then
-                assert(mod:HandlePadButton("PADDRIGHT") == false and mod.firstRow == 1)
+                assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1)
             end
             local slot = ((i - 1) % 8) + 1
             SelectSlot(slot)
@@ -1217,7 +1217,7 @@ local function RunEmoteGrid()
         mod:HandlePadButton("PADLSHOULDER")
         assert(mod.activeGrid == "messages" and mod.selected == nil and mod.firstRow == 0,
             "Switching back did not reset the wheel selection")
-        mod:HandlePadButton("PADDRIGHT")
+        mod:HandlePadButton("PADRTRIGGER")
         assert(mod.firstRow == 1 and mod.selected == nil)
         SelectSlot(4)
         assert(mod.selected == 12, "Last wedge on page 2 did not select message 12")
@@ -1291,9 +1291,9 @@ local function RunEditableEmotes()
         mod:ToggleQuickChat()
         mod:HandlePadButton("PADRSHOULDER")
         assert(mod.activeGrid == "emotes" and mod.selected == nil and mod.firstRow == 0)
-        assert(mod:HandlePadButton("PADDRIGHT") == false and mod.firstRow == 1)
-        assert(mod:HandlePadButton("PADDRIGHT") == false and mod.firstRow == 2)
-        assert(mod:HandlePadButton("PADDRIGHT") == false and mod.firstRow == 2,
+        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1)
+        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 2)
+        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 2,
             "Paging moved past the last emote page")
         assert(mod.buttons[1]:GetText() == "Custom 17" and mod.buttons[1]:IsShown()
             and not mod.buttons[2]:IsShown(), "Last emote page did not show only Custom 17")
@@ -1399,6 +1399,8 @@ local function RunQuestList()
             "Horizontal input did not scroll objectives without moving the quest list")
         mod:HandlePadButton("PADDLEFT")
         assert(mod.questObjectivesScroll:GetVerticalScroll() == 0)
+        assert(mod:HandlePadButton("PADLTRIGGER") == true and mod:HandlePadButton("PADRTRIGGER") == true
+            and mod.selected == 4, "Triggers unexpectedly changed the quest list")
         mod:HandlePadButton("PADDUP")
         assert(mod.selected == 3 and mod.questObjectivesText:GetText() == "No objectives listed.")
         objectives[303] = { { text = "Supplies gathered: 3/3", finished = true } }
@@ -1458,7 +1460,6 @@ local function RunQuestList()
         inRaid, inGroup = false, true
         mod:ToggleQuickChat()
         mod:HandlePadButton("PADLSHOULDER")
-        mod:HandlePadButton("PADLSHOULDER")
         assert(mod.activeGrid == "quests")
         mod.questButtons[2].scripts.OnClick(mod.questButtons[2])
         assert(#sent == 1 and sent[1].message == links[101] and sent[1].channel == "PARTY")
@@ -1468,13 +1469,11 @@ local function RunQuestList()
         inRaid, inGroup = true, true
         mod:ToggleQuickChat()
         mod:HandlePadButton("PADLSHOULDER")
-        mod:HandlePadButton("PADLSHOULDER")
         mod:HandlePadButton("PAD1")
         assert(#sent == 1 and sent[1].message == links[505] and sent[1].channel == "RAID")
         sent = {}
         inRaid, inGroup = false, false
         mod:ToggleQuickChat()
-        mod:HandlePadButton("PADLSHOULDER")
         mod:HandlePadButton("PADLSHOULDER")
         mod:HandlePadButton("PAD1")
         assert(#sent == 1 and sent[1].message == links[505] and sent[1].channel == "SAY")
@@ -1482,7 +1481,6 @@ local function RunQuestList()
         entries = {}
         sent = {}
         mod:ToggleQuickChat()
-        mod:HandlePadButton("PADLSHOULDER")
         mod:HandlePadButton("PADLSHOULDER")
         assert(mod.activeGrid == "quests" and #mod.quests == 0 and mod.selected == nil)
         mod:HandlePadButton("PAD1")
@@ -1501,8 +1499,6 @@ local function RunQuestList()
         assert(not mod.questObjectivesScroll:IsShown(), "Quest objectives remained visible on the emote grid")
         mod:HandlePadButton("PADRSHOULDER")
         assert(mod.activeGrid == "quests", "R1 did not move to quests")
-        mod:HandlePadButton("PADRSHOULDER")
-        assert(mod.activeGrid == "macros", "R1 did not move to macros")
         mod:HandlePadButton("PADRSHOULDER")
         assert(mod.activeGrid == "messages", "R1 did not wrap to messages")
         mod:HandlePadButton("PAD2")
@@ -1597,7 +1593,6 @@ local function RunTargetWhisper()
         GetQuestLink = function(questID) return questID == 101 and "|Hquest:101|h[Quest]|h" end
         sent = {}
         mod:ToggleQuickChat()
-        mod:HandlePadButton("PADLSHOULDER")
         mod:HandlePadButton("PADLSHOULDER")
         assert(mod.activeGrid == "quests")
         CycleToTarget()
@@ -2561,29 +2556,29 @@ local function RunWheel()
         OnStick("Left", 0, 1, 1)
         assert(mod.selected == 3, "Left stick changed the right stick selection")
 
-        -- Right stick maps to wedges on later pages; D-pad left/right pages.
-        assert(mod:HandlePadButton("PADDRIGHT") == false)
+        -- Right stick maps to wedges on later pages; triggers change pages.
+        assert(mod:HandlePadButton("PADRTRIGGER") == false)
         assert(mod.firstRow == 1 and mod.selected == nil,
-            "D-pad right did not move to page 2 and clear selection")
+            "RT did not move to page 2 and clear selection")
         assert(mod.buttons[1]:GetText() == "Wheel 9" and mod.buttons[8]:GetText() == "Wheel 16")
         OnStick("Right", 0, -1, 1)
         assert(mod.selected == 13 and mod.buttons[5]:GetText() == "Wheel 13",
             "Right stick bottom wedge on page 2 did not select Wheel 13")
-        assert(mod:HandlePadButton("PADDRIGHT") == false)
+        assert(mod:HandlePadButton("PADRTRIGGER") == false)
         assert(mod.firstRow == 2 and mod.selected == nil,
-            "D-pad right did not move to page 3 and clear selection")
+            "RT did not move to page 3 and clear selection")
         assert(mod.buttons[1]:GetText() == "Wheel 17" and not mod.buttons[2]:IsShown(),
             "Last page did not hide unused wheel slots")
         OnStick("Right", 1, 1, 1)
         assert(mod.selected == nil, "Wedge beyond the last entry selected an out-of-range item")
-        assert(mod:HandlePadButton("PADDRIGHT") == false and mod.firstRow == 2
-            and mod.selected == nil, "D-pad right did not clamp at the last page")
-        assert(mod:HandlePadButton("PADDLEFT") == false and mod.firstRow == 1
-            and mod.selected == nil, "D-pad left did not return to page 2")
-        assert(mod:HandlePadButton("PADDLEFT") == false and mod.firstRow == 0
-            and mod.selected == nil, "D-pad left did not return to page 1")
-        assert(mod:HandlePadButton("PADDLEFT") == false and mod.firstRow == 0
-            and mod.selected == nil, "D-pad left did not clamp at the first page")
+        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 2
+            and mod.selected == nil, "RT did not clamp at the last page")
+        assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 1
+            and mod.selected == nil, "LT did not return to page 2")
+        assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 0
+            and mod.selected == nil, "LT did not return to page 1")
+        assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 0
+            and mod.selected == nil, "LT did not clamp at the first page")
 
         -- Release sends only an armed message or emote when the setting is enabled.
         assert(mod.sendOnReleaseCheck, "Send-on-release checkbox is missing")
@@ -2612,10 +2607,10 @@ local function RunWheel()
         sent = {}
         mod:ToggleQuickChat()
         OnStick("Right", 0, 1, 1)
-        mod:HandlePadButton("PADDRIGHT")
+        mod:HandlePadButton("PADRTRIGGER")
         OnStick("Right", 0, 0, 0)
         assert(mod.display:IsShown() and #sent == 0, "Paging did not disarm release")
-        mod:HandlePadButton("PADDRIGHT")
+        mod:HandlePadButton("PADRTRIGGER")
         OnStick("Right", 1, 1, 1)
         OnStick("Right", 0, 0, 0)
         assert(mod.display:IsShown() and #sent == 0, "Empty wedge sent a message")
@@ -2687,7 +2682,6 @@ if ok then ok, err = pcall(RunQuestList) end
 if ok then ok, err = pcall(RunTargetWhisper) end
 if ok then ok, err = pcall(RunMessageEmotes) end
 if ok then ok, err = pcall(RunResetQuickChat) end
-if ok then ok, err = pcall(RunMacroGrid) end
 if ok then ok, err = pcall(RunWheel) end
 if saved.C_ChatInfo then
     saved.C_ChatInfo.SendChatMessage = savedSend
