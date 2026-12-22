@@ -76,9 +76,34 @@ local function Restoration(bag, slot, instant)
     return health, mana, wellFed
 end
 
+local function HasWellFed()
+    if C_Secrets and C_Secrets.ShouldAurasBeSecret and C_Secrets.ShouldAurasBeSecret() then
+        return false
+    end
+    local wellFedName = addon.SpellSearch.SpellInfo(19705) or "Well Fed"
+    for i = 1, 40 do
+        local name, spellID
+        if C_UnitAuras and C_UnitAuras.GetBuffDataByIndex then
+            local aura = C_UnitAuras.GetBuffDataByIndex("player", i)
+            if not aura then break end
+            name, spellID = aura.name, aura.spellId
+        elseif UnitBuff then
+            local icon, count, debuffType, duration, expiration, source, stealable, personal
+            name, icon, count, debuffType, duration, expiration, source, stealable, personal, spellID = UnitBuff("player", i)
+        else
+            break
+        end
+        if not name then break end
+        if spellID == 19705 or name == wellFedName then return true end
+    end
+    return false
+end
+
 function mod:FindBestConsumables(level)
     local best = {}
     level = level or UnitLevel("player")
+    local hasWellFed = HasWellFed()
+    self.foodWellFedActive = hasWellFed
     for bag = 0, NUM_BAG_SLOTS or 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local item = C_Container.GetContainerItemInfo(bag, slot)
@@ -96,7 +121,7 @@ function mod:FindBestConsumables(level)
                     if healthstones[item.itemID] then amounts.BestHealthstone = health end
                     for kind, amount in pairs(amounts) do
                         local current = best[kind]
-                        local preferred = kind == "BestFood" and wellFed
+                        local preferred = (kind == "BestFood" or kind == "BestDrink") and wellFed and not hasWellFed
                         if amount > 0 and (not current or (preferred and not current.wellFed)
                             or (preferred == current.wellFed and (amount > current.amount
                                 or (amount == current.amount and item.itemID < current.id)))) then
@@ -142,6 +167,11 @@ function mod:OnEnable()
         self:RegisterEvent(event, function(self) Refresh(self) end)
     end
     self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function(self) self:RefreshEquipmentMacros() end)
+    self:RegisterEvent("UNIT_AURA", function(self, _, unit)
+        if unit == "player" and not InCombatLockdown() and HasWellFed() ~= self.foodWellFedActive then
+            self:RefreshConsumableMacros()
+        end
+    end)
     self:RegisterEvent("PLAYER_LEVEL_UP", function(self, _, level) Refresh(self, level) end)
     self:RegisterEvent("GET_ITEM_INFO_RECEIVED", function(self, _, _, success)
         if success then Refresh(self) end

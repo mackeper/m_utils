@@ -55,6 +55,9 @@ local function Press(key, down)
 end
 
 local ok, err = pcall(function()
+    for _, font in ipairs(display.fonts) do
+        assert(font.textHeight == 14, "Macro Wheel text was not enlarged")
+    end
     C_GamePad = {
         StickIndexToConfigName = function(index) return ({ [0] = "Left", "Right", "Camera" })[index] end,
         GetDeviceMappedState = function() return state end,

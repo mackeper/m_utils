@@ -31,9 +31,9 @@ local presets = {
     { name = "Cursor spell", description = "Places a ground-targeted spell at the cursor without a separate targeting click.",
         argument = "SPELL_NAME", body = "#showtooltip\n/cast [@cursor] " },
     { name = "BestFood", consumable = true,
-        description = "Managed macro: prefers usable Well Fed food, then health restoration. Updates outside combat." },
+        description = "Managed macro: prefers Well Fed food when not Well Fed, then health restoration. Updates outside combat." },
     { name = "BestDrink", consumable = true,
-        description = "Managed macro: selects usable drink with the greatest total mana restoration. Updates outside combat." },
+        description = "Managed macro: prefers Well Fed drink when not Well Fed, then mana restoration. Updates outside combat." },
     { name = "Sit", description = "Makes your character sit down.",
         icon = "Interface\\Icons\\Spell_Nature_Sleep", body = "/sit" },
     { name = "Best1HandShield", equipment = true,
@@ -390,29 +390,59 @@ function mod:BuildConfigUI(parent, offset)
     local categories = CreateFrame("Frame", "m_utilsMacroPresetCategories", parent)
     categories:SetPoint("TOPLEFT", 24, -28)
     categories:SetSize(width - 48, categoryHeight)
-    local dropdownWidth = (categories:GetWidth() - 12) / 2
+    local buttonWidth = (categories:GetWidth() - 12) / 2
+    local presetLists = {}
+    local function HidePresetLists()
+        for _, list in ipairs(presetLists) do list:Hide() end
+    end
+    settingsScroll:HookScript("OnHide", HidePresetLists)
     for groupIndex, group in ipairs(presetGroups) do
-        local dropdown = CreateFrame("DropdownButton", "m_utilsMacroPresetCategory" .. groupIndex,
-            categories, "WowStyle1DropdownTemplate")
-        dropdown:SetPoint("TOPLEFT", (groupIndex - 1) % 2 * (dropdownWidth + 12),
+        local category = CreateFrame("Button", "m_utilsMacroPresetCategory" .. groupIndex,
+            categories, "UIPanelButtonTemplate")
+        category:SetPoint("TOPLEFT", (groupIndex - 1) % 2 * (buttonWidth + 12),
             -math.floor((groupIndex - 1) / 2) * 40)
-        dropdown:SetSize(dropdownWidth, 28)
-        dropdown:SetDefaultText(group.name)
-        dropdown:SetupMenu(function(_, root)
-            root:SetScrollMode(260)
-            for _, index in ipairs(group.presets) do
-                local preset = presets[index]
-                local entry = root:CreateButton(preset.name, function()
-                    selectedPreset = preset
-                    UpdatePreview()
-                end)
-                entry:SetTooltip(function(tooltip)
-                    tooltip:SetText(preset.name)
-                    tooltip:AddLine(preset.description, 1, 1, 1, true)
-                    tooltip:AddLine("Select to preview only. Then choose Add to account or Add to character.",
-                        0.7, 0.7, 0.7, true)
-                end)
-            end
+        category:SetSize(buttonWidth, 28)
+        category:SetText(group.name .. "  v")
+        local list = CreateFrame("Frame", "m_utilsMacroPresetList" .. groupIndex, page, "BackdropTemplate")
+        list:SetPoint("TOPLEFT", category, "BOTTOMLEFT", 0, 0)
+        list:SetSize(buttonWidth, #group.presets * 24 + 8)
+        list:SetFrameLevel(page:GetFrameLevel() + 30)
+        list:SetBackdrop({
+            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            tile = true, tileSize = 16, edgeSize = 12,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        })
+        list:SetBackdropColor(0.06, 0.06, 0.10, 1)
+        list:EnableMouse(true)
+        list:Hide()
+        presetLists[groupIndex] = list
+        for position, index in ipairs(group.presets) do
+            local preset = presets[index]
+            local entry = CreateFrame("Button", "m_utilsMacroPreset" .. groupIndex .. "_" .. position,
+                list, "UIPanelButtonTemplate")
+            entry:SetPoint("TOPLEFT", 4, -4 - (position - 1) * 24)
+            entry:SetSize(buttonWidth - 8, 24)
+            entry:SetText(preset.name)
+            entry:SetScript("OnClick", function()
+                HidePresetLists()
+                selectedPreset = preset
+                UpdatePreview()
+            end)
+            entry:SetScript("OnEnter", function(button)
+                GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+                GameTooltip:SetText(preset.name)
+                GameTooltip:AddLine(preset.description, 1, 1, 1, true)
+                GameTooltip:AddLine("Select to preview only. Then choose Add to account or Add to character.",
+                    0.7, 0.7, 0.7, true)
+                GameTooltip:Show()
+            end)
+            entry:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        end
+        category:SetScript("OnClick", function()
+            local wasShown = list:IsShown()
+            HidePresetLists()
+            if not wasShown then list:Show() end
         end)
     end
     local function Add(scope)

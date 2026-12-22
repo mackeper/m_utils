@@ -1321,6 +1321,7 @@ end
 
 local function RunQuestList()
     local oldQuestLog, oldGetQuestLink = C_QuestLog, GetQuestLink
+    local oldGetQuestDifficultyColor = GetQuestDifficultyColor
     local oldPresets = mod.db.presets
     local entries = {
         { isHeader = true, title = "Collapsed zone", isCollapsed = true },
@@ -1352,6 +1353,10 @@ local function RunQuestList()
         GetQuestObjectives = function(questID) return objectives[questID] end,
     }
     GetQuestLink = function(questID) return links[questID] end
+    GetQuestDifficultyColor = function(level)
+        if level == 12 then return { r = 0.2, g = 0.4, b = 0.6 } end
+        if level == 17 then return { r = 0.6, g = 0.2, b = 0.4 } end
+    end
     local ok, err = pcall(function()
         mod.db.presets = { "One", "Two", "Three" }
         assert(addon:EnableModule("m_gamepad", true))
@@ -1365,8 +1370,9 @@ local function RunQuestList()
         assert(mod.activeGrid == "quests" and #mod.quests == 5 and mod.selected == 1)
         assert(mod.quests[1].id == 101 and mod.quests[2].id == 202,
             "Quest headers were included or a hidden quest was skipped")
-        assert(mod.questButtons[1]:IsShown() and mod.questButtons[1]:GetText() == "[12] First quest")
-        assert(mod.questButtons[2]:GetText() == "[17] Hidden quest")
+        assert(mod.questButtons[1]:IsShown()
+            and mod.questButtons[1]:GetText() == "|cff336699[12] First quest|r")
+        assert(mod.questButtons[2]:GetText() == "|cff993366[17] Hidden quest|r")
         assert(mod.questButtons[3]:GetText() == "Third quest", "Unknown quest level was shown")
         assert(mod.questObjectivesScroll:IsShown() and mod.questObjectivesText:GetText()
             == "[ ] Wolves slain: 2/8\n[x] Report to the captain", "Quest objectives were not displayed")
@@ -1394,6 +1400,10 @@ local function RunQuestList()
         assert(#requested == 1, "An empty objective list caused an unnecessary data request")
         mod:HandlePadButton("PADDDOWN")
         assert(mod.selected == 4 and mod.questOffset == 1 and mod.questButtons[3].questIndex == 4)
+        assert(mod.questButtons[1]:GetText() == "|cff993366[17] Hidden quest|r",
+            "Scrolled quest row did not use its own difficulty color")
+        assert(mod.questButtons[2]:GetText() == "Third quest",
+            "Scrolling a reused quest row did not clear its difficulty color")
         mod:HandlePadButton("PADDRIGHT")
         assert(mod.selected == 4 and mod.questObjectivesScroll:GetVerticalScroll() > 0,
             "Horizontal input did not scroll objectives without moving the quest list")
@@ -1489,6 +1499,14 @@ local function RunQuestList()
         mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_LOG_UPDATE")
         assert(#mod.quests == 1 and mod.selected == 1 and mod.questButtons[1]:GetText() == "New quest",
             "Quest update did not refresh an empty list")
+        local getDifficultyColor = GetQuestDifficultyColor
+        GetQuestDifficultyColor = nil
+        entries = { { questID = 707, title = "No color API quest", level = 12 } }
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_LOG_UPDATE")
+        assert(mod.quests[1].id == 707
+            and mod.questButtons[1]:GetText() == "[12] No color API quest",
+            "Missing difficulty color API colored a quest")
+        GetQuestDifficultyColor = getDifficultyColor
         local getLink = GetQuestLink
         GetQuestLink = nil
         mod:HandlePadButton("PAD1")
@@ -1505,7 +1523,7 @@ local function RunQuestList()
     end)
     if mod.display and mod.display:IsShown() then mod.display:Hide() end
     addon:DisableModule("m_gamepad", true)
-    C_QuestLog, GetQuestLink = oldQuestLog, oldGetQuestLink
+    C_QuestLog, GetQuestLink, GetQuestDifficultyColor = oldQuestLog, oldGetQuestLink, oldGetQuestDifficultyColor
     mod.db.presets = oldPresets
     mod.activeGrid = "messages"
     if not ok then error(err, 0) end
@@ -2466,6 +2484,13 @@ local function RunWheel()
             and mod.wheelBackground:IsShown(), "Native wheel background is missing")
         assert(mod.wheelHighlight.atlas == "gamepad-radial-menu-selected"
             and not mod.wheelHighlight:IsShown(), "Native selection highlight is incorrect")
+        for _, font in ipairs({ mod.wheelCenter, mod.wheelDetail, mod.gridLabel, mod.channelLabel,
+            mod.hint, mod.emptyLabel, mod.positionLabel, mod.questObjectivesHeading, mod.questObjectivesText }) do
+            assert(font.textHeight == 14, "Quick Chat wheel text was not enlarged")
+        end
+        for _, button in ipairs(mod.buttons) do
+            assert(button.label.textHeight == 14, "Quick Chat wedge text was not enlarged")
+        end
         local blocker = assert(mod.stickBlocker, "Right-stick camera blocker is missing")
         assert(blocker.propagateKeyboard == false and blocker.gamepadStickEnabled,
             "Camera blocker must consume stick input")

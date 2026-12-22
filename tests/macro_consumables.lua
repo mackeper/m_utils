@@ -197,21 +197,23 @@ m_utilsMacroAddCharacter.scripts.OnClick()
 assert(character[1].body == Body("BestDrink", 400) and #firstCharacter == 1)
 assert(creates == 4)
 
--- Prefer usable Well Fed food even over stronger ordinary food. Within each
--- group restoration still decides; the drink ranking must remain unchanged.
+-- Prefer usable Well Fed food and drink even over stronger ordinary ones.
+-- Within each group restoration still decides the selection.
 bags[0] = { Slot(1300), Slot(1700), Slot(1800), Slot(1200), Slot(1900), Slot(1950), Slot(1960, true) }
 test.fire("BAG_UPDATE_DELAYED")
 assert(account[1].body == Body("BestFood", 1800), "Stronger plain food outranked usable Well Fed food")
-assert(character[1].body == Body("BestDrink", 1200), "Well Fed changed drink priority")
+assert(character[1].body == Body("BestDrink", 1800), "Stronger plain drink outranked usable Well Fed drink")
 bags[0][8] = Slot(1600)
 test.fire("BAG_UPDATE_DELAYED")
 assert(account[1].body == Body("BestFood", 1600), "Did not select the strongest Well Fed food")
 bags[0][8], bags[0][3] = false, false
 test.fire("BAG_UPDATE_DELAYED")
 assert(account[1].body == Body("BestFood", 1700), "Remaining Well Fed food lost its priority")
+assert(character[1].body == Body("BestDrink", 1200), "Did not fall back to the strongest ordinary drink")
 bags[0][2] = false
 test.fire("BAG_UPDATE_DELAYED")
 assert(account[1].body == Body("BestFood", 1300), "Did not fall back to the strongest ordinary food")
+assert(character[1].body == Body("BestDrink", 1200))
 assert(creates == 4, "Priority changes created macros automatically")
 
 -- Deleted macros are not recreated, and removing the marker stops management.
@@ -394,6 +396,196 @@ bags[0][2].isLocked = false
 test.fire("BAG_UPDATE_DELAYED")
 assert(account[stoneIndex].body == Body("BestHealthstone", 19013))
 assert(creates == stoneCreates + 2 and next(mod._slashKeys) == nil)
+
+-- Active Well Fed chooses the highest healing food overall; without it, Well
+-- Fed food is preferred. Player aura transitions refresh managed macros.
+local localizedWellFedName = "Wohlgenährt"
+local oldCSpell, oldGetSpellInfo = C_Spell, GetSpellInfo
+local oldUnitAuras, oldUnitBuff = C_UnitAuras, UnitBuff
+local oldSecrets = C_Secrets
+local spellNames = { [19705] = localizedWellFedName }
+C_Spell = setmetatable({
+    GetSpellInfo = function(id)
+        local name = spellNames[id]
+        if name then return { name = name, iconID = id } end
+        return oldCSpell and oldCSpell.GetSpellInfo and oldCSpell.GetSpellInfo(id)
+    end,
+}, { __index = oldCSpell })
+GetSpellInfo = function(id)
+    local name = spellNames[id]
+    if name then return name, id end
+    return oldGetSpellInfo and oldGetSpellInfo(id)
+end
+local auras = { player = {}, target = {}, party1 = {} }
+C_UnitAuras = {
+    GetBuffDataByIndex = function(unit, index)
+        return auras[unit] and auras[unit][index]
+    end,
+}
+UnitBuff = function(unit, index)
+    local aura = auras[unit] and auras[unit][index]
+    if aura then
+        return aura.name, 1, 0, nil, 600, 600, "player", false, false, aura.spellId
+    end
+end
+local localizedAura = { name = localizedWellFedName, spellId = 19706 }
+local representativeAura = { name = "Aura display name", spellId = 19705 }
+
+level, combat = 60, false
+bags[0], bags[4] = { Slot(1600), Slot(1000) }, {}
+account, character = {}, {}
+test.selectPreset("BestFood")
+m_utilsMacroAddAccount.scripts.OnClick()
+local foodIndex = #account
+assert(account[foodIndex].body == Body("BestFood", 1600),
+    "Absent Well Fed did not prefer Well Fed food")
+
+auras.player = { localizedAura }
+test.fire("UNIT_AURA", "player")
+assert(account[foodIndex].body == Body("BestFood", 1000),
+    "Active Well Fed did not choose the highest healing food overall")
+
+-- The English name is unrelated when the localized spell name differs.
+auras.player = { { name = "Well Fed", spellId = 25694 } }
+test.fire("UNIT_AURA", "player")
+assert(account[foodIndex].body == Body("BestFood", 1600),
+    "Well Fed detection ignored the localized spell name")
+
+-- Classic/representative spell ID 19705 is accepted directly.
+auras.player = { representativeAura }
+test.fire("UNIT_AURA", "player")
+assert(account[foodIndex].body == Body("BestFood", 1000),
+    "Representative Well Fed spell ID was not recognized")
+
+-- Other units' aura events are ignored.
+auras.player, auras.target = {}, { localizedAura }
+priorScans, unchanged = scans, edits
+test.fire("UNIT_AURA", "target")
+assert(scans == priorScans and edits == unchanged
+    and account[foodIndex].body == Body("BestFood", 1000),
+    "Target UNIT_AURA refreshed BestFood")
+test.fire("UNIT_AURA", "player")
+assert(account[foodIndex].body == Body("BestFood", 1600),
+    "Losing player Well Fed did not refresh BestFood")
+auras.party1 = { localizedAura }
+priorScans = scans
+test.fire("UNIT_AURA", "party1")
+assert(scans == priorScans and account[foodIndex].body == Body("BestFood", 1600),
+    "Party UNIT_AURA refreshed BestFood")
+
+-- Combat defers player Well Fed refreshes until leaving combat.
+auras.player = { localizedAura }
+test.fire("UNIT_AURA", "player")
+assert(account[foodIndex].body == Body("BestFood", 1000))
+combat = true
+auras.player = {}
+priorScans, unchanged = scans, edits
+test.fire("UNIT_AURA", "player")
+assert(scans == priorScans and edits == unchanged
+    and account[foodIndex].body == Body("BestFood", 1000),
+    "Combat Well Fed loss scanned bags or edited macros")
+combat = false
+test.fire("PLAYER_REGEN_ENABLED")
+assert(account[foodIndex].body == Body("BestFood", 1600),
+    "Leaving combat did not apply the Well Fed loss")
+combat = true
+auras.player = { localizedAura }
+priorScans, unchanged = scans, edits
+test.fire("UNIT_AURA", "player")
+assert(scans == priorScans and edits == unchanged
+    and account[foodIndex].body == Body("BestFood", 1600),
+    "Combat Well Fed gain scanned bags or edited macros")
+combat = false
+test.fire("PLAYER_REGEN_ENABLED")
+assert(account[foodIndex].body == Body("BestFood", 1000),
+    "Leaving combat did not apply the Well Fed gain")
+
+-- Unreadable/secret auras fall back to the absent-Well-Fed preference.
+C_Secrets = { ShouldAurasBeSecret = function() return true end }
+test.fire("BAG_UPDATE_DELAYED")
+assert(account[foodIndex].body == Body("BestFood", 1600),
+    "Unreadable auras still treated Well Fed as active")
+C_Secrets = nil
+test.fire("BAG_UPDATE_DELAYED")
+assert(account[foodIndex].body == Body("BestFood", 1000),
+    "Readable auras did not restore active Well Fed selection")
+
+-- BestDrink follows the same Well Fed preference as BestFood. Usable Well Fed
+-- drinks outrank stronger ordinary drinks while the player lacks Well Fed;
+-- with the buff active, all drinks are ranked by mana restoration.
+items[4500] = { text = "Use: Restores 2,000 mana over 30 sec.", buff = "You will become well fed." }
+items[4600] = { text = "Use: Restores 9,999 mana over 30 sec.", buff = "You will become well fed.", unusable = true }
+level, combat = 60, false
+auras.player = {}
+bags[0], bags[4] = { Slot(1600), Slot(1000), Slot(1800), Slot(1200), Slot(400) }, {}
+account, character = {}, {}
+test.selectPreset("BestFood")
+m_utilsMacroAddAccount.scripts.OnClick()
+local wellFedFoodIndex = #account
+test.selectPreset("BestDrink")
+m_utilsMacroAddAccount.scripts.OnClick()
+local wellFedDrinkIndex = #account
+assert(account[wellFedFoodIndex].body == Body("BestFood", 1600),
+    "Absent Well Fed did not prefer Well Fed food before BestDrink check")
+assert(account[wellFedDrinkIndex].body == Body("BestDrink", 1800),
+    "Absent Well Fed did not prefer Well Fed drink over stronger ordinary drink")
+
+bags[0][#bags[0] + 1] = Slot(4500)
+bags[0][#bags[0] + 1] = Slot(4600)
+test.fire("BAG_UPDATE_DELAYED")
+assert(account[wellFedDrinkIndex].body == Body("BestDrink", 4500),
+    "Well Fed drinks were not ranked by mana restoration or unusable drink was chosen")
+assert(account[wellFedFoodIndex].body == Body("BestFood", 1600),
+    "BestDrink ranking changed BestFood selection")
+
+auras.player = { localizedAura }
+test.fire("UNIT_AURA", "player")
+assert(account[wellFedDrinkIndex].body == Body("BestDrink", 1200),
+    "Active Well Fed did not rank all drinks by mana restoration")
+assert(account[wellFedFoodIndex].body == Body("BestFood", 1000),
+    "BestDrink Well Fed gain changed BestFood selection")
+
+auras.player = {}
+test.fire("UNIT_AURA", "player")
+assert(account[wellFedDrinkIndex].body == Body("BestDrink", 4500),
+    "Losing Well Fed did not restore Well Fed drink preference")
+assert(account[wellFedFoodIndex].body == Body("BestFood", 1600),
+    "BestDrink Well Fed loss changed BestFood selection")
+
+auras.player = { localizedAura }
+test.fire("UNIT_AURA", "player")
+assert(account[wellFedDrinkIndex].body == Body("BestDrink", 1200)
+    and account[wellFedFoodIndex].body == Body("BestFood", 1000))
+combat = true
+auras.player = {}
+priorScans, unchanged = scans, edits
+test.fire("UNIT_AURA", "player")
+assert(scans == priorScans and edits == unchanged
+    and account[wellFedDrinkIndex].body == Body("BestDrink", 1200)
+    and account[wellFedFoodIndex].body == Body("BestFood", 1000),
+    "Combat Well Fed loss refreshed BestDrink or BestFood")
+combat = false
+test.fire("PLAYER_REGEN_ENABLED")
+assert(account[wellFedDrinkIndex].body == Body("BestDrink", 4500)
+    and account[wellFedFoodIndex].body == Body("BestFood", 1600),
+    "Leaving combat did not apply Well Fed loss to BestDrink and BestFood")
+combat = true
+auras.player = { localizedAura }
+priorScans, unchanged = scans, edits
+test.fire("UNIT_AURA", "player")
+assert(scans == priorScans and edits == unchanged
+    and account[wellFedDrinkIndex].body == Body("BestDrink", 4500)
+    and account[wellFedFoodIndex].body == Body("BestFood", 1600),
+    "Combat Well Fed gain refreshed BestDrink or BestFood")
+combat = false
+test.fire("PLAYER_REGEN_ENABLED")
+assert(account[wellFedDrinkIndex].body == Body("BestDrink", 1200)
+    and account[wellFedFoodIndex].body == Body("BestFood", 1000),
+    "Leaving combat did not apply Well Fed gain to BestDrink and BestFood")
+
+C_Spell, GetSpellInfo = oldCSpell, oldGetSpellInfo
+C_UnitAuras, UnitBuff = oldUnitAuras, oldUnitBuff
+C_Secrets = oldSecrets
 
 C_Container, C_Item, C_TooltipInfo = oldContainer, oldItem, oldTooltip
 UnitLevel, InCombatLockdown = oldLevel, oldCombat

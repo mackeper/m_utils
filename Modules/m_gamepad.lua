@@ -45,6 +45,12 @@ function mod:GetWheelPosition(slot)
     return 150 * math.sin(angle), 150 * math.cos(angle)
 end
 
+function mod:EnlargeWheelText(font)
+    if not font or not font.GetFont or not font.SetFont then return end
+    local path, size, flags = font:GetFont()
+    if path and size then font:SetFont(path, size + 2, flags or "") end
+end
+
 BINDING_HEADER_MUTILS_GAMEPAD = "m_utils Gamepad"
 BINDING_NAME_MUTILS_QUICK_CHAT = "Open Quick Chat"
 
@@ -291,7 +297,13 @@ function mod:RefreshSelection()
             button.questIndex = index <= count and index or nil
             if button.questIndex then
                 local quest = self.quests[index]
-                button:SetText(quest.level and ("[" .. quest.level .. "] " .. quest.title) or quest.title)
+                local text = quest.level and ("[" .. quest.level .. "] " .. quest.title) or quest.title
+                local color = quest.level and GetQuestDifficultyColor and GetQuestDifficultyColor(quest.level)
+                if color then
+                    text = string.format("|cff%02x%02x%02x%s|r",
+                        math.floor(color.r * 255), math.floor(color.g * 255), math.floor(color.b * 255), text)
+                end
+                button:SetText(text)
                 button:Show()
             else
                 button:Hide()
@@ -785,21 +797,25 @@ function mod:CreateDisplay()
     self.wheelHighlight:SetAtlas("gamepad-radial-menu-selected", true)
     self.wheelHighlight:Hide()
     self.wheelCenter = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    self:EnlargeWheelText(self.wheelCenter)
     self.wheelCenter:SetPoint("CENTER")
     self.wheelCenter:SetSize(125, 95)
     self.wheelCenter:SetJustifyH("CENTER")
     self.wheelCenter:SetWordWrap(true)
     if self.wheelCenter.SetMaxLines then self.wheelCenter:SetMaxLines(5) end
     self.wheelDetail = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    self:EnlargeWheelText(self.wheelDetail)
     self.wheelDetail:SetPoint("TOP", frame, "CENTER", 0, -235)
     self.wheelDetail:SetSize(500, 48)
     self.wheelDetail:SetJustifyH("CENTER")
     self.wheelDetail:SetWordWrap(true)
 
     local title = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    self:EnlargeWheelText(title)
     title:SetPoint("TOP", 0, -18)
     title:SetText("Quick Chat")
     self.gridLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    self:EnlargeWheelText(self.gridLabel)
     self.gridLabel:SetPoint("TOP", 0, -38)
     local previousGrid = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     previousGrid:SetSize(42, 24)
@@ -812,13 +828,17 @@ function mod:CreateDisplay()
     nextGrid:SetText("R1")
     nextGrid:SetScript("OnClick", function() self:SwitchGrid(1) end)
     self.channelLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self:EnlargeWheelText(self.channelLabel)
     self.channelLabel:SetPoint("TOP", 0, -59)
     self.hint = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self:EnlargeWheelText(self.hint)
     self.hint:SetPoint("BOTTOM", 0, 16)
     self.emptyLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    self:EnlargeWheelText(self.emptyLabel)
     self.emptyLabel:SetPoint("TOP", 0, -140)
     self.emptyLabel:SetText("No messages. Add one in m_gamepad settings.")
     self.questObjectivesHeading = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    self:EnlargeWheelText(self.questObjectivesHeading)
     self.questObjectivesHeading:SetPoint("TOPLEFT", 25, -220)
     self.questObjectivesHeading:SetText("Objectives (D-pad left/right to scroll)")
     self.questObjectivesScroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
@@ -828,6 +848,7 @@ function mod:CreateDisplay()
     self.questObjectivesContent:SetSize(385, 100)
     self.questObjectivesScroll:SetScrollChild(self.questObjectivesContent)
     self.questObjectivesText = self.questObjectivesContent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self:EnlargeWheelText(self.questObjectivesText)
     self.questObjectivesText:SetPoint("TOPLEFT", 0, 0)
     self.questObjectivesText:SetWidth(385)
     self.questObjectivesText:SetJustifyH("LEFT")
@@ -836,6 +857,7 @@ function mod:CreateDisplay()
     self.questObjectivesHeading:Hide()
     self.questObjectivesScroll:Hide()
     self.positionLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    self:EnlargeWheelText(self.positionLabel)
     self.positionLabel:SetPoint("BOTTOM", 0, 34)
     self.previousPage = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     self.previousPage:SetSize(42, 24)
@@ -858,6 +880,7 @@ function mod:CreateDisplay()
         local x, y = self:GetWheelPosition(i)
         button:SetPoint("CENTER", frame, "CENTER", x, y)
         button.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        self:EnlargeWheelText(button.label)
         button.label:SetSize(96, 42)
         button.label:SetPoint("CENTER")
         button.label:SetJustifyH("CENTER")
@@ -878,6 +901,7 @@ function mod:CreateDisplay()
         if button.GetFontString then
             local label = button:GetFontString()
             if label then
+                self:EnlargeWheelText(label)
                 label:SetWidth(388)
                 if label.SetMaxLines then label:SetMaxLines(1) end
             end

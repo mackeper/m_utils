@@ -194,10 +194,13 @@ local function CreateDisplay(owner)
     highlight:Hide()
 
     local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    mod:EnlargeWheelText(title)
     title:SetPoint("TOP", 0, -24)
     local details = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    mod:EnlargeWheelText(details)
     details:SetPoint("CENTER")
     local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    mod:EnlargeWheelText(hint)
     hint:SetPoint("BOTTOM", 0, 25)
 
     local icons = {}

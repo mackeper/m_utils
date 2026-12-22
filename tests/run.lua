@@ -1123,17 +1123,26 @@ assert(loadfile("tests/flight.lua"))({
 })
 
 local function presetMenu(index)
-    local dropdown = assert(_G["m_utilsMacroPresetCategory" .. index], "Missing preset category")
+    local category = assert(_G["m_utilsMacroPresetCategory" .. index], "Missing preset category")
     local root = { entries = {} }
-    function root:SetScrollMode(extent) self.scrollExtent = extent end
-    function root:CreateButton(text, callback)
-        local entry = { text = text, callback = callback }
-        function entry:SetTooltip(tooltip) self.tooltip = tooltip end
-        self.entries[#self.entries + 1] = entry
-        return entry
+    for position = 1, 20 do
+        local button = _G["m_utilsMacroPreset" .. index .. "_" .. position]
+        if not button then break end
+        local entry = { text = button:GetText(), button = button }
+        entry.callback = function()
+            if not button.parent:IsShown() then category.scripts.OnClick() end
+            button.scripts.OnClick()
+        end
+        entry.tooltip = function(tooltip)
+            local previous = GameTooltip
+            GameTooltip = tooltip
+            tooltip.SetOwner, tooltip.Show = function() end, function() end
+            button.scripts.OnEnter(button)
+            GameTooltip = previous
+        end
+        root.entries[#root.entries + 1] = entry
     end
-    dropdown.menuGenerator(dropdown, root)
-    return root, dropdown
+    return root, category
 end
 
 local function selectPreset(name)

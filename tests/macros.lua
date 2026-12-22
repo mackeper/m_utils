@@ -122,6 +122,7 @@ m_utilsMacroOpenWoW.scripts.OnClick()
 assert(opened == 1 and writes == 0 and pickups == 0, "Opening WoW macros changed addon macros")
 ShowMacroFrame = oldShowMacroFrame
 SelectPreset("Sit")
+assert(not m_utilsMacroPresetList1:IsShown(), "Selecting a preset did not close its list")
 assert(m_utilsMacroName:GetText() == "Sit")
 assert(m_utilsMacroBody:GetText() == "/sit")
 assert(writes == 0, "Preview created a macro")
@@ -341,23 +342,27 @@ local menuName, menuBody = m_utilsMacroName:GetText(), m_utilsMacroBody:GetText(
 local categories = m_utilsMacroPresetCategories
 assert(categories.point[3] - categories.height > m_utilsMacroSpell.point[3],
     "Preset categories overlap the argument field")
-local dropdownCount = 0
-for _, frame in ipairs(test.frames()) do
-    if frame.parent == categories then
-        assert(frame.template == "WowStyle1DropdownTemplate", "Presets still use a button grid")
-        dropdownCount = dropdownCount + 1
-    end
-end
-assert(dropdownCount == #expectedGroups, "Expected one dropdown per predefined category")
+local firstMenu, firstCategory = test.presetMenu(1)
+local secondMenu, secondCategory = test.presetMenu(2)
+firstCategory.scripts.OnClick()
+assert(firstMenu.entries[1].button.parent:IsShown() and not secondMenu.entries[1].button.parent:IsShown())
+secondCategory.scripts.OnClick()
+assert(not firstMenu.entries[1].button.parent:IsShown() and secondMenu.entries[1].button.parent:IsShown(),
+    "Switching categories did not hide the previous presets")
+secondCategory.scripts.OnClick()
+assert(not secondMenu.entries[1].button.parent:IsShown(), "Clicking an open category did not close it")
 for index, group in ipairs(expectedGroups) do
     local menu, dropdown = test.presetMenu(index)
-    assert(dropdown.defaultText == group[1] and #menu.entries == #group[2])
-    assert(menu.scrollExtent == 260 and dropdown.width == (categories.width - 12) / 2)
+    assert(dropdown.parent == categories and dropdown.template == "UIPanelButtonTemplate",
+        "Category uses Blizzard's menu system")
+    assert(dropdown:GetText() == group[1] .. "  v" and #menu.entries == #group[2])
+    assert(dropdown.width == (categories.width - 12) / 2)
     assert(dropdown.point[2] + dropdown.width <= categories.width)
     assert(dropdown.point[3] - dropdown.height >= -categories.height)
     for position, entry in ipairs(menu.entries) do
         assert(entry.text ~= "Autorun", "Protected autorun action is offered as a macro preset")
         assert(entry.text == group[2][position], "Preset order or category changed")
+        assert(entry.button.parent.template == "BackdropTemplate", "Preset list is not a custom frame")
         local tooltip = { lines = {} }
         function tooltip:SetText(text) self.title = text end
         function tooltip:AddLine(text, _, _, _, wrap)
@@ -375,7 +380,7 @@ end
 assert(writes == menuWrites and pickups == menuPickups
     and m_utilsMacroName:GetText() == menuName and m_utilsMacroBody:GetText() == menuBody,
     "Opening or hovering preset menus modified the draft or created a macro")
-assert(m_utilsMacroBody.height > 100, "Compact categories did not leave more room for the body")
+assert(m_utilsMacroBody.height >= 120, "Macro body is too small")
 do
     local originalAccount, originalCharacter = account, character
     local originalWrites, originalPickups, originalPicked = writes, pickups, picked

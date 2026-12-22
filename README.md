@@ -400,11 +400,13 @@ on an action bar directly from your cursor. It starts with `#showtooltip` and us
 normal `/use item:ID`, so WoW supplies its icon, tooltip, and item count.
 Nothing is consumed until you press it; there are no custom slash commands.
 
-The addon scans carried bags, not the bank. **BestFood** prefers usable food
-whose English tooltip mentions **Well Fed**, then chooses the largest total
-health restoration within that group. If none is available, it falls back to
-the strongest ordinary food. **BestDrink** still chooses the largest total mana
-restoration, regardless of Well Fed. Level requirements apply to both.
+The addon scans carried bags, not the bank. When you do not have **Well Fed**,
+**BestFood** prefers usable food whose English tooltip mentions **Well Fed**,
+then chooses the largest total health restoration within that group. If none is
+available, or you already have Well Fed, it chooses the food with the largest
+total health restoration. **BestDrink** follows the same preference for Well Fed
+drink and otherwise selects by total mana restoration. If buffs cannot be read,
+both retain their Well Fed preference. Level requirements apply to both.
 Combined refreshments qualify for both macros; there is no preference for
 conjured items, cheaper food, or smaller stacks.
 Potions, bandages, recipes, pet-only food, locked items, and unusable items are
@@ -413,7 +415,8 @@ percentage-based or unrecognized descriptions are skipped.
 Uncached items are retried when item information arrives.
 
 Only explicitly created managed macros update when bags change, you level up,
-log in, or leave combat. Updates and scanning are deferred during combat.
+log in, or leave combat. BestFood and BestDrink also update when Well Fed
+changes. Updates and scanning are deferred during combat.
 Without suitable items, the macro becomes a harmless `/stopmacro`. Account
 macros update for whichever character is currently logged in.
 
