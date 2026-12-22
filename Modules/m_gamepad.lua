@@ -9,13 +9,13 @@ local mod = addon:RegisterModule({
 })
 
 local defaultPresets = {
-    "Hello!", "Thanks!", "OK!",
-    "Ready!", "Great!", "Congratulations!",
-    "Yes!", "No!", "I'm on a gamepad and can only use preset messages.",
+    "Hello :)", "Thanks :)", "Okay",
+    "Ready!", "Great!", "gz :D",
+    "Yes", "No", "I'm on a gamepad and can only use preset messages.",
     "On my way!", { text = "Out of mana!", emote = "OOM" }, "Goodbye!",
-    "Please wait!", "Pulling now!", "Watch out!",
-    "Can someone resurrect me?", "Sorry!", "Well played!",
-    "Invite, please!", "Need help!", "One moment",
+    "Please wait a moment.", "Pulling now!", "Watch out!",
+    "Can someone resurrect me?", "Sorry!", "Well played :)",
+    "Could I get an invite, please?", "Need help!", "One moment",
 }
 local defaultEmotes = {
     { name = "Wave", token = "WAVE" },

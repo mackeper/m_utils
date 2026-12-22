@@ -6,25 +6,25 @@ the sources do not publish usage counts. Players can customize both lists.
 
 Quick Chat messages
 -------------------
- 1. Hello!
- 2. Thanks!
-  3. OK!
+ 1. Hello :)
+ 2. Thanks :)
+  3. Okay
  4. Ready!
   5. Great!
-  6. Congratulations!
-  7. Yes!
-  8. No!
+  6. gz :D
+  7. Yes
+  8. No
   9. I'm on a gamepad and can only use preset messages.
  10. On my way!
  11. Out of mana!
  12. Goodbye!
- 13. Please wait!
+ 13. Please wait a moment.
  14. Pulling now!
  15. Watch out!
  16. Can someone resurrect me?
  17. Sorry!
- 18. Well played!
- 19. Invite, please!
+ 18. Well played :)
+ 19. Could I get an invite, please?
  20. Need help!
  21. One moment
 
