@@ -1469,8 +1469,8 @@ local function RunQuestList()
         sent = {}
         inRaid, inGroup = false, true
         mod:ToggleQuickChat()
-        mod:HandlePadButton("PADLSHOULDER")
-        assert(mod.activeGrid == "quests")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "console")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "quests")
         mod.questButtons[2].scripts.OnClick(mod.questButtons[2])
         assert(#sent == 1 and sent[1].message == links[101] and sent[1].channel == "PARTY")
         assert(not mod.display:IsShown())
@@ -1478,21 +1478,24 @@ local function RunQuestList()
         sent = {}
         inRaid, inGroup = true, true
         mod:ToggleQuickChat()
-        mod:HandlePadButton("PADLSHOULDER")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "console")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "quests")
         mod:HandlePadButton("PAD1")
         assert(#sent == 1 and sent[1].message == links[505] and sent[1].channel == "RAID")
         sent = {}
         inRaid, inGroup = false, false
         mod:ToggleQuickChat()
-        mod:HandlePadButton("PADLSHOULDER")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "console")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "quests")
         mod:HandlePadButton("PAD1")
         assert(#sent == 1 and sent[1].message == links[505] and sent[1].channel == "SAY")
 
         entries = {}
         sent = {}
         mod:ToggleQuickChat()
-        mod:HandlePadButton("PADLSHOULDER")
-        assert(mod.activeGrid == "quests" and #mod.quests == 0 and mod.selected == nil)
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "console")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "quests")
+        assert(#mod.quests == 0 and mod.selected == nil)
         mod:HandlePadButton("PAD1")
         assert(#sent == 0 and mod.display:IsShown(), "Empty quest list sent or closed")
         entries = { { questID = 606, title = "New quest" } }
@@ -1518,7 +1521,9 @@ local function RunQuestList()
         mod:HandlePadButton("PADRSHOULDER")
         assert(mod.activeGrid == "quests", "R1 did not move to quests")
         mod:HandlePadButton("PADRSHOULDER")
-        assert(mod.activeGrid == "messages", "R1 did not wrap to messages")
+        assert(mod.activeGrid == "console", "R1 did not move from quests to console")
+        mod:HandlePadButton("PADRSHOULDER")
+        assert(mod.activeGrid == "messages", "R1 did not wrap from console to messages")
         mod:HandlePadButton("PAD2")
     end)
     if mod.display and mod.display:IsShown() then mod.display:Hide() end
@@ -1611,8 +1616,8 @@ local function RunTargetWhisper()
         GetQuestLink = function(questID) return questID == 101 and "|Hquest:101|h[Quest]|h" end
         sent = {}
         mod:ToggleQuickChat()
-        mod:HandlePadButton("PADLSHOULDER")
-        assert(mod.activeGrid == "quests")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "console")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "quests")
         CycleToTarget()
         assert(mod.recipient == "Evelyn Dawn")
         mod:HandlePadButton("PAD1")
@@ -2699,6 +2704,2325 @@ local function RunWheel()
     if not ok then error(err, 0) end
 end
 
+local function RunConsole()
+    local oldSetView, oldZoomIn, oldZoomOut, oldSaveView = SetView, CameraZoomIn, CameraZoomOut, SaveView
+    local oldMinimap = Minimap
+    local oldPrint = mod.Print
+    local savedGetModule = addon.GetModule
+    local savedSendOnRelease = mod.db.sendOnRelease
+    local savedEnabled, savedDbEnabled = mod.enabled, mod.db.enabled
+    local savedActiveGrid, savedSelected, savedFirstRow = mod.activeGrid, mod.selected, mod.firstRow
+    local savedChannel, savedRecipient, savedChannelChosen, savedTargetRecipient =
+        mod.channel, mod.recipient, mod.channelChosen, mod.targetRecipient
+    local savedStickSelection = mod.stickSelection
+    local savedSent, savedPerformed = sent, performed
+    local savedInRaid, savedInGroup = inRaid, inGroup
+
+    local actions = {
+        { fn = "SetView", arg = 1, label = "View 1" },
+        { fn = "SetView", arg = 2, label = "View 2" },
+        { fn = "SetView", arg = 3, label = "View 3" },
+        { fn = "SetView", arg = 4, label = "View 4" },
+        { fn = "SetView", arg = 5, label = "View 5" },
+        { fn = "CameraZoomIn", arg = 5, label = "Zoom in" },
+        { fn = "CameraZoomOut", arg = 5, label = "Zoom out" },
+        { fn = "SaveView", arg = 2, label = "Save view 2" },
+        { fn = "SaveView", arg = 3, label = "Save view 3" },
+        { fn = "SaveView", arg = 4, label = "Save view 4" },
+        { fn = "SaveView", arg = 5, label = "Save view 5" },
+        { fn = "CameraZoomOut", arg = 50, label = "Camera max out" },
+        { fn = "Minimap:SetZoom", arg = 0, label = "Minimap max out" },
+        { fn = "StartActivitySession", label = "Start activity" },
+        { fn = "EndActivitySession", label = "Stop activity" },
+        { fn = "ToggleActivityPause", label = "Pause / resume" },
+    }
+    local calls, printed = {}, {}
+    local activityCalls = {}
+    local professions
+
+    local function NewProfessions()
+        local fake = { enabled = true, active = true, activitySession = nil, failMethod = nil }
+        function fake:IsEnabled()
+            return self.enabled == true
+        end
+        function fake:StartActivitySession(...)
+            activityCalls[#activityCalls + 1] = {
+                name = "StartActivitySession",
+                receiver = self,
+                extraArgs = select("#", ...),
+            }
+            if self.failMethod == "StartActivitySession" then
+                error("Expected StartActivitySession failure")
+            end
+            self.activitySession = { paused = false }
+        end
+        function fake:EndActivitySession(...)
+            activityCalls[#activityCalls + 1] = {
+                name = "EndActivitySession",
+                receiver = self,
+                extraArgs = select("#", ...),
+            }
+            if self.failMethod == "EndActivitySession" then
+                error("Expected EndActivitySession failure")
+            end
+            self.activitySession = nil
+        end
+        function fake:ToggleActivityPause(...)
+            activityCalls[#activityCalls + 1] = {
+                name = "ToggleActivityPause",
+                receiver = self,
+                extraArgs = select("#", ...),
+            }
+            if self.failMethod == "ToggleActivityPause" then
+                error("Expected ToggleActivityPause failure")
+            end
+            if self.activitySession then
+                self.activitySession.paused = not self.activitySession.paused
+            end
+        end
+        return fake
+    end
+
+    professions = NewProfessions()
+
+    local function ResetProfessions()
+        professions = NewProfessions()
+        activityCalls = {}
+        calls = {}
+        printed = {}
+    end
+
+    local function AssertActivityCall(expectedName, context)
+        assert(#activityCalls == 1, context .. " invoked " .. #activityCalls .. " activity methods")
+        local call = activityCalls[1]
+        assert(call.name == expectedName, context .. " invoked " .. tostring(call.name)
+            .. ", expected " .. expectedName)
+        assert(call.receiver == professions, context .. " did not pass m_professions as self")
+        assert(call.extraArgs == 0, context .. " passed " .. tostring(call.extraArgs)
+            .. " extra arguments to " .. expectedName)
+    end
+
+    local function AssertActivityWarning(context, check)
+        assert(#printed > 0, context .. " did not inform the user")
+        local text = tostring(printed[#printed])
+        assert(#text > 0, context .. " printed an empty warning")
+        local lower = text:lower()
+        assert(lower:find("activity", 1, true) or lower:find("session", 1, true)
+            or lower:find("profession", 1, true),
+            context .. " warning was not informative: " .. text)
+        if check then
+            assert(check(lower), context .. " warning was not informative: " .. text)
+        end
+    end
+
+    local function RecordCamera(name)
+        return function(argument)
+            calls[#calls + 1] = { name = name, arg = argument }
+        end
+    end
+
+    local function RecordMinimapSetZoom()
+        local mock = {}
+        mock.SetZoom = function(self, zoom)
+            calls[#calls + 1] = { name = "Minimap:SetZoom", arg = zoom, receiver = self }
+        end
+        return mock
+    end
+
+    local function SetCameraMocks()
+        for _, name in ipairs({ "SetView", "CameraZoomIn", "CameraZoomOut", "SaveView" }) do
+            _G[name] = RecordCamera(name)
+        end
+        Minimap = RecordMinimapSetZoom()
+    end
+
+    local function AssertInformativeWarning(actionName, context)
+        assert(#printed > 0, context .. " did not inform the user")
+        local text = tostring(printed[#printed])
+        local lower = text:lower()
+        assert(#text > 0 and (lower:find("camera", 1, true)
+            or lower:find("unavailable", 1, true) or lower:find("available", 1, true)
+            or lower:find("missing", 1, true) or lower:find(actionName:lower(), 1, true)),
+            context .. " warning was not informative: " .. text)
+    end
+
+    local function AssertConsoleLabel(slot, index)
+        local action = actions[index]
+        local actual = mod.buttons[slot]:GetText()
+        assert(type(actual) == "string", "Console button " .. slot .. " has no label")
+        if index >= 8 then
+            assert(actual:lower() == action.label:lower(),
+                "Console button " .. slot .. " label was " .. actual
+                    .. ", expected " .. action.label)
+        else
+            assert(actual == action.label,
+                "Console button " .. slot .. " label was " .. actual
+                    .. ", expected " .. action.label)
+        end
+    end
+
+    local function AssertGridLabel(active)
+        local parts = {}
+        for _, name in ipairs({ "Messages", "Emotes", "Quests", "Console" }) do
+            parts[#parts + 1] = name:lower() == active and ("[ " .. name .. " ]") or name
+        end
+        local expectedLabel = table.concat(parts, " | ")
+        assert(mod.gridLabel:GetText() == expectedLabel,
+            "Grid tab label was " .. tostring(mod.gridLabel:GetText())
+                .. ", expected " .. expectedLabel)
+    end
+
+    local function SwitchToConsole()
+        for _ = 1, 3 do
+            assert(mod:HandlePadButton("PADRSHOULDER") == false, "R1 must be handled")
+        end
+        assert(mod.activeGrid == "console", "R1 did not reach the console grid")
+    end
+
+    local function OpenConsole()
+        if mod.display:IsShown() then mod:ToggleQuickChat() end
+        mod:ToggleQuickChat()
+        assert(mod.display:IsShown(), "ToggleQuickChat did not open Quick Chat")
+        SwitchToConsole()
+    end
+
+    local function ConfirmAction(method)
+        if method == "mouse" then
+            local slot = mod.selected - (mod.firstRow or 0) * 8
+            local button = mod.buttons[slot]
+            assert(button and button:IsShown(), "Selected console button is not visible")
+            button.scripts.OnClick(button)
+        elseif method == "R3" then
+            assert(mod:HandlePadButton("PADRSTICK") == false, "R3 must be handled")
+        else
+            assert(mod:HandlePadButton("PAD1") == false, "PAD1 must be handled")
+        end
+    end
+
+    SetCameraMocks()
+    mod.Print = function(_, message) printed[#printed + 1] = message end
+    addon.GetModule = function(self, name)
+        if name == "m_professions" then return professions end
+        return savedGetModule(self, name)
+    end
+
+    local ok, err = pcall(function()
+        assert(addon:GetModule("m_professions") == professions,
+            "Mock GetModule did not return the fake m_professions module")
+        assert(addon:GetModule("m_gamepad") == mod,
+            "Mock GetModule affected other module lookups")
+        addon:DisableModule("m_gamepad", true)
+        assert(addon:EnableModule("m_gamepad", true), "m_gamepad failed to enable for console test")
+        inRaid, inGroup = false, false
+        sent, performed = {}, {}
+        mod.db.sendOnRelease = true
+
+        -- Four grids in order: messages, emotes, quests, console.
+        mod:ToggleQuickChat()
+        assert(mod.display:IsShown() and mod.activeGrid == "messages")
+        AssertGridLabel("messages")
+        assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "emotes")
+        AssertGridLabel("emotes")
+        assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "quests")
+        AssertGridLabel("quests")
+        assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "console")
+        AssertGridLabel("console")
+        assert(mod.selected == nil and mod.firstRow == 0, "Console grid did not open unselected")
+        assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "messages")
+        AssertGridLabel("messages")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "console")
+        AssertGridLabel("console")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "quests")
+        AssertGridLabel("quests")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "emotes")
+        AssertGridLabel("emotes")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "messages")
+        AssertGridLabel("messages")
+        assert(#sent == 0 and #performed == 0, "Switching grids sent chat or performed an emote")
+        mod:ToggleQuickChat()
+
+        -- Channel choice is disabled on the console grid and preserved across switches.
+        mod:ToggleQuickChat()
+        mod.channel, mod.recipient, mod.channelChosen, mod.targetRecipient =
+            "WHISPER", "Alice", true, false
+        if mod.RefreshChannel then mod:RefreshChannel() end
+        assert(mod.channelLabel:GetText() == "Whisper: Alice")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "console")
+        local consoleChannelLabel = mod.channelLabel:GetText()
+        for _ = 1, 3 do
+            assert(mod:HandlePadButton("PAD4") == false, "PAD4 must be handled on console")
+            assert(mod.channel == "WHISPER" and mod.recipient == "Alice",
+                "Y changed the chat destination on the console grid")
+            assert(mod.channelLabel:GetText() == consoleChannelLabel,
+                "Y changed the console channel label")
+        end
+        assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "messages",
+            "R1 did not wrap from console to messages")
+        assert(mod.channel == "WHISPER" and mod.recipient == "Alice",
+            "Switching from console changed the chat destination")
+        assert(mod:HandlePadButton("PAD4") == false
+            and not (mod.channel == "WHISPER" and mod.recipient == "Alice"),
+            "Y did not resume channel cycling on the message grid")
+        assert(#sent == 0 and #performed == 0, "Console grid channel checks sent chat")
+        mod:ToggleQuickChat()
+        mod.channelChosen, mod.targetRecipient = false, false
+
+        -- Console uses wheel paging, D-pad and stick navigation with labels.
+        mod:ToggleQuickChat()
+        SwitchToConsole()
+        assert(mod.selected == nil and mod.firstRow == 0)
+        assert(mod.previousPage:IsShown() and mod.nextPage:IsShown(),
+            "Console paging controls were not shown for 16 actions")
+        for slot = 1, 8 do
+            assert(mod.buttons[slot]:IsShown(), "Console page 1 wedge " .. slot .. " was hidden")
+            AssertConsoleLabel(slot, slot)
+        end
+        mod:MoveSelection(0, 1)
+        assert(mod.selected == 1, "Down from no selection did not select View 1")
+        mod:MoveSelection(0, 1)
+        assert(mod.selected == 2)
+        mod:MoveSelection(0, -1)
+        assert(mod.selected == 1)
+        mod:MoveSelection(0, -1)
+        assert(mod.selected == 1, "Selection moved past the first console action")
+        mod:MoveSelection(0, 7)
+        assert(mod.selected == 8)
+        mod:MoveSelection(0, 1)
+        assert(mod.selected == 8, "Selection moved past the first console page")
+        mod:MoveSelection(1, 0)
+        assert(mod.firstRow == 1 and mod.selected == nil,
+            "Right page change did not clear console selection")
+        for slot = 1, 8 do
+            assert(mod.buttons[slot]:IsShown(), "Console page 2 action " .. slot .. " was hidden")
+            AssertConsoleLabel(slot, 8 + slot)
+        end
+        mod:MoveSelection(0, 1)
+        assert(mod.selected == 9)
+        mod:MoveSelection(0, 8)
+        assert(mod.selected == 16)
+        mod:MoveSelection(0, 1)
+        assert(mod.selected == 16, "Selection moved past Pause / resume")
+        mod:MoveSelection(0, -1)
+        assert(mod.selected == 15)
+        mod:MoveSelection(0, -1)
+        assert(mod.selected == 14)
+        mod:MoveSelection(0, -1)
+        assert(mod.selected == 13)
+        mod:MoveSelection(0, -1)
+        assert(mod.selected == 12)
+        mod:MoveSelection(0, -1)
+        assert(mod.selected == 11)
+        mod:MoveSelection(0, -1)
+        assert(mod.selected == 10)
+        mod:MoveSelection(0, -1)
+        assert(mod.selected == 9)
+        mod:MoveSelection(0, -1)
+        assert(mod.selected == 9, "Selection moved before the second console page")
+        mod:MoveSelection(1, 0)
+        assert(mod.firstRow == 1 and mod.selected == 9,
+            "Clamped paging past the last console page changed the page or selection")
+        mod:MoveSelection(-1, 0)
+        assert(mod.firstRow == 0 and mod.selected == nil)
+        mod:MoveSelection(-1, 0)
+        assert(mod.firstRow == 0 and mod.selected == nil,
+            "Paging moved before the first console page")
+
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 1)
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 2)
+        assert(mod:HandlePadButton("PADDUP") == false and mod.selected == 1)
+        assert(mod:HandlePadButton("PADDUP") == false and mod.selected == 1)
+        assert(mod:HandlePadButton("PADDLEFT") == true and mod.selected == 1,
+            "D-pad left should not be handled on the console grid")
+        assert(mod:HandlePadButton("PADDRIGHT") == true and mod.selected == 1,
+            "D-pad right should not be handled on the console grid")
+        assert(mod:HandlePadButton("PADRTRIGGER") == false
+            and mod.firstRow == 1 and mod.selected == nil)
+        assert(mod:HandlePadButton("PADRTRIGGER") == false
+            and mod.firstRow == 1 and mod.selected == nil,
+            "RT did not clamp on the last console page")
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 9)
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 10)
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 11)
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 12)
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 13)
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 14)
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 15)
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 16)
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 16)
+        assert(mod:HandlePadButton("PADLTRIGGER") == false
+            and mod.firstRow == 0 and mod.selected == nil)
+        assert(mod:HandlePadButton("PADLTRIGGER") == false
+            and mod.firstRow == 0 and mod.selected == nil,
+            "LT did not clamp on the first console page")
+        SelectSlot(1)
+        assert(mod.selected == 1)
+        assert(mod:HandlePadButton("PAD3") == true and mod.selected == 1,
+            "Unhandled button was consumed on the console grid")
+
+        -- Stick wedges map to all eight console actions on page 2.
+        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1)
+        for slot = 1, 8 do
+            SelectSlot(slot)
+            assert(mod.selected == 8 + slot,
+                "Stick slot " .. slot .. " on console page 2 selected "
+                    .. tostring(mod.selected) .. ", expected " .. (8 + slot))
+        end
+        assert(mod.buttons[4]:GetText():lower() == actions[12].label:lower()
+            and mod.buttons[5]:GetText():lower() == actions[13].label:lower()
+            and mod.buttons[6]:GetText():lower() == actions[14].label:lower()
+            and mod.buttons[7]:GetText():lower() == actions[15].label:lower()
+            and mod.buttons[8]:GetText():lower() == actions[16].label:lower(),
+            "Console page 2 wedge mapping was wrong")
+        assert(#sent == 0 and #performed == 0 and #calls == 0 and #activityCalls == 0,
+            "Navigation executed a console action or sent chat")
+
+        -- No selection means confirmation does nothing.
+        OpenConsole()
+        assert(mod.selected == nil)
+        assert(mod:HandlePadButton("PAD1") == false)
+        assert(mod:HandlePadButton("PADRSTICK") == false)
+        assert(mod.display:IsShown() and #calls == 0 and #sent == 0 and #performed == 0,
+            "Confirming with no console selection acted or closed the grid")
+        mod:ToggleQuickChat()
+
+        -- Every camera/minimap console action is invoked once with its fixed argument and closes.
+        local confirmMethods = { "PAD1", "mouse", "PAD1", "R3", "PAD1", "R3", "PAD1",
+            "PAD1", "mouse", "R3", "PAD1", "R3", "mouse" }
+        for index = 1, 13 do
+            local action = actions[index]
+            calls = {}
+            mod.db.sendOnRelease = true
+            OpenConsole()
+            SelectEntry(index)
+            assert(mod.selected == index, "Console selection was " .. tostring(mod.selected))
+            assert(mod.display:IsShown() and #calls == 0,
+                "Selecting console action " .. index .. " executed it")
+            ConfirmAction(confirmMethods[index])
+            assert(#calls == 1 and calls[1].name == action.fn and calls[1].arg == action.arg,
+                "Console action " .. index .. " (" .. action.label .. ") invoked "
+                    .. tostring(calls[1] and calls[1].name) .. "("
+                    .. tostring(calls[1] and calls[1].arg) .. ")")
+            if action.fn == "Minimap:SetZoom" then
+                assert(calls[1].receiver == Minimap,
+                    "Console action " .. index .. " did not call SetZoom on Minimap")
+            end
+            assert(not mod.display:IsShown(), "Console action " .. index .. " did not close Quick Chat")
+            assert(#sent == 0 and #performed == 0,
+                "Console action " .. index .. " sent chat or performed an emote")
+        end
+
+        -- The new zoom actions execute via A, R3 and click, then close cleanly.
+        for _, index in ipairs({ 12, 13 }) do
+            local action = actions[index]
+            for _, method in ipairs({ "PAD1", "R3", "mouse" }) do
+                calls = {}
+                mod.db.sendOnRelease = true
+                OpenConsole()
+                SelectEntry(index)
+                assert(mod.selected == index and mod.display:IsShown() and #calls == 0,
+                    "Selecting console action " .. index .. " before " .. method .. " acted early")
+                ConfirmAction(method)
+                assert(#calls == 1 and calls[1].name == action.fn and calls[1].arg == action.arg,
+                    "Console action " .. index .. " via " .. method .. " invoked "
+                        .. tostring(calls[1] and calls[1].name) .. "("
+                        .. tostring(calls[1] and calls[1].arg) .. ")")
+                if action.fn == "Minimap:SetZoom" then
+                    assert(calls[1].receiver == Minimap,
+                        "Console action " .. index .. " via " .. method
+                            .. " did not call SetZoom on Minimap")
+                end
+                assert(not mod.display:IsShown(),
+                    "Console action " .. index .. " via " .. method .. " did not close Quick Chat")
+                assert(#sent == 0 and #performed == 0,
+                    "Console action " .. index .. " via " .. method
+                        .. " sent chat or performed an emote")
+            end
+        end
+
+        -- Stick release executes non-save actions when enabled and closes.
+        for _, index in ipairs({ 1, 2, 3, 4, 5, 6, 7, 12, 13 }) do
+            local action = actions[index]
+            calls = {}
+            mod.db.sendOnRelease = true
+            OpenConsole()
+            SelectEntry(index)
+            assert(mod.selected == index and mod.display:IsShown() and #calls == 0,
+                "Selecting console action " .. index .. " before release acted early")
+            assert(FireStick("Right", 0, 0, 0) == false, "Stick release must be handled")
+            assert(#calls == 1 and calls[1].name == action.fn and calls[1].arg == action.arg,
+                "Stick release did not execute console action " .. index)
+            if action.fn == "Minimap:SetZoom" then
+                assert(calls[1].receiver == Minimap,
+                    "Stick release did not call SetZoom on Minimap for action " .. index)
+            end
+            assert(not mod.display:IsShown(), "Stick release did not close after action " .. index)
+            assert(#sent == 0 and #performed == 0, "Stick release sent chat or performed an emote")
+        end
+
+        -- Stick release never runs SaveView; repeated neutral events keep it selected.
+        for index = 8, 11 do
+            local action = actions[index]
+            calls = {}
+            mod.db.sendOnRelease = true
+            OpenConsole()
+            SelectEntry(index)
+            assert(mod.selected == index and mod.display:IsShown() and #calls == 0)
+            for _ = 1, 3 do
+                assert(FireStick("Right", 0, 0, 0) == false, "Stick release must be handled")
+                assert(#calls == 0, "Stick release executed SaveView " .. action.arg)
+                assert(mod.display:IsShown(), "SaveView release closed the console grid")
+                assert(mod.selected == index,
+                    "Neutral stick release cleared SaveView " .. action.arg .. " selection")
+                assert(#sent == 0 and #performed == 0,
+                    "SaveView release sent chat or performed an emote")
+            end
+            local confirm = index == 9 and "R3" or "PAD1"
+            if index == 10 then confirm = "mouse" end
+            ConfirmAction(confirm)
+            assert(#calls == 1 and calls[1].name == "SaveView" and calls[1].arg == action.arg,
+                "Explicit confirm did not save view " .. action.arg)
+            assert(not mod.display:IsShown(), "Confirmed SaveView did not close Quick Chat")
+        end
+
+        -- Disabled send-on-release keeps selection after neutral events until confirmed.
+        calls = {}
+        mod.db.sendOnRelease = false
+        OpenConsole()
+        SelectEntry(1)
+        assert(mod.selected == 1 and #calls == 0)
+        for _ = 1, 3 do
+            assert(FireStick("Right", 0, 0, 0) == false, "Neutral stick must be handled")
+            assert(#calls == 0 and mod.display:IsShown() and mod.selected == 1,
+                "Neutral stick with send-on-release disabled executed or cleared the action")
+            assert(#sent == 0 and #performed == 0)
+        end
+        ConfirmAction("PAD1")
+        assert(#calls == 1 and calls[1].name == "SetView" and calls[1].arg == 1,
+            "Disabled release action did not execute on explicit confirm")
+        assert(not mod.display:IsShown())
+
+        -- SaveView selection also persists through neutral events when release is disabled.
+        calls = {}
+        mod.db.sendOnRelease = false
+        OpenConsole()
+        SelectEntry(8)
+        assert(mod.selected == 8)
+        for _ = 1, 2 do
+            assert(FireStick("Right", 0, 0, 0) == false)
+            assert(mod.selected == 8 and #calls == 0 and mod.display:IsShown(),
+                "Disabled release changed SaveView selection")
+        end
+        ConfirmAction("PAD1")
+        assert(#calls == 1 and calls[1].name == "SaveView" and calls[1].arg == 2)
+        assert(not mod.display:IsShown())
+
+        -- Missing camera functions inform the user, send no chat, and remain open.
+        local missing = {
+            { index = 1, name = "SetView" },
+            { index = 6, name = "CameraZoomIn" },
+            { index = 7, name = "CameraZoomOut" },
+            { index = 8, name = "SaveView" },
+            { index = 12, name = "CameraZoomOut" },
+        }
+        for _, case in ipairs(missing) do
+            local original = _G[case.name]
+            assert(type(original) == "function", "Camera mock " .. case.name .. " is missing")
+            _G[case.name] = nil
+            calls, printed = {}, {}
+            mod.db.sendOnRelease = true
+            OpenConsole()
+            SelectEntry(case.index)
+            local confirmed, result = pcall(function() return mod:HandlePadButton("PAD1") end)
+            _G[case.name] = original
+            assert(confirmed, "Missing " .. case.name .. " raised: " .. tostring(result))
+            assert(result == false, "PAD1 was not handled when " .. case.name .. " was missing")
+            assert(#calls == 0, "Missing " .. case.name .. " invoked another action")
+            assert(#sent == 0 and #performed == 0,
+                "Missing " .. case.name .. " sent chat or performed an emote")
+            assert(mod.display:IsShown(), "Missing " .. case.name .. " closed Quick Chat")
+            assert(mod.selected == case.index, "Missing " .. case.name .. " lost the selection")
+            AssertInformativeWarning(case.name, "Missing " .. case.name)
+            mod:ToggleQuickChat()
+        end
+
+        -- Missing Minimap, missing SetZoom and SetZoom errors report and stay open.
+        local minimapFailureCases = {
+            {
+                context = "Missing Minimap",
+                setup = function() Minimap = nil end,
+            },
+            {
+                context = "Missing Minimap SetZoom",
+                setup = function() Minimap = {} end,
+            },
+            {
+                context = "Errored Minimap SetZoom",
+                setup = function()
+                    local attempts = 0
+                    Minimap = {
+                        SetZoom = function()
+                            attempts = attempts + 1
+                            error("Expected Minimap SetZoom failure")
+                        end,
+                    }
+                    return function() return attempts end
+                end,
+            },
+        }
+        for _, case in ipairs(minimapFailureCases) do
+            local originalMinimapMock = Minimap
+            calls, printed = {}, {}
+            mod.db.sendOnRelease = true
+            OpenConsole()
+            SelectEntry(13)
+            assert(mod.selected == 13, case.context .. ": Minimap action was not selected")
+            local attempts = case.setup()
+            local confirmed, result = pcall(function() return mod:HandlePadButton("PAD1") end)
+            Minimap = originalMinimapMock
+            assert(confirmed, case.context .. " raised: " .. tostring(result))
+            assert(result == false, case.context .. ": PAD1 was not handled")
+            if attempts then
+                assert(attempts() == 1, case.context .. " did not call SetZoom once")
+            end
+            assert(#calls == 0, case.context .. " invoked another camera or minimap action")
+            assert(#sent == 0 and #performed == 0,
+                case.context .. " sent chat or performed an emote")
+            assert(mod.display:IsShown(), case.context .. " closed Quick Chat")
+            assert(mod.selected == 13, case.context .. " lost the Minimap max out selection")
+            AssertInformativeWarning("Minimap", case.context)
+            mod:ToggleQuickChat()
+        end
+
+        -- Missing Minimap on stick release also reports and stays open.
+        calls, printed = {}, {}
+        local originalMinimapRelease = Minimap
+        Minimap = nil
+        mod.db.sendOnRelease = true
+        OpenConsole()
+        SelectEntry(13)
+        local releasedMinimap, minimapReleaseResult =
+            pcall(function() return FireStick("Right", 0, 0, 0) end)
+        Minimap = originalMinimapRelease
+        assert(releasedMinimap, "Missing Minimap release raised: " .. tostring(minimapReleaseResult))
+        assert(minimapReleaseResult == false, "Stick release was not handled when Minimap was missing")
+        assert(#calls == 0 and #sent == 0 and #performed == 0,
+            "Missing Minimap release executed another action or sent chat")
+        assert(mod.display:IsShown() and mod.selected == 13,
+            "Missing Minimap release closed or cleared the console grid")
+        AssertInformativeWarning("Minimap", "Missing Minimap release")
+        mod:ToggleQuickChat()
+
+        -- Missing function on stick release also stays open and reports.
+        calls, printed = {}, {}
+        local originalSetView = _G.SetView
+        _G.SetView = nil
+        mod.db.sendOnRelease = true
+        OpenConsole()
+        SelectEntry(1)
+        local released, releaseResult = pcall(function() return FireStick("Right", 0, 0, 0) end)
+        _G.SetView = originalSetView
+        assert(released, "Missing SetView release raised: " .. tostring(releaseResult))
+        assert(releaseResult == false, "Stick release was not handled when SetView was missing")
+        assert(#calls == 0 and #sent == 0 and #performed == 0,
+            "Missing SetView release executed or sent chat")
+        assert(mod.display:IsShown() and mod.selected == 1,
+            "Missing SetView release closed or cleared the console grid")
+        AssertInformativeWarning("SetView", "Missing SetView release")
+        ConfirmAction("PAD1")
+        assert(#calls == 1 and calls[1].name == "SetView" and calls[1].arg == 1,
+            "Console action did not recover after SetView returned")
+        assert(not mod.display:IsShown())
+        assert(#sent == 0 and #performed == 0, "Console actions sent chat or performed an emote")
+
+        -- Activity actions call m_professions methods with self and no extra arguments.
+        local activityActions = {
+            {
+                index = 14,
+                label = "Start activity",
+                method = "StartActivitySession",
+                setup = function() professions.activitySession = nil end,
+                verify = function(context)
+                    assert(professions.activitySession and professions.activitySession.paused == false,
+                        context .. " did not start a running activity session")
+                end,
+            },
+            {
+                index = 15,
+                label = "Stop activity",
+                method = "EndActivitySession",
+                setup = function() professions.activitySession = { paused = false } end,
+                verify = function(context)
+                    assert(professions.activitySession == nil,
+                        context .. " did not stop the activity session")
+                end,
+            },
+            {
+                index = 16,
+                label = "Pause / resume",
+                method = "ToggleActivityPause",
+                setup = function() professions.activitySession = { paused = false } end,
+                verify = function(context)
+                    assert(professions.activitySession and professions.activitySession.paused == true,
+                        context .. " did not pause the running activity session")
+                end,
+            },
+        }
+
+        -- All three activity actions execute via A, R3 and mouse click, then close.
+        for _, action in ipairs(activityActions) do
+            for _, method in ipairs({ "PAD1", "R3", "mouse" }) do
+                ResetProfessions()
+                action.setup()
+                mod.db.sendOnRelease = true
+                OpenConsole()
+                SelectEntry(action.index)
+                local context = action.label .. " via " .. method
+                assert(mod.selected == action.index and mod.display:IsShown() and #activityCalls == 0,
+                    "Selecting " .. context .. " acted early")
+                ConfirmAction(method)
+                AssertActivityCall(action.method, context)
+                action.verify(context)
+                assert(not mod.display:IsShown(), context .. " did not close Quick Chat")
+                assert(#calls == 0, context .. " invoked a camera or minimap action")
+                assert(#sent == 0 and #performed == 0, context .. " sent chat or performed an emote")
+            end
+        end
+
+        -- Pause / resume toggles a paused session back to running.
+        ResetProfessions()
+        professions.activitySession = { paused = true }
+        mod.db.sendOnRelease = true
+        OpenConsole()
+        SelectEntry(16)
+        assert(mod.selected == 16 and mod.display:IsShown() and #activityCalls == 0)
+        ConfirmAction("PAD1")
+        AssertActivityCall("ToggleActivityPause", "Pause / resume from paused")
+        assert(professions.activitySession and professions.activitySession.paused == false,
+            "Pause / resume did not resume a paused activity session")
+        assert(not mod.display:IsShown(), "Pause / resume from paused did not close Quick Chat")
+        assert(#calls == 0 and #sent == 0 and #performed == 0,
+            "Pause / resume from paused invoked another action or sent chat")
+
+        -- Stick release executes all three activity actions when enabled and closes.
+        for _, action in ipairs(activityActions) do
+            ResetProfessions()
+            action.setup()
+            mod.db.sendOnRelease = true
+            OpenConsole()
+            SelectEntry(action.index)
+            local context = "Stick release " .. action.label
+            assert(mod.selected == action.index and mod.display:IsShown() and #activityCalls == 0,
+                "Selecting " .. context .. " before release acted early")
+            assert(FireStick("Right", 0, 0, 0) == false, "Stick release must be handled")
+            AssertActivityCall(action.method, context)
+            action.verify(context)
+            assert(not mod.display:IsShown(), context .. " did not close Quick Chat")
+            assert(#calls == 0 and #sent == 0 and #performed == 0,
+                context .. " invoked another action or sent chat")
+        end
+
+        -- Disabled send-on-release keeps activity selection until explicit confirm.
+        for _, action in ipairs(activityActions) do
+            ResetProfessions()
+            action.setup()
+            mod.db.sendOnRelease = false
+            OpenConsole()
+            SelectEntry(action.index)
+            local context = "Disabled release " .. action.label
+            assert(mod.selected == action.index and mod.display:IsShown() and #activityCalls == 0)
+            for _ = 1, 2 do
+                assert(FireStick("Right", 0, 0, 0) == false, "Neutral stick must be handled")
+                assert(#activityCalls == 0 and mod.display:IsShown() and mod.selected == action.index,
+                    context .. " executed or cleared the action on neutral stick")
+                assert(#calls == 0 and #sent == 0 and #performed == 0,
+                    context .. " invoked another action or sent chat")
+            end
+            ConfirmAction("PAD1")
+            AssertActivityCall(action.method, context)
+            action.verify(context)
+            assert(not mod.display:IsShown(), context .. " did not close on explicit confirm")
+            assert(#calls == 0 and #sent == 0 and #performed == 0,
+                context .. " invoked another action or sent chat")
+        end
+
+        -- Start with an existing running or paused session reports and stays open.
+        for _, paused in ipairs({ false, true }) do
+            ResetProfessions()
+            professions.activitySession = { paused = paused }
+            mod.db.sendOnRelease = true
+            OpenConsole()
+            SelectEntry(14)
+            local context = "Start with existing " .. (paused and "paused" or "running") .. " session"
+            assert(mod.selected == 14 and mod.display:IsShown() and #activityCalls == 0)
+            local confirmed, result = pcall(function() return mod:HandlePadButton("PAD1") end)
+            assert(confirmed, context .. " raised: " .. tostring(result))
+            assert(result == false, context .. ": PAD1 was not handled")
+            assert(#activityCalls == 0, context .. " invoked StartActivitySession")
+            assert(professions.activitySession and professions.activitySession.paused == paused,
+                context .. " changed the existing activity session")
+            assert(mod.display:IsShown() and mod.selected == 14,
+                context .. " closed or cleared the console grid")
+            assert(#calls == 0 and #sent == 0 and #performed == 0,
+                context .. " invoked another action or sent chat")
+            AssertActivityWarning(context, function(lower)
+                return lower:find("already", 1, true)
+                    and (lower:find("running", 1, true) or lower:find("paused", 1, true))
+            end)
+            mod:ToggleQuickChat()
+        end
+
+        -- Stop and Pause / resume with no session report and stay open.
+        for _, index in ipairs({ 15, 16 }) do
+            ResetProfessions()
+            professions.activitySession = nil
+            mod.db.sendOnRelease = true
+            OpenConsole()
+            SelectEntry(index)
+            local context = actions[index].label .. " with no session"
+            assert(mod.selected == index and mod.display:IsShown() and #activityCalls == 0)
+            local confirmed, result = pcall(function() return mod:HandlePadButton("PAD1") end)
+            assert(confirmed, context .. " raised: " .. tostring(result))
+            assert(result == false, context .. ": PAD1 was not handled")
+            assert(#activityCalls == 0, context .. " invoked an activity method")
+            assert(professions.activitySession == nil, context .. " created an activity session")
+            assert(mod.display:IsShown() and mod.selected == index,
+                context .. " closed or cleared the console grid")
+            assert(#calls == 0 and #sent == 0 and #performed == 0,
+                context .. " invoked another action or sent chat")
+            AssertActivityWarning(context, function(lower)
+                return lower:find("no", 1, true)
+                    and (lower:find("activity", 1, true) or lower:find("session", 1, true))
+            end)
+            mod:ToggleQuickChat()
+        end
+
+        -- Module, method and method-error failures report and stay open.
+        local activityFailures = {
+            {
+                context = "Missing m_professions module",
+                setup = function() professions = nil end,
+                warning = function(lower)
+                    return lower:find("enable", 1, true) or lower:find("profession", 1, true)
+                        or lower:find("missing", 1, true) or lower:find("unavailable", 1, true)
+                end,
+                expectCall = false,
+            },
+            {
+                context = "Disabled m_professions module",
+                setup = function() professions.enabled = false end,
+                warning = function(lower)
+                    return lower:find("enable", 1, true) or lower:find("disabled", 1, true)
+                        or lower:find("profession", 1, true)
+                end,
+                expectCall = false,
+            },
+            {
+                context = "Inactive m_professions module",
+                setup = function() professions.active = false end,
+                warning = function(lower)
+                    return lower:find("enable", 1, true) or lower:find("inactive", 1, true)
+                        or lower:find("profession", 1, true)
+                end,
+                expectCall = false,
+            },
+            {
+                context = "Missing activity method",
+                setup = function(method) professions[method] = nil end,
+                warning = function(lower)
+                    return lower:find("unavailable", 1, true) or lower:find("missing", 1, true)
+                end,
+                expectCall = false,
+            },
+            {
+                context = "Errored activity method",
+                setup = function(method) professions.failMethod = method end,
+                warning = function(lower)
+                    return lower:find("could not", 1, true) or lower:find("failed", 1, true)
+                        or lower:find("error", 1, true) or lower:find("performed", 1, true)
+                end,
+                expectCall = true,
+            },
+        }
+        for _, action in ipairs(activityActions) do
+            for _, failure in ipairs(activityFailures) do
+                ResetProfessions()
+                action.setup()
+                local beforeSession = professions.activitySession
+                failure.setup(action.method)
+                local context = failure.context .. " for " .. action.label
+                mod.db.sendOnRelease = true
+                OpenConsole()
+                SelectEntry(action.index)
+                assert(mod.selected == action.index and mod.display:IsShown() and #activityCalls == 0,
+                    context .. ": selecting the action acted early")
+                local confirmed, result = pcall(function() return mod:HandlePadButton("PAD1") end)
+                assert(confirmed, context .. " raised: " .. tostring(result))
+                assert(result == false, context .. ": PAD1 was not handled")
+                if failure.expectCall then
+                    AssertActivityCall(action.method, context)
+                    assert(professions.activitySession == beforeSession,
+                        context .. " changed the activity session after an error")
+                    if beforeSession then
+                        assert(beforeSession.paused == false,
+                            context .. " changed the paused state after an error")
+                    end
+                else
+                    assert(#activityCalls == 0, context .. " invoked an activity method")
+                    if professions then
+                        assert(professions.activitySession == beforeSession,
+                            context .. " changed the activity session")
+                    end
+                end
+                assert(mod.display:IsShown() and mod.selected == action.index,
+                    context .. " closed or cleared the console grid")
+                assert(#calls == 0 and #sent == 0 and #performed == 0,
+                    context .. " invoked another action or sent chat")
+                AssertActivityWarning(context, failure.warning)
+                mod:ToggleQuickChat()
+            end
+        end
+
+        -- Activity method errors on stick release also report and stay open.
+        for _, action in ipairs(activityActions) do
+            ResetProfessions()
+            action.setup()
+            professions.failMethod = action.method
+            mod.db.sendOnRelease = true
+            OpenConsole()
+            SelectEntry(action.index)
+            local context = "Stick release error for " .. action.label
+            assert(mod.selected == action.index and mod.display:IsShown() and #activityCalls == 0)
+            local released, releaseResult = pcall(function() return FireStick("Right", 0, 0, 0) end)
+            assert(released, context .. " raised: " .. tostring(releaseResult))
+            assert(releaseResult == false, context .. ": stick release was not handled")
+            AssertActivityCall(action.method, context)
+            assert(mod.display:IsShown() and mod.selected == action.index,
+                context .. " closed or cleared the console grid")
+            assert(#calls == 0 and #sent == 0 and #performed == 0,
+                context .. " invoked another action or sent chat")
+            AssertActivityWarning(context, activityFailures[5].warning)
+            mod:ToggleQuickChat()
+        end
+    end)
+
+    if mod.display and mod.display:IsShown() then mod.display:Hide() end
+    addon.GetModule = savedGetModule
+    addon:DisableModule("m_gamepad", true)
+    SetView, CameraZoomIn, CameraZoomOut, SaveView = oldSetView, oldZoomIn, oldZoomOut, oldSaveView
+    Minimap = oldMinimap
+    mod.Print = oldPrint
+    mod.db.sendOnRelease = savedSendOnRelease
+    if mod.sendOnReleaseCheck then
+        mod.sendOnReleaseCheck:SetChecked(savedSendOnRelease ~= false)
+    end
+    mod.db.enabled = savedDbEnabled
+    if savedEnabled then
+        if not mod.enabled then pcall(addon.EnableModule, addon, "m_gamepad", true) end
+    elseif mod.enabled then
+        pcall(addon.DisableModule, addon, "m_gamepad", true)
+    end
+    mod.activeGrid, mod.selected, mod.firstRow = savedActiveGrid, savedSelected, savedFirstRow
+    mod.channel, mod.recipient = savedChannel, savedRecipient
+    mod.channelChosen, mod.targetRecipient = savedChannelChosen, savedTargetRecipient
+    mod.stickSelection = savedStickSelection
+    inRaid, inGroup = savedInRaid, savedInGroup
+    sent, performed = savedSent, savedPerformed
+    if mod.RefreshSelection then pcall(mod.RefreshSelection, mod) end
+    if mod.RefreshChannel then pcall(mod.RefreshChannel, mod) end
+    if not ok then error(err, 0) end
+end
+
+local function RunVisibility()
+    local function CloneMap(value)
+        if type(value) ~= "table" then return value end
+        local copy = {}
+        for key, item in pairs(value) do
+            if type(item) == "table" then
+                local nested = {}
+                for nestedKey, nestedValue in pairs(item) do nested[nestedKey] = nestedValue end
+                copy[key] = nested
+            else
+                copy[key] = item
+            end
+        end
+        return copy
+    end
+    local function SnapshotList(list)
+        if type(list) ~= "table" then return nil end
+        return CloneMap(list)
+    end
+    local function RestoreList(field, original, snapshot)
+        if type(original) == "table" and snapshot then
+            for i = #original, 1, -1 do original[i] = nil end
+            for i = 1, #snapshot do original[i] = snapshot[i] end
+            mod.db[field] = original
+        else
+            mod.db[field] = original
+        end
+    end
+    local function RestoreMap(field, original, snapshot)
+        if type(original) == "table" and snapshot then
+            for key in pairs(original) do original[key] = nil end
+            for key, value in pairs(snapshot) do original[key] = value end
+        end
+        mod.db[field] = original
+    end
+
+    local savedPresets, savedEmotes = mod.db.presets, mod.db.emotes
+    local savedPresetsCopy, savedEmotesCopy = SnapshotList(savedPresets), SnapshotList(savedEmotes)
+    local savedHiddenMessages, savedHiddenEmotes, savedHiddenConsole =
+        mod.db.hiddenMessages, mod.db.hiddenEmotes, mod.db.hiddenConsole
+    local savedHiddenMessagesCopy = CloneMap(savedHiddenMessages)
+    local savedHiddenEmotesCopy = CloneMap(savedHiddenEmotes)
+    local savedHiddenConsoleCopy = CloneMap(savedHiddenConsole)
+    local savedEnabled, savedDbEnabled = mod.enabled, mod.db.enabled
+    local savedSendOnRelease = mod.db.sendOnRelease
+    local savedActiveGrid, savedSelected, savedFirstRow = mod.activeGrid, mod.selected, mod.firstRow
+    local savedChannel, savedRecipient, savedChannelChosen, savedTargetRecipient =
+        mod.channel, mod.recipient, mod.channelChosen, mod.targetRecipient
+    local savedStickSelection = mod.stickSelection
+    local savedEditorGrid, savedEditIndex = mod.editorGrid, mod.editIndex
+    local savedEditorSelectionsRef = mod.editorSelections
+    local savedEditorSelections = CloneMap(mod.editorSelections)
+    local savedResetPending = mod.resetQuickChatPending
+    local savedDisplayShown = mod.display and mod.display:IsShown() or false
+    local savedStatus = mod.presetStatus and mod.presetStatus:GetText() or nil
+    local savedPresetEditText = mod.presetEdit and mod.presetEdit:GetText() or nil
+    local savedEmoteTokenEditText = mod.emoteTokenEdit and mod.emoteTokenEdit:GetText() or nil
+    local savedEmoteTokenEditShown = mod.emoteTokenEdit and mod.emoteTokenEdit:IsShown() or false
+    local savedEmoteTokenEditFocused = mod.emoteTokenEdit and mod.emoteTokenEdit.focused == true
+    local savedDropdownDefault = mod.emoteTokenDropdown and mod.emoteTokenDropdown.defaultText
+    local savedDropdownOverride = mod.emoteTokenDropdown and mod.emoteTokenDropdown.overrideText
+    local savedShowOnWheelChecked = mod.showOnWheelCheck and mod.showOnWheelCheck:GetChecked()
+    local savedResetButtonText = mod.resetQuickChatButton and mod.resetQuickChatButton:GetText()
+
+    local oldSetView, oldZoomIn, oldZoomOut, oldSaveView = SetView, CameraZoomIn, CameraZoomOut, SaveView
+    local oldMinimap = Minimap
+    local oldPrint = mod.Print
+    local savedGetModule = addon.GetModule
+    local savedSent, savedPerformed = sent, performed
+    local savedInRaid, savedInGroup = inRaid, inGroup
+
+    local calls, activityCalls, printed = {}, {}, {}
+    local professions
+
+    local function NewProfessions()
+        local fake = { enabled = true, active = true, activitySession = nil }
+        function fake:IsEnabled() return self.enabled == true end
+        function fake:StartActivitySession(...)
+            activityCalls[#activityCalls + 1] = {
+                name = "StartActivitySession", receiver = self, extraArgs = select("#", ...),
+            }
+            self.activitySession = { paused = false }
+        end
+        function fake:EndActivitySession(...)
+            activityCalls[#activityCalls + 1] = {
+                name = "EndActivitySession", receiver = self, extraArgs = select("#", ...),
+            }
+            self.activitySession = nil
+        end
+        function fake:ToggleActivityPause(...)
+            activityCalls[#activityCalls + 1] = {
+                name = "ToggleActivityPause", receiver = self, extraArgs = select("#", ...),
+            }
+            if self.activitySession then
+                self.activitySession.paused = not self.activitySession.paused
+            end
+        end
+        return fake
+    end
+
+    local function RecordCamera(name)
+        return function(argument)
+            calls[#calls + 1] = { name = name, arg = argument }
+        end
+    end
+    local function SetCameraMocks()
+        for _, name in ipairs({ "SetView", "CameraZoomIn", "CameraZoomOut", "SaveView" }) do
+            _G[name] = RecordCamera(name)
+        end
+        Minimap = {
+            SetZoom = function(self, zoom)
+                calls[#calls + 1] = { name = "Minimap:SetZoom", arg = zoom, receiver = self }
+            end,
+        }
+    end
+
+    local consoleLabels = {
+        "View 1", "View 2", "View 3", "View 4", "View 5",
+        "Zoom in", "Zoom out", "Save view 2", "Save view 3", "Save view 4",
+        "Save view 5", "Camera max out", "Minimap max out", "Start activity",
+        "Stop activity", "Pause / resume",
+    }
+    local function MessageFixtures()
+        return {
+            "Message 01",
+            "Message 02",
+            { text = "Message 03", emote = "DANCE" },
+            "Message 04",
+            "Message 05",
+            "Message 06",
+            "Message 07",
+            "Message 08",
+            "Message 09",
+            "Message 10",
+            "Message 11",
+        }
+    end
+    local function EmoteFixtures()
+        local list = {}
+        for i = 1, 10 do
+            list[i] = { name = string.format("Emote %02d", i), token = string.format("TOKEN%02d", i) }
+        end
+        return list
+    end
+    local function InstallFixtures()
+        mod.db.presets = MessageFixtures()
+        mod.db.emotes = EmoteFixtures()
+        mod.db.hiddenMessages, mod.db.hiddenEmotes, mod.db.hiddenConsole = nil, nil, nil
+        mod:RefreshSelection()
+        mod:RefreshPresetEditor()
+    end
+    local function EditorButtons()
+        local buttons = {}
+        for _, button in ipairs(mod.editorButtons or {}) do
+            if button:IsShown() then
+                assert(type(button.presetIndex) == "number",
+                    "Shown editor button has no presetIndex")
+                buttons[#buttons + 1] = button
+            end
+        end
+        table.sort(buttons, function(a, b) return a.presetIndex < b.presetIndex end)
+        return buttons
+    end
+    local function FindEditorButton(index)
+        for _, button in ipairs(EditorButtons()) do
+            if button.presetIndex == index then return button end
+        end
+    end
+    local function ClickEditor(index, context)
+        local button = assert(FindEditorButton(index),
+            (context or "Editor") .. ": missing button " .. tostring(index))
+        button.scripts.OnClick(button)
+        assert(mod.editIndex == index, (context or "Editor") .. ": click selected "
+            .. tostring(mod.editIndex) .. " instead of " .. tostring(index))
+    end
+    local function SetVisibilityCheckbox(visible, context)
+        local check = assert(mod.showOnWheelCheck, "Show on wheel checkbox is missing")
+        check:SetChecked(visible)
+        check.scripts.OnClick(check)
+        assert(check:GetChecked() == visible,
+            (context or "Show on wheel") .. ": checkbox state did not match visibility")
+    end
+    local function SparseCount(hidden, context)
+        if hidden == nil then return 0 end
+        assert(type(hidden) == "table", (context or "Hidden flags") .. " is not a table")
+        local count = 0
+        for key, value in pairs(hidden) do
+            assert(value == true, (context or "Hidden flags") .. " stored "
+                .. tostring(value) .. " at " .. tostring(key))
+            assert(type(key) == "number" or type(key) == "string",
+                (context or "Hidden flags") .. " has an invalid key")
+            count = count + 1
+        end
+        return count
+    end
+    local function OpenGrid(grid)
+        if mod.display and mod.display:IsShown() then mod:ToggleQuickChat() end
+        mod:ToggleQuickChat()
+        assert(mod.display:IsShown(), "ToggleQuickChat did not open Quick Chat")
+        for _ = 1, 4 do
+            if mod.activeGrid == grid then break end
+            assert(mod:HandlePadButton("PADRSHOULDER") == false, "R1 must be handled")
+        end
+        assert(mod.activeGrid == grid, "Could not reach the " .. grid .. " wheel")
+    end
+    local function WheelButtons()
+        local buttons = {}
+        for _, button in ipairs(mod.buttons or {}) do
+            if button:IsShown() then buttons[#buttons + 1] = button end
+        end
+        return buttons
+    end
+    local function WheelLabels()
+        local labels = {}
+        for _, button in ipairs(WheelButtons()) do labels[#labels + 1] = button:GetText() end
+        return labels
+    end
+    local function AssertWheelLabels(expected, context)
+        local labels = WheelLabels()
+        assert(#labels == #expected, context .. ": expected " .. #expected
+            .. " wheel buttons, got " .. #labels)
+        for i, label in ipairs(expected) do
+            assert(labels[i] == label, context .. ": wheel slot " .. i .. " showed "
+                .. tostring(labels[i]) .. ", expected " .. tostring(label))
+        end
+    end
+    local function ChooseEmoteOption(label)
+        local items = {}
+        local root = {
+            SetScrollMode = function() end,
+            CreateButton = function(_, text, callback)
+                items[#items + 1] = { label = text, click = callback }
+            end,
+        }
+        mod.emoteTokenDropdown.menuGenerator(mod.emoteTokenDropdown, root)
+        for _, item in ipairs(items) do
+            if item.label == label then item.click(); return end
+        end
+        error("Missing emote dropdown option: " .. tostring(label))
+    end
+    local function AssertListEntries(list, expected, context)
+        assert(type(list) == "table" and #list == #expected,
+            context .. ": expected " .. #expected .. " entries, got "
+                .. tostring(type(list) == "table" and #list or list))
+        for i, want in ipairs(expected) do
+            local actual = list[i]
+            if type(want) == "table" then
+                assert(type(actual) == "table" and actual.text == want.text
+                    and actual.emote == want.emote,
+                    context .. ": entry " .. i .. " was " .. tostring(actual))
+            elseif type(want) == "string" then
+                assert(actual == want, context .. ": entry " .. i .. " was "
+                    .. tostring(actual))
+            else
+                assert(type(actual) == "table" and actual.name == want.name
+                    and actual.token == want.token,
+                    context .. ": entry " .. i .. " was " .. tostring(actual))
+            end
+        end
+    end
+
+    local ok, err = pcall(function()
+        SetCameraMocks()
+        mod.Print = function(_, message) printed[#printed + 1] = message end
+        addon.GetModule = function(self, name)
+            if name == "m_professions" then return professions end
+            return savedGetModule(self, name)
+        end
+        if mod.display and mod.display:IsShown() then mod.display:Hide() end
+        if mod.enabled then addon:DisableModule("m_gamepad", true) end
+        assert(addon:EnableModule("m_gamepad", true), "m_gamepad failed to enable for visibility test")
+        professions = NewProfessions()
+        mod.db.sendOnRelease = true
+        inRaid, inGroup = false, false
+        sent, performed = {}, {}
+        InstallFixtures()
+        mod:SelectEditorGrid("messages")
+        mod:RefreshPresetEditor()
+        mod.presetStatus:SetText("")
+
+        assert(mod.consoleEditorTab and mod.showOnWheelCheck,
+            "Console tab or Show on wheel checkbox is missing")
+        assert(_G.m_utilsQuickChatShowOnWheelText
+            and _G.m_utilsQuickChatShowOnWheelText:GetText() == "Show on wheel",
+            "Show on wheel checkbox label is missing")
+        local tabs = {
+            mod.messageEditorTab, mod.emoteEditorTab, mod.bar8EditorTab, mod.consoleEditorTab,
+        }
+        local tabLabels = { "Messages", "Emotes", "Action Bar 8", "Console" }
+        local configPage = mod.consoleEditorTab.parent
+        assert(configPage and configPage:GetWidth() > 0, "Quick Chat config page is missing")
+        for i, tab in ipairs(tabs) do
+            assert(tab and tab:IsShown(), "Quick Chat editor tab " .. i .. " was hidden")
+            assert(tab:GetText() == tabLabels[i],
+                "Quick Chat editor tab " .. i .. " label was " .. tostring(tab:GetText()))
+            assert(tab.parent == configPage, "Quick Chat editor tab " .. i
+                .. " was not placed on the module config page")
+            local point = tab.point or {}
+            assert(type(point[2]) == "number" and type(point[3]) == "number",
+                "Quick Chat editor tab " .. i .. " has no layout position")
+            if i > 1 then
+                local previous = tabs[i - 1].point
+                assert(previous[2] + tabs[i - 1].width <= point[2],
+                    "Quick Chat editor tabs overlap")
+                assert(previous[3] == point[3], "Quick Chat editor tabs are not aligned")
+            end
+            assert(point[2] + tab.width <= configPage:GetWidth(),
+                "Quick Chat editor tab " .. i .. " extends past the config page")
+        end
+        local checkPoint = mod.showOnWheelCheck.point or {}
+        assert(type(checkPoint[2]) == "number"
+            and checkPoint[2] >= 0
+            and checkPoint[2] + mod.showOnWheelCheck.width <= configPage:GetWidth(),
+            "Show on wheel checkbox is outside the config page")
+        assert(mod.showOnWheelCheck.parent == configPage,
+            "Show on wheel checkbox is not on the module config page")
+
+        assert(mod.editorGrid == "messages" and mod.messageEditorTab.highlighted
+            and not mod.emoteEditorTab.highlighted and not mod.bar8EditorTab.highlighted
+            and not mod.consoleEditorTab.highlighted, "Initial editor tab state is wrong")
+        assert(mod.consoleEditorTab:IsShown() and mod.showOnWheelCheck:IsShown(),
+            "Console tab or Show on wheel checkbox was hidden on Messages")
+        mod.emoteEditorTab.scripts.OnClick(mod.emoteEditorTab)
+        assert(mod.editorGrid == "emotes" and mod.emoteEditorTab.highlighted
+            and not mod.messageEditorTab.highlighted and mod.consoleEditorTab:IsShown()
+            and mod.showOnWheelCheck:IsShown(),
+            "Selecting Emotes did not show its tab and visibility controls")
+        mod.bar8EditorTab.scripts.OnClick(mod.bar8EditorTab)
+        assert(mod.editorGrid == "actions" and mod.bar8EditorTab.highlighted
+            and not mod.consoleEditorTab.highlighted and not mod.emoteEditorTab.highlighted,
+            "Selecting Action Bar 8 did not switch editor tabs")
+        assert(mod.bar8Settings:IsShown(), "Action Bar 8 settings were not shown")
+        for _, widget in ipairs({ mod.showOnWheelCheck, mod.editorScroll,
+            mod.presetPosition, mod.presetEdit, mod.emoteTokenLabel, mod.emotePrivacy,
+            mod.emoteTokenDropdown, mod.emoteTokenEdit, mod.savePresetButton,
+            mod.addPresetButton, mod.removePresetButton, mod.resetQuickChatButton }) do
+            assert(not widget:IsShown(), "Action Bar 8 grid left a Quick Chat editor widget shown")
+        end
+        mod.consoleEditorTab.scripts.OnClick(mod.consoleEditorTab)
+        assert(mod.editorGrid == "console" and mod.consoleEditorTab.highlighted
+            and not mod.messageEditorTab.highlighted and not mod.emoteEditorTab.highlighted
+            and not mod.bar8EditorTab.highlighted and not mod.bar8Settings:IsShown(),
+            "Selecting Console did not switch to the console editor")
+        assert(mod.consoleEditorTab:IsShown() and mod.showOnWheelCheck:IsShown()
+            and mod.editorScroll:IsShown() and mod.presetPosition:IsShown(),
+            "Console editor controls were hidden")
+        for _, widget in ipairs({ mod.presetEdit, mod.emoteTokenLabel, mod.emotePrivacy,
+            mod.emoteTokenDropdown, mod.emoteTokenEdit, mod.savePresetButton,
+            mod.addPresetButton, mod.removePresetButton, mod.resetQuickChatButton }) do
+            assert(not widget:IsShown(), "Console editor showed an editable message/emote control")
+        end
+        local consoleEditorButtons = EditorButtons()
+        assert(#consoleEditorButtons == 16, "Console editor listed " .. #consoleEditorButtons
+            .. " actions instead of 16")
+        for i, button in ipairs(consoleEditorButtons) do
+            assert(button.presetIndex == i, "Console editor button order was wrong at " .. i)
+            assert(button:GetText() == consoleLabels[i], "Console editor button " .. i
+                .. " was " .. tostring(button:GetText()) .. ", expected " .. consoleLabels[i])
+        end
+        assert(mod.editIndex == 1, "Console editor did not start on the first action")
+        assert(mod.presetPosition:GetText() == "Console action 1 / 16",
+            "Console editor position label was " .. tostring(mod.presetPosition:GetText()))
+        assert(mod.showOnWheelCheck:IsEnabled() and mod.showOnWheelCheck:GetChecked() == true,
+            "Console action did not start enabled for the wheel")
+
+        local savedGrid, savedIndex = mod.editorGrid, mod.editIndex
+        mod:SelectEditorGrid("invalid")
+        mod:SelectEditorGrid(nil)
+        mod:SelectEditorGrid("quests")
+        assert(mod.editorGrid == savedGrid and mod.editIndex == savedIndex,
+            "Invalid SelectEditorGrid changed the editor state")
+        assert(#EditorButtons() == 16, "Invalid SelectEditorGrid changed console editor buttons")
+
+        -- Every fixed console action can be hidden and shown from the visibility-only tab.
+        for i = 1, 16 do
+            ClickEditor(i, "Console visibility")
+            assert(mod.showOnWheelCheck:GetChecked() == true,
+                "Console action " .. i .. " did not start visible")
+            assert(#mod.db.presets == 11 and #mod.db.emotes == 10,
+                "Selecting a console action changed message or emote data")
+            SetVisibilityCheckbox(false, "Hide console action " .. i)
+            assert(SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 1,
+                "Console hidden flag was not sparse after hiding action " .. i)
+            assert(mod.editorButtons[i]:GetText() == consoleLabels[i] .. " (hidden)",
+                "Hidden console action " .. i .. " did not show (hidden): "
+                    .. tostring(mod.editorButtons[i]:GetText()))
+            assert(mod:SetEntryVisible("console", i, false) == true
+                and SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 1,
+                "Repeated console visibility call created a duplicate flag")
+            SetVisibilityCheckbox(true, "Show console action " .. i)
+            assert(SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 0,
+                "Showing console action " .. i .. " left a hidden flag")
+            assert(mod.editorButtons[i]:GetText() == consoleLabels[i],
+                "Shown console action " .. i .. " kept its hidden indicator")
+        end
+        assert(#mod.db.presets == 11 and #mod.db.emotes == 10
+            and #sent == 0 and #performed == 0 and #calls == 0 and #activityCalls == 0,
+            "Console visibility-only grid edited data or executed an action")
+        mod.db.hiddenConsole = nil
+
+        -- Messages and emotes toggle through the same checkbox without changing value shape.
+        mod.messageEditorTab.scripts.OnClick(mod.messageEditorTab)
+        local message3 = mod.db.presets[3]
+        for i = 1, #mod.db.presets do
+            ClickEditor(i, "Message visibility")
+            local expectedText = i == 3 and "Message 03" or ("Message " .. string.format("%02d", i))
+            assert(mod.presetEdit:GetText() == expectedText,
+                "Message editor did not load text for entry " .. i)
+            if i == 3 then
+                assert(mod.emoteTokenEdit:GetText() == "DANCE",
+                    "Message editor did not load its emote for entry 3")
+            end
+            assert(mod.showOnWheelCheck:GetChecked() == true,
+                "Message " .. i .. " did not start visible")
+            SetVisibilityCheckbox(false, "Hide message " .. i)
+            assert(mod.db.hiddenMessages and mod.db.hiddenMessages[i] == true
+                and SparseCount(mod.db.hiddenMessages, "hiddenMessages") == 1,
+                "Message " .. i .. " was not hidden sparsely by index")
+            assert(mod.editorButtons[i]:GetText() == expectedText .. " (hidden)",
+                "Hidden message " .. i .. " label was "
+                    .. tostring(mod.editorButtons[i]:GetText()))
+            assert(mod.presetEdit:GetText() == expectedText,
+                "Hiding message " .. i .. " cleared its editable text")
+            assert(mod.db.presets[3] == message3 and message3.text == "Message 03"
+                and message3.emote == "DANCE",
+                "Hiding changed an existing message table or emote shape")
+            local keyCount = 0
+            for _ in pairs(message3) do keyCount = keyCount + 1 end
+            assert(keyCount == 2, "Hiding added fields to the message value")
+            SetVisibilityCheckbox(true, "Show message " .. i)
+            assert(SparseCount(mod.db.hiddenMessages, "hiddenMessages") == 0
+                and mod.db.hiddenMessages[i] == nil,
+                "Showing message " .. i .. " did not clear its hidden flag")
+            assert(mod.editorButtons[i]:GetText() == expectedText,
+                "Shown message " .. i .. " kept its hidden indicator")
+            assert(mod.db.presets[3] == message3,
+                "Showing a message replaced its existing value table")
+        end
+
+        mod.emoteEditorTab.scripts.OnClick(mod.emoteEditorTab)
+        local emote1 = mod.db.emotes[1]
+        for i = 1, #mod.db.emotes do
+            ClickEditor(i, "Emote visibility")
+            local name = string.format("Emote %02d", i)
+            local token = string.format("TOKEN%02d", i)
+            assert(mod.presetEdit:GetText() == name and mod.emoteTokenEdit:GetText() == token,
+                "Emote editor did not load entry " .. i)
+            SetVisibilityCheckbox(false, "Hide emote " .. i)
+            assert(mod.db.hiddenEmotes and mod.db.hiddenEmotes[i] == true
+                and SparseCount(mod.db.hiddenEmotes, "hiddenEmotes") == 1,
+                "Emote " .. i .. " was not hidden sparsely by index")
+            assert(mod.editorButtons[i]:GetText() == name .. " (hidden)",
+                "Hidden emote " .. i .. " label was "
+                    .. tostring(mod.editorButtons[i]:GetText()))
+            assert(mod.db.emotes[1] == emote1 and emote1.name == "Emote 01"
+                and emote1.token == "TOKEN01",
+                "Hiding changed an existing emote value shape")
+            local keyCount = 0
+            for _ in pairs(emote1) do keyCount = keyCount + 1 end
+            assert(keyCount == 2, "Hiding added fields to the emote value")
+            SetVisibilityCheckbox(true, "Show emote " .. i)
+            assert(SparseCount(mod.db.hiddenEmotes, "hiddenEmotes") == 0
+                and mod.db.hiddenEmotes[i] == nil,
+                "Showing emote " .. i .. " did not clear its hidden flag")
+            assert(mod.editorButtons[i]:GetText() == name,
+                "Shown emote " .. i .. " kept its hidden indicator")
+            assert(mod.db.emotes[1] == emote1,
+                "Showing an emote replaced its existing value table")
+        end
+
+        -- Toggling visibility while editing preserves unsaved message/emote drafts and
+        -- custom-token visibility until an explicit save or entry switch.
+        mod.messageEditorTab.scripts.OnClick(mod.messageEditorTab)
+        ClickEditor(1, "Message draft")
+        mod.presetEdit:SetText("Draft no emote")
+        mod:SetEmoteToken(nil)
+        assert(not mod.emoteTokenEdit:IsShown()
+            and mod.emoteTokenDropdown.defaultText == "No emote",
+            "Clearing the message emote did not hide the custom field")
+        SetVisibilityCheckbox(false, "Message draft hide")
+        assert(mod.db.hiddenMessages[1] == true, "Message draft was not hidden")
+        assert(mod.presetEdit:GetText() == "Draft no emote",
+            "Hiding a message discarded its unsaved text")
+        assert(not mod.emoteTokenEdit:IsShown()
+            and mod.emoteTokenDropdown.defaultText == "No emote",
+            "Hiding a message changed its no-emote selection")
+        SetVisibilityCheckbox(true, "Message draft show")
+        assert(mod.db.hiddenMessages[1] == nil
+            and mod.presetEdit:GetText() == "Draft no emote"
+            and not mod.emoteTokenEdit:IsShown()
+            and mod.emoteTokenDropdown.defaultText == "No emote",
+            "Showing a message discarded its unsaved no-emote draft")
+        assert(mod.db.presets[1] == "Message 01", "Visibility toggle saved a message draft")
+
+        mod.presetEdit:SetText("Draft standard emote")
+        mod:SetEmoteToken("DANCE")
+        assert(not mod.emoteTokenEdit:IsShown() and mod.emoteTokenEdit:GetText() == "DANCE"
+            and mod.emoteTokenDropdown.defaultText == "DANCE",
+            "Standard emote choice was not loaded")
+        SetVisibilityCheckbox(false, "Standard emote hide")
+        assert(mod.presetEdit:GetText() == "Draft standard emote"
+            and not mod.emoteTokenEdit:IsShown()
+            and mod.emoteTokenEdit:GetText() == "DANCE"
+            and mod.emoteTokenDropdown.defaultText == "DANCE",
+            "Hiding a message discarded its unsaved standard emote")
+        SetVisibilityCheckbox(true, "Standard emote show")
+        assert(mod.presetEdit:GetText() == "Draft standard emote"
+            and not mod.emoteTokenEdit:IsShown()
+            and mod.emoteTokenEdit:GetText() == "DANCE"
+            and mod.emoteTokenDropdown.defaultText == "DANCE",
+            "Showing a message discarded its unsaved standard emote")
+        assert(mod.db.presets[1] == "Message 01", "Standard emote draft was saved unexpectedly")
+
+        ChooseEmoteOption("Custom token...")
+        assert(mod.emoteTokenEdit:IsShown() and mod.emoteTokenEdit:GetText() == "DANCE",
+            "Custom token option did not reveal the custom field")
+        mod.presetEdit:SetText("Draft custom emote")
+        mod.emoteTokenEdit:SetText("/dance")
+        mod.emoteTokenEdit.scripts.OnTextChanged(mod.emoteTokenEdit)
+        assert(mod.emoteTokenDropdown.defaultText == "/dance",
+            "Custom emote text did not update the dropdown")
+        SetVisibilityCheckbox(false, "Custom emote hide")
+        assert(mod.db.hiddenMessages[1] == true
+            and mod.presetEdit:GetText() == "Draft custom emote"
+            and mod.emoteTokenEdit:IsShown()
+            and mod.emoteTokenEdit:GetText() == "/dance"
+            and mod.emoteTokenDropdown.defaultText == "/dance",
+            "Hiding a message discarded its unsaved custom emote draft")
+        SetVisibilityCheckbox(true, "Custom emote show")
+        assert(mod.db.hiddenMessages[1] == nil
+            and mod.presetEdit:GetText() == "Draft custom emote"
+            and mod.emoteTokenEdit:IsShown()
+            and mod.emoteTokenEdit:GetText() == "/dance"
+            and mod.emoteTokenDropdown.defaultText == "/dance",
+            "Showing a message discarded its unsaved custom emote draft")
+        assert(mod.db.presets[1] == "Message 01", "Custom emote draft was saved unexpectedly")
+        mod.savePresetButton.scripts.OnClick(mod.savePresetButton)
+        assert(type(mod.db.presets[1]) == "table" and mod.db.presets[1].text == "Draft custom emote"
+            and mod.db.presets[1].emote == "DANCE",
+            "Explicit save did not persist the custom draft")
+        assert(mod.db.hiddenMessages[1] == nil and mod.presetStatus:GetText() == "",
+            "Explicit save did not clear the draft state cleanly")
+        assert(not mod.emoteTokenEdit:IsShown(),
+            "Explicit save kept the custom token field open")
+
+        ClickEditor(4, "Draft switch start")
+        mod.presetEdit:SetText("Unsaved switch draft")
+        ChooseEmoteOption("Custom token...")
+        mod.emoteTokenEdit:SetText("/wave")
+        mod.emoteTokenEdit.scripts.OnTextChanged(mod.emoteTokenEdit)
+        assert(mod.emoteTokenEdit:IsShown(), "Custom field did not open before switching")
+        ClickEditor(5, "Draft switch away")
+        assert(mod.presetEdit:GetText() == "Message 05" and not mod.emoteTokenEdit:IsShown()
+            and mod.db.presets[4] == "Message 04",
+            "Switching messages kept a draft or changed saved text")
+        ClickEditor(4, "Draft switch back")
+        assert(mod.presetEdit:GetText() == "Message 04" and not mod.emoteTokenEdit:IsShown()
+            and mod.emoteTokenEdit:GetText() == "",
+            "Returning to a message did not reload its saved value")
+
+        mod.emoteEditorTab.scripts.OnClick(mod.emoteEditorTab)
+        ClickEditor(1, "Emote draft")
+        assert(not mod.emoteTokenEdit:IsShown() and mod.presetEdit:GetText() == "Emote 01"
+            and mod.emoteTokenEdit:GetText() == "TOKEN01", "Emote editor did not load entry 1")
+        mod.presetEdit:SetText("Unsaved emote name")
+        ChooseEmoteOption("Custom token...")
+        assert(mod.emoteTokenEdit:IsShown() and mod.emoteTokenEdit:GetText() == "TOKEN01",
+            "Emote custom token field did not open")
+        mod.emoteTokenEdit:SetText("/dance")
+        mod.emoteTokenEdit.scripts.OnTextChanged(mod.emoteTokenEdit)
+        SetVisibilityCheckbox(false, "Emote draft hide")
+        assert(mod.db.hiddenEmotes[1] == true
+            and mod.presetEdit:GetText() == "Unsaved emote name"
+            and mod.emoteTokenEdit:IsShown()
+            and mod.emoteTokenEdit:GetText() == "/dance"
+            and mod.emoteTokenDropdown.defaultText == "/dance",
+            "Hiding an emote discarded its unsaved custom draft")
+        SetVisibilityCheckbox(true, "Emote draft show")
+        assert(mod.db.hiddenEmotes[1] == nil
+            and mod.presetEdit:GetText() == "Unsaved emote name"
+            and mod.emoteTokenEdit:IsShown()
+            and mod.emoteTokenEdit:GetText() == "/dance"
+            and mod.emoteTokenDropdown.defaultText == "/dance",
+            "Showing an emote discarded its unsaved custom draft")
+        assert(mod.db.emotes[1].name == "Emote 01" and mod.db.emotes[1].token == "TOKEN01",
+            "Visibility toggle saved an emote draft")
+        mod.savePresetButton.scripts.OnClick(mod.savePresetButton)
+        assert(mod.db.emotes[1].name == "Unsaved emote name"
+            and mod.db.emotes[1].token == "DANCE" and mod.db.hiddenEmotes[1] == nil,
+            "Explicit emote save did not persist the custom draft")
+        assert(not mod.emoteTokenEdit:IsShown(),
+            "Explicit emote save kept the custom token field open")
+
+        ClickEditor(2, "Emote switch start")
+        mod.presetEdit:SetText("Unsaved emote switch")
+        ChooseEmoteOption("Custom token...")
+        mod.emoteTokenEdit:SetText("/cheer")
+        mod.emoteTokenEdit.scripts.OnTextChanged(mod.emoteTokenEdit)
+        ClickEditor(3, "Emote switch away")
+        assert(mod.presetEdit:GetText() == "Emote 03" and not mod.emoteTokenEdit:IsShown()
+            and mod.db.emotes[2].name == "Emote 02",
+            "Switching emotes kept a draft or changed saved data")
+        ClickEditor(2, "Emote switch back")
+        assert(mod.presetEdit:GetText() == "Emote 02"
+            and mod.emoteTokenEdit:GetText() == "TOKEN02"
+            and not mod.emoteTokenEdit:IsShown(),
+            "Returning to an emote did not reload its saved values")
+        assert(#sent == 0 and #performed == 0 and #calls == 0 and #activityCalls == 0,
+            "Editor draft checks executed actions")
+
+        -- Invalid visibility inputs fail without changing entries, flags, or editor selection.
+        InstallFixtures()
+        mod.messageEditorTab.scripts.OnClick(mod.messageEditorTab)
+        mod:RefreshPresetEditor()
+        local presetsRef, emotesRef = mod.db.presets, mod.db.emotes
+        local message3Ref = presetsRef[3]
+        local editIndexBeforeInvalid = mod.editIndex
+        local invalidCalls = {
+            { nil, 1, false }, { "bogus", 1, false }, { "quests", 1, false },
+            { "actions", 1, false }, { 1, 1, false },
+            { "messages", nil, false }, { "messages", "1", false },
+            { "messages", 0, false }, { "messages", -1, false },
+            { "messages", 1.5, false }, { "messages", #presetsRef + 1, false },
+            { "emotes", 0, false }, { "emotes", #emotesRef + 1, false },
+            { "console", 0, false }, { "console", 17, false },
+            { "messages", 1, nil }, { "messages", 1, 0 }, { "messages", 1, "true" },
+            { "messages", 1, {} }, { "emotes", 1, nil }, { "emotes", 1, 1 },
+            { "console", 1, nil }, { "console", 1, "false" },
+        }
+        for i, case in ipairs(invalidCalls) do
+            local result = mod:SetEntryVisible(case[1], case[2], case[3])
+            assert(result == false, "Invalid SetEntryVisible case " .. i .. " returned "
+                .. tostring(result))
+            assert(mod.db.hiddenMessages == nil and mod.db.hiddenEmotes == nil
+                and mod.db.hiddenConsole == nil,
+                "Invalid SetEntryVisible case " .. i .. " created hidden flags")
+            assert(mod.db.presets == presetsRef and mod.db.emotes == emotesRef
+                and mod.editIndex == editIndexBeforeInvalid,
+                "Invalid SetEntryVisible case " .. i .. " changed data or editor state")
+        end
+        assert(mod.db.presets[3] == message3Ref and message3Ref.text == "Message 03"
+            and message3Ref.emote == "DANCE", "Invalid visibility calls changed entry shape")
+
+        -- Valid visibility calls persist sparse true flags by index or stable console identity.
+        assert(mod:SetEntryVisible("messages", 2, false) == true)
+        assert(mod.db.hiddenMessages[2] == true
+            and SparseCount(mod.db.hiddenMessages, "hiddenMessages") == 1,
+            "Valid message hide did not persist index 2")
+        assert(mod.db.presets[3] == message3Ref, "Hiding a message replaced entry 3")
+        assert(mod:SetEntryVisible("messages", 2, nil) == false
+            and mod.db.hiddenMessages[2] == true,
+            "Invalid visible value cleared an existing hidden message")
+        assert(mod:SetEntryVisible("messages", 1, "true") == false
+            and SparseCount(mod.db.hiddenMessages, "hiddenMessages") == 1,
+            "Invalid visible value added a message flag")
+        assert(mod:SetEntryVisible("messages", 2, false) == true
+            and SparseCount(mod.db.hiddenMessages, "hiddenMessages") == 1,
+            "Repeated hide was not idempotent")
+        assert(mod:SetEntryVisible("messages", 2, true) == true
+            and mod.db.hiddenMessages[2] == nil
+            and SparseCount(mod.db.hiddenMessages, "hiddenMessages") == 0,
+            "Showing message 2 did not clear its hidden flag")
+
+        assert(mod:SetEntryVisible("emotes", 3, false) == true
+            and mod.db.hiddenEmotes[3] == true
+            and SparseCount(mod.db.hiddenEmotes, "hiddenEmotes") == 1,
+            "Valid emote hide did not persist index 3")
+        assert(mod:SetEntryVisible("emotes", 3, true) == true
+            and mod.db.hiddenEmotes[3] == nil
+            and SparseCount(mod.db.hiddenEmotes, "hiddenEmotes") == 0,
+            "Showing emote 3 did not clear its hidden flag")
+        assert(mod:SetEntryVisible("console", 4, false) == true
+            and SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 1,
+            "Valid console hide did not persist one stable flag")
+        assert(mod:SetEntryVisible("console", 4, true) == true
+            and SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 0
+            and next(mod.db.hiddenConsole) == nil,
+            "Showing console action 4 did not clear its hidden flag")
+
+        -- Hidden entries stay in settings with (hidden), remain editable, and keep flags.
+        mod.messageEditorTab.scripts.OnClick(mod.messageEditorTab)
+        ClickEditor(2, "Hidden edit message")
+        SetVisibilityCheckbox(false, "Hidden edit message hide")
+        assert(mod.editorButtons[2]:GetText() == "Message 02 (hidden)",
+            "Hidden message lost its settings indicator")
+        mod.presetEdit:SetText("Edited hidden message")
+        mod.savePresetButton.scripts.OnClick(mod.savePresetButton)
+        assert(mod.db.presets[2] == "Edited hidden message"
+            and mod.db.hiddenMessages[2] == true
+            and SparseCount(mod.db.hiddenMessages, "hiddenMessages") == 1,
+            "Editing a hidden message changed its visibility flag")
+        assert(mod.editorButtons[2]:GetText() == "Edited hidden message (hidden)"
+            and mod.showOnWheelCheck:GetChecked() == false
+            and mod.presetEdit:GetText() == "Edited hidden message",
+            "Edited hidden message did not retain its indicator or editor state")
+
+        mod.emoteEditorTab.scripts.OnClick(mod.emoteEditorTab)
+        ClickEditor(2, "Hidden edit emote")
+        SetVisibilityCheckbox(false, "Hidden edit emote hide")
+        assert(mod.editorButtons[2]:GetText() == "Emote 02 (hidden)",
+            "Hidden emote lost its settings indicator")
+        mod.presetEdit:SetText("Edited hidden emote")
+        ChooseEmoteOption("Custom token...")
+        mod.emoteTokenEdit:SetText("/dance2")
+        mod.emoteTokenEdit.scripts.OnTextChanged(mod.emoteTokenEdit)
+        mod.savePresetButton.scripts.OnClick(mod.savePresetButton)
+        assert(mod.db.emotes[2].name == "Edited hidden emote"
+            and mod.db.emotes[2].token == "DANCE2"
+            and mod.db.hiddenEmotes[2] == true
+            and SparseCount(mod.db.hiddenEmotes, "hiddenEmotes") == 1,
+            "Editing a hidden emote changed its visibility flag")
+        assert(mod.editorButtons[2]:GetText() == "Edited hidden emote (hidden)"
+            and mod.showOnWheelCheck:GetChecked() == false,
+            "Edited hidden emote did not retain its indicator or checkbox state")
+
+        -- Removing messages shifts hidden flags with the surviving entries.
+        mod.db.presets = { "A", "B", "C", "D" }
+        mod.db.hiddenMessages = nil
+        mod.messageEditorTab.scripts.OnClick(mod.messageEditorTab)
+        mod:RefreshPresetEditor()
+        assert(mod:SetEntryVisible("messages", 2, false)
+            and mod:SetEntryVisible("messages", 4, false))
+        local messageHiddenRef = mod.db.hiddenMessages
+        for _, index in ipairs({ 0, 5, 1.5 }) do
+            assert(mod:RemovePreset(index) == false, "Invalid RemovePreset succeeded")
+        end
+        assert(mod:RemovePreset("1") == false and mod:RemovePreset(nil) == false
+            and mod.db.presets[1] == "A" and mod.db.presets[4] == "D"
+            and messageHiddenRef[2] == true and messageHiddenRef[4] == true
+            and SparseCount(mod.db.hiddenMessages, "hiddenMessages") == 2,
+            "Invalid message removal shifted hidden flags or entries")
+        assert(mod:UpdatePreset(2, "B edited") == true
+            and mod.db.hiddenMessages[2] == true
+            and mod.db.presets[2] == "B edited",
+            "Editing a hidden message through API cleared its flag")
+        assert(mod:UpdatePreset(3, "C edited", "WAVE") == true
+            and mod.db.presets[3].text == "C edited" and mod.db.presets[3].emote == "WAVE"
+            and mod.db.hiddenMessages[3] == nil,
+            "Editing a visible message corrupted visibility or value shape")
+        assert(mod:RemovePreset(1) == true)
+        assert(#mod.db.presets == 3 and mod.db.presets[1] == "B edited"
+            and mod.db.presets[2].text == "C edited" and mod.db.presets[3] == "D")
+        assert(mod.db.hiddenMessages[1] == true and mod.db.hiddenMessages[2] == nil
+            and mod.db.hiddenMessages[3] == true and mod.db.hiddenMessages[4] == nil
+            and SparseCount(mod.db.hiddenMessages, "hiddenMessages") == 2,
+            "Removing message 1 did not shift hidden flags with entries")
+        assert(mod.editorButtons[1]:GetText() == "B edited (hidden)"
+            and mod.editorButtons[2]:GetText() == "C edited"
+            and mod.editorButtons[3]:GetText() == "D (hidden)",
+            "Message settings labels did not follow shifted hidden flags")
+        assert(mod:RemovePreset(1) == true)
+        assert(#mod.db.presets == 2 and mod.db.presets[1].text == "C edited"
+            and mod.db.presets[2] == "D")
+        assert(mod.db.hiddenMessages[1] == nil and mod.db.hiddenMessages[2] == true
+            and SparseCount(mod.db.hiddenMessages, "hiddenMessages") == 1,
+            "Removing a hidden message lost the surviving hidden flag")
+        assert(mod:AddPreset("E") == true and #mod.db.presets == 3
+            and mod.db.presets[3] == "E" and mod.db.hiddenMessages[2] == true
+            and mod.db.hiddenMessages[3] == nil,
+            "Adding a message inherited a hidden flag")
+        mod:RefreshPresetEditor()
+        ClickEditor(3, "Added message")
+        assert(mod.showOnWheelCheck:GetChecked() == true
+            and mod.editorButtons[3]:GetText() == "E",
+            "New message was not enabled on the wheel")
+        SetVisibilityCheckbox(false, "Hide added message E")
+        assert(mod.db.hiddenMessages[3] == true)
+        assert(mod:AddPreset("F") == true and #mod.db.presets == 4
+            and mod.db.presets[4] == "F" and mod.db.hiddenMessages[3] == true
+            and mod.db.hiddenMessages[4] == nil,
+            "Message added after hiding the last entry inherited a flag")
+        assert(mod.editIndex == 4 and mod.showOnWheelCheck:GetChecked() == true
+            and mod.editorButtons[4]:GetText() == "F",
+            "New message was not enabled after adding")
+
+        -- Removing emotes shifts hidden flags with the surviving entries.
+        mod.db.emotes = {
+            { name = "EA", token = "A" }, { name = "EB", token = "B" },
+            { name = "EC", token = "C" }, { name = "ED", token = "D" },
+        }
+        mod.db.hiddenEmotes = nil
+        mod.emoteEditorTab.scripts.OnClick(mod.emoteEditorTab)
+        mod:RefreshPresetEditor()
+        assert(mod:SetEntryVisible("emotes", 2, false)
+            and mod:SetEntryVisible("emotes", 4, false))
+        local emoteHiddenRef = mod.db.hiddenEmotes
+        for _, index in ipairs({ 0, 5, 1.5 }) do
+            assert(mod:RemoveEmote(index) == false, "Invalid RemoveEmote succeeded")
+        end
+        assert(mod:RemoveEmote("1") == false and mod:RemoveEmote(nil) == false
+            and mod.db.emotes[1].name == "EA" and mod.db.emotes[4].name == "ED"
+            and emoteHiddenRef[2] == true and emoteHiddenRef[4] == true
+            and SparseCount(mod.db.hiddenEmotes, "hiddenEmotes") == 2,
+            "Invalid emote removal shifted hidden flags or entries")
+        assert(mod:UpdateEmote(2, "EB edited", "CHEER") == true
+            and mod.db.emotes[2].name == "EB edited" and mod.db.emotes[2].token == "CHEER"
+            and mod.db.hiddenEmotes[2] == true,
+            "Editing a hidden emote through API cleared its flag")
+        assert(mod:RemoveEmote(1) == true)
+        assert(#mod.db.emotes == 3 and mod.db.emotes[1].name == "EB edited"
+            and mod.db.emotes[2].name == "EC" and mod.db.emotes[3].name == "ED")
+        assert(mod.db.hiddenEmotes[1] == true and mod.db.hiddenEmotes[2] == nil
+            and mod.db.hiddenEmotes[3] == true and mod.db.hiddenEmotes[4] == nil
+            and SparseCount(mod.db.hiddenEmotes, "hiddenEmotes") == 2,
+            "Removing emote 1 did not shift hidden flags with entries")
+        assert(mod.editorButtons[1]:GetText() == "EB edited (hidden)"
+            and mod.editorButtons[2]:GetText() == "EC"
+            and mod.editorButtons[3]:GetText() == "ED (hidden)",
+            "Emote settings labels did not follow shifted hidden flags")
+        assert(mod:RemoveEmote(1) == true and #mod.db.emotes == 2
+            and mod.db.emotes[1].name == "EC" and mod.db.emotes[2].name == "ED"
+            and mod.db.hiddenEmotes[1] == nil and mod.db.hiddenEmotes[2] == true
+            and SparseCount(mod.db.hiddenEmotes, "hiddenEmotes") == 1,
+            "Removing a hidden emote lost the surviving hidden flag")
+        assert(mod:AddEmote("EE", "E") == true and #mod.db.emotes == 3
+            and mod.db.emotes[3].name == "EE" and mod.db.hiddenEmotes[2] == true
+            and mod.db.hiddenEmotes[3] == nil,
+            "Adding an emote inherited a hidden flag")
+        mod:RefreshPresetEditor()
+        ClickEditor(3, "Added emote")
+        assert(mod.showOnWheelCheck:GetChecked() == true
+            and mod.editorButtons[3]:GetText() == "EE",
+            "New emote was not enabled on the wheel")
+        SetVisibilityCheckbox(false, "Hide added emote EE")
+        assert(mod.db.hiddenEmotes[3] == true)
+        assert(mod:AddEmote("EF", "F") == true and #mod.db.emotes == 4
+            and mod.db.emotes[4].name == "EF" and mod.db.hiddenEmotes[3] == true
+            and mod.db.hiddenEmotes[4] == nil,
+            "Emote added after hiding the last entry inherited a flag")
+        assert(mod.editIndex == 4 and mod.showOnWheelCheck:GetChecked() == true
+            and mod.editorButtons[4]:GetText() == "EF",
+            "New emote was not enabled after adding")
+
+        -- Hidden flags live in per-character settings and survive disable/enable.
+        InstallFixtures()
+        assert(mod:SetEntryVisible("messages", 2, false)
+            and mod:SetEntryVisible("emotes", 3, false)
+            and mod:SetEntryVisible("console", 5, false))
+        local hiddenMessagesRef = mod.db.hiddenMessages
+        local hiddenEmotesRef = mod.db.hiddenEmotes
+        local hiddenConsoleRef = mod.db.hiddenConsole
+        assert(m_utilsDB and m_utilsDB.modules and m_utilsDB.modules.m_gamepad == mod.db
+            and m_utilsDB.modules.m_gamepad.hiddenMessages == hiddenMessagesRef
+            and m_utilsDB.modules.m_gamepad.hiddenEmotes == hiddenEmotesRef
+            and m_utilsDB.modules.m_gamepad.hiddenConsole == hiddenConsoleRef,
+            "Visibility flags are not stored in per-character settings")
+        assert(addon:DisableModule("m_gamepad", true),
+            "m_gamepad failed to disable for visibility persistence")
+        assert(not mod.enabled and mod.db.hiddenMessages == hiddenMessagesRef
+            and mod.db.hiddenEmotes == hiddenEmotesRef
+            and mod.db.hiddenConsole == hiddenConsoleRef,
+            "Disabling dropped visibility flag storage")
+        assert(addon:EnableModule("m_gamepad", true),
+            "m_gamepad failed to re-enable for visibility persistence")
+        assert(mod.db.hiddenMessages[2] == true and mod.db.hiddenEmotes[3] == true
+            and SparseCount(mod.db.hiddenMessages, "hiddenMessages") == 1
+            and SparseCount(mod.db.hiddenEmotes, "hiddenEmotes") == 1
+            and SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 1,
+            "Hidden entries did not survive module disable/re-enable")
+        mod.messageEditorTab.scripts.OnClick(mod.messageEditorTab)
+        ClickEditor(2, "Persisted hidden message")
+        assert(mod.showOnWheelCheck:GetChecked() == false
+            and mod.editorButtons[2]:GetText() == "Message 02 (hidden)",
+            "Persisted hidden message lost its unchecked visibility state")
+        InstallFixtures()
+
+        -- Message wheel packs only visible entries, pages them, and dispatches the
+        -- underlying message and emote for each filtered index.
+        assert(mod:SetEntryVisible("messages", 1, false)
+            and mod:SetEntryVisible("messages", 4, false))
+        local visibleMessages = {
+            { text = "Message 02" },
+            { text = "Message 03", emote = "DANCE" },
+            { text = "Message 05" }, { text = "Message 06" }, { text = "Message 07" },
+            { text = "Message 08" }, { text = "Message 09" }, { text = "Message 10" },
+            { text = "Message 11" },
+        }
+        local expectedMessageLabels = {}
+        for i, entry in ipairs(visibleMessages) do
+            expectedMessageLabels[i] = entry.text .. (entry.emote and "" or "")
+            expectedMessageLabels[i] = entry.text
+        end
+        OpenGrid("messages")
+        assert(mod.selected == nil and mod.firstRow == 0, "Message wheel did not open unselected")
+        assert(mod.previousPage:IsShown() and mod.nextPage:IsShown()
+            and mod.positionLabel:GetText() == "Page 1 / 2",
+            "Filtered message wheel paging controls were wrong")
+        AssertWheelLabels({
+            "Message 02", "Message 03", "Message 05", "Message 06",
+            "Message 07", "Message 08", "Message 09", "Message 10",
+        }, "Filtered message page 1")
+        for _, label in ipairs(WheelLabels()) do
+            assert(label ~= "Message 01" and label ~= "Message 04",
+                "Hidden message appeared on the wheel")
+        end
+        assert(mod:HandlePadButton("PADRTRIGGER") == false
+            and mod.firstRow == 1 and mod.selected == nil,
+            "Filtered message next page did not clear selection")
+        AssertWheelLabels({ "Message 11" }, "Filtered message page 2")
+        assert(mod.positionLabel:GetText() == "Page 2 / 2",
+            "Filtered message second page label was wrong")
+        for i, entry in ipairs(visibleMessages) do
+            sent, performed = {}, {}
+            OpenGrid("messages")
+            SelectEntry(i)
+            assert(mod.selected == i, "Filtered message selection " .. i .. " was "
+                .. tostring(mod.selected))
+            local slot = mod.selected - (mod.firstRow or 0) * 8
+            assert(mod.buttons[slot]:GetText() == expectedMessageLabels[i],
+                "Filtered message slot label mismatch at " .. i)
+            assert(mod:HandlePadButton("PAD1") == false, "PAD1 was not handled")
+            assert(#sent == 1 and sent[1].message == entry.text,
+                "Filtered message " .. i .. " sent " .. tostring(sent[1] and sent[1].message))
+            if entry.emote then
+                assert(#performed == 1 and performed[1] == entry.emote,
+                    "Filtered message " .. i .. " performed the wrong emote")
+            else
+                assert(#performed == 0, "Message " .. i .. " performed an unexpected emote")
+            end
+            assert(not mod.display:IsShown(), "Filtered message dispatch did not close the wheel")
+        end
+
+        -- Toggling Show on wheel while the wheel is open disarms stick and selection.
+        sent, performed = {}, {}
+        OpenGrid("messages")
+        SelectSlot(1)
+        assert(mod.selected == 1 and mod.stickSelection == 1
+            and mod.buttons[1]:GetText() == "Message 02",
+            "Filtered message wheel did not arm stick selection")
+        mod.messageEditorTab.scripts.OnClick(mod.messageEditorTab)
+        mod.editIndex, mod.editorGrid = 2, "messages"
+        mod:RefreshPresetEditor(true)
+        assert(mod.showOnWheelCheck:GetChecked() == true)
+        SetVisibilityCheckbox(false, "Hide selected message while wheel open")
+        assert(mod.selected == nil and mod.firstRow == 0 and mod.stickSelection == nil,
+            "Hiding an entry while the wheel was open did not disarm selection")
+        assert(mod.buttons[1]:GetText() == "Message 03",
+            "Open message wheel did not refresh after visibility toggle")
+        assert(FireStick("Right", 0, 0, 0) == false,
+            "Disarmed stick release was not handled")
+        assert(#sent == 0 and #performed == 0 and mod.display:IsShown(),
+            "Disarmed stick release sent a filtered message")
+        mod:ToggleQuickChat()
+
+        -- Re-enabling entries restores the original wheel order.
+        assert(mod:SetEntryVisible("messages", 1, true)
+            and mod:SetEntryVisible("messages", 2, true)
+            and mod:SetEntryVisible("messages", 4, true))
+        assert(SparseCount(mod.db.hiddenMessages, "hiddenMessages") == 0)
+        OpenGrid("messages")
+        AssertWheelLabels({
+            "Message 01", "Message 02", "Message 03", "Message 04",
+            "Message 05", "Message 06", "Message 07", "Message 08",
+        }, "Restored message page 1")
+        assert(mod:HandlePadButton("PADRTRIGGER") == false)
+        AssertWheelLabels({ "Message 09", "Message 10", "Message 11" },
+            "Restored message page 2")
+        mod:ToggleQuickChat()
+
+        -- Emote wheel filters, pages, and dispatches all surviving tokens by filtered index.
+        assert(mod:SetEntryVisible("emotes", 2, false))
+        local visibleEmotes = {
+            { name = "Emote 01", token = "TOKEN01" },
+            { name = "Emote 03", token = "TOKEN03" },
+            { name = "Emote 04", token = "TOKEN04" },
+            { name = "Emote 05", token = "TOKEN05" },
+            { name = "Emote 06", token = "TOKEN06" },
+            { name = "Emote 07", token = "TOKEN07" },
+            { name = "Emote 08", token = "TOKEN08" },
+            { name = "Emote 09", token = "TOKEN09" },
+            { name = "Emote 10", token = "TOKEN10" },
+        }
+        OpenGrid("emotes")
+        assert(mod.selected == nil and mod.firstRow == 0
+            and mod.previousPage:IsShown() and mod.nextPage:IsShown()
+            and mod.positionLabel:GetText() == "Page 1 / 2",
+            "Filtered emote wheel paging state was wrong")
+        AssertWheelLabels({
+            "Emote 01", "Emote 03", "Emote 04", "Emote 05",
+            "Emote 06", "Emote 07", "Emote 08", "Emote 09",
+        }, "Filtered emote page 1")
+        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1
+            and mod.selected == nil)
+        AssertWheelLabels({ "Emote 10" }, "Filtered emote page 2")
+        assert(mod.positionLabel:GetText() == "Page 2 / 2")
+        for i, emote in ipairs(visibleEmotes) do
+            sent, performed = {}, {}
+            OpenGrid("emotes")
+            SelectEntry(i)
+            assert(mod.selected == i, "Filtered emote selection " .. i .. " was "
+                .. tostring(mod.selected))
+            local slot = mod.selected - (mod.firstRow or 0) * 8
+            assert(mod.buttons[slot]:GetText() == emote.name,
+                "Filtered emote slot label mismatch at " .. i)
+            assert(mod:HandlePadButton("PAD1") == false)
+            assert(#performed == 1 and performed[1] == emote.token,
+                "Filtered emote " .. i .. " performed " .. tostring(performed[1]))
+            assert(#sent == 0, "Filtered emote dispatched a chat message")
+            assert(not mod.display:IsShown(), "Filtered emote dispatch did not close the wheel")
+        end
+
+        -- Console wheel filters actions, preserving SaveView confirmation and activity behavior.
+        sent, performed = {}, {}
+        for _, index in ipairs({ 1, 6, 8, 12 }) do
+            assert(mod:SetEntryVisible("console", index, false))
+        end
+        assert(SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 4)
+        local visibleConsole = {
+            "View 2", "View 3", "View 4", "View 5", "Zoom out",
+            "Save view 3", "Save view 4", "Save view 5", "Minimap max out",
+            "Start activity", "Stop activity", "Pause / resume",
+        }
+        OpenGrid("console")
+        assert(mod.selected == nil and mod.firstRow == 0
+            and mod.previousPage:IsShown() and mod.nextPage:IsShown()
+            and mod.positionLabel:GetText() == "Page 1 / 2",
+            "Filtered console paging state was wrong")
+        AssertWheelLabels({
+            "View 2", "View 3", "View 4", "View 5",
+            "Zoom out", "Save view 3", "Save view 4", "Save view 5",
+        }, "Filtered console page 1")
+        for _, hiddenLabel in ipairs({ "View 1", "Zoom in", "Save view 2", "Camera max out" }) do
+            for _, label in ipairs(WheelLabels()) do
+                assert(label ~= hiddenLabel, "Hidden console action " .. hiddenLabel
+                    .. " appeared on the wheel")
+            end
+        end
+        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1
+            and mod.selected == nil)
+        AssertWheelLabels({
+            "Minimap max out", "Start activity", "Stop activity", "Pause / resume",
+        }, "Filtered console page 2")
+        assert(mod.positionLabel:GetText() == "Page 2 / 2")
+        assert(#WheelButtons() == 4, "Filtered console page 2 did not hide unused wedges")
+
+        calls = {}
+        OpenGrid("console")
+        SelectEntry(1)
+        assert(mod.selected == 1 and mod.buttons[1]:GetText() == "View 2")
+        assert(mod:HandlePadButton("PAD1") == false)
+        assert(#calls == 1 and calls[1].name == "SetView" and calls[1].arg == 2
+            and not mod.display:IsShown(),
+            "Filtered console View 2 did not invoke SetView(2)")
+
+        calls = {}
+        OpenGrid("console")
+        SelectEntry(5)
+        assert(mod.selected == 5 and mod.buttons[5]:GetText() == "Zoom out")
+        assert(FireStick("Right", 0, 0, 0) == false)
+        assert(#calls == 1 and calls[1].name == "CameraZoomOut" and calls[1].arg == 5
+            and not mod.display:IsShown(),
+            "Filtered console stick release did not invoke Zoom out")
+
+        calls = {}
+        OpenGrid("console")
+        SelectEntry(9)
+        assert(mod.selected == 9 and mod.buttons[1]:GetText() == "Minimap max out")
+        assert(mod:HandlePadButton("PAD1") == false)
+        assert(#calls == 1 and calls[1].name == "Minimap:SetZoom" and calls[1].arg == 0
+            and calls[1].receiver == Minimap and not mod.display:IsShown(),
+            "Filtered console Minimap action did not invoke SetZoom on Minimap")
+
+        calls = {}
+        mod.db.sendOnRelease = true
+        OpenGrid("console")
+        SelectEntry(6)
+        assert(mod.selected == 6
+            and mod.buttons[6]:GetText() == "Save view 3",
+            "Filtered Save view 3 did not occupy filtered slot 6")
+        for _ = 1, 2 do
+            assert(FireStick("Right", 0, 0, 0) == false,
+                "SaveView release must be handled")
+            assert(#calls == 0 and mod.display:IsShown() and mod.selected == 6,
+                "SaveView release executed or cleared filtered selection")
+        end
+        assert(mod:HandlePadButton("PADRSTICK") == false)
+        assert(#calls == 1 and calls[1].name == "SaveView" and calls[1].arg == 3
+            and not mod.display:IsShown(),
+            "Filtered Save view 3 confirmation did not invoke SaveView(3)")
+
+        calls = {}
+        OpenGrid("console")
+        SelectEntry(8)
+        assert(mod.selected == 8 and mod.buttons[8]:GetText() == "Save view 5")
+        assert(FireStick("Right", 0, 0, 0) == false and #calls == 0
+            and mod.display:IsShown() and mod.selected == 8,
+            "Filtered SaveView release acted before confirmation")
+        local saveSlot = mod.selected - mod.firstRow * 8
+        mod.buttons[saveSlot].scripts.OnClick(mod.buttons[saveSlot])
+        assert(#calls == 1 and calls[1].name == "SaveView" and calls[1].arg == 5
+            and not mod.display:IsShown(),
+            "Filtered Save view 5 click did not invoke SaveView(5)")
+
+        calls, activityCalls = {}, {}
+        professions.activitySession = nil
+        OpenGrid("console")
+        SelectEntry(10)
+        assert(mod.selected == 10
+            and mod.buttons[2]:GetText() == "Start activity",
+            "Filtered Start activity did not occupy page 2 slot 2")
+        assert(FireStick("Right", 0, 0, 0) == false)
+        assert(#activityCalls == 1 and activityCalls[1].name == "StartActivitySession"
+            and activityCalls[1].receiver == professions and activityCalls[1].extraArgs == 0
+            and professions.activitySession and professions.activitySession.paused == false
+            and not mod.display:IsShown(),
+            "Filtered Start activity did not start on stick release")
+
+        activityCalls = {}
+        professions.activitySession = { paused = true }
+        OpenGrid("console")
+        SelectEntry(11)
+        assert(mod.selected == 11
+            and mod.buttons[3]:GetText() == "Stop activity",
+            "Filtered Stop activity did not occupy page 2 slot 3")
+        assert(mod:HandlePadButton("PAD1") == false)
+        assert(#activityCalls == 1 and activityCalls[1].name == "EndActivitySession"
+            and activityCalls[1].receiver == professions and activityCalls[1].extraArgs == 0
+            and professions.activitySession == nil and not mod.display:IsShown(),
+            "Filtered Stop activity did not stop on A")
+
+        activityCalls = {}
+        professions.activitySession = { paused = false }
+        OpenGrid("console")
+        SelectEntry(12)
+        assert(mod.selected == 12
+            and mod.buttons[4]:GetText() == "Pause / resume",
+            "Filtered Pause / resume did not occupy page 2 slot 4")
+        mod.buttons[4].scripts.OnClick(mod.buttons[4])
+        assert(#activityCalls == 1 and activityCalls[1].name == "ToggleActivityPause"
+            and activityCalls[1].receiver == professions and activityCalls[1].extraArgs == 0
+            and professions.activitySession.paused == true and not mod.display:IsShown(),
+            "Filtered Pause / resume did not toggle on click")
+        assert(#sent == 0 and #performed == 0 and #calls == 0,
+            "Filtered console activity controls invoked another action or sent chat")
+
+        -- Empty filtered grids show the empty state and execute nothing.
+        InstallFixtures()
+        for i = 1, #mod.db.presets do
+            assert(mod:SetEntryVisible("messages", i, false))
+        end
+        assert(SparseCount(mod.db.hiddenMessages, "hiddenMessages") == #mod.db.presets)
+        sent, performed, calls, activityCalls = {}, {}, {}, {}
+        OpenGrid("messages")
+        assert(#WheelButtons() == 0 and mod.selected == nil
+            and mod.emptyLabel:IsShown()
+            and mod.emptyLabel:GetText() == "No messages enabled. Check m_gamepad settings.",
+            "All-hidden message wheel did not show its empty state")
+        assert(not mod.previousPage:IsShown() and not mod.nextPage:IsShown())
+        mod:MoveSelection(0, 1)
+        assert(mod.selected == nil, "Empty message wheel selected an entry")
+        assert(mod:HandlePadButton("PAD1") == false
+            and mod:HandlePadButton("PADRSTICK") == false)
+        assert(#sent == 0 and #performed == 0 and mod.display:IsShown(),
+            "Empty message wheel sent a message or closed")
+
+        for i = 1, #mod.db.emotes do
+            assert(mod:SetEntryVisible("emotes", i, false))
+        end
+        assert(SparseCount(mod.db.hiddenEmotes, "hiddenEmotes") == #mod.db.emotes)
+        OpenGrid("emotes")
+        assert(#WheelButtons() == 0 and mod.selected == nil
+            and mod.emptyLabel:IsShown()
+            and mod.emptyLabel:GetText() == "No emotes enabled. Check m_gamepad settings.",
+            "All-hidden emote wheel did not show its empty state")
+        assert(mod:HandlePadButton("PAD1") == false
+            and mod:HandlePadButton("PADRSTICK") == false)
+        assert(#sent == 0 and #performed == 0 and mod.display:IsShown(),
+            "Empty emote wheel performed an emote or closed")
+
+        InstallFixtures()
+        for i = 1, 16 do
+            assert(mod:SetEntryVisible("console", i, false))
+        end
+        assert(SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 16)
+        calls, activityCalls, sent, performed = {}, {}, {}, {}
+        OpenGrid("console")
+        assert(#WheelButtons() == 0 and mod.selected == nil
+            and mod.emptyLabel:IsShown()
+            and mod.emptyLabel:GetText()
+                == "No Console actions enabled. Check m_gamepad settings.",
+            "All-hidden console wheel did not show its empty state")
+        mod:MoveSelection(0, 1)
+        assert(mod.selected == nil)
+        assert(mod:HandlePadButton("PAD1") == false
+            and mod:HandlePadButton("PADRSTICK") == false)
+        assert(#calls == 0 and #activityCalls == 0 and #sent == 0 and #performed == 0
+            and mod.display:IsShown(),
+            "Empty console wheel executed an action or closed")
+        mod:ToggleQuickChat()
+
+        -- Reset both grids restores defaults and clears message/emote flags while keeping
+        -- hidden console actions.
+        InstallFixtures()
+        assert(mod:SetEntryVisible("messages", 2, false)
+            and mod:SetEntryVisible("emotes", 3, false)
+            and mod:SetEntryVisible("console", 4, false))
+        local preservedConsole = mod.db.hiddenConsole
+        mod:ResetQuickChat()
+        assert(type(mod.db.presets) == "table" and type(mod.db.emotes) == "table"
+            and #mod.db.presets == 21 and #mod.db.emotes == 15,
+            "ResetQuickChat did not restore default grid sizes")
+        assert(mod.db.presets[1] == "Hello :)"
+            and mod.db.presets[11].text == "Out of mana!"
+            and mod.db.presets[11].emote == "OOM"
+            and mod.db.emotes[1].name == "Wave" and mod.db.emotes[1].token == "WAVE"
+            and mod.db.emotes[9].token == "BYE",
+            "ResetQuickChat did not restore default messages or emotes")
+        assert(mod.db.hiddenMessages == nil and mod.db.hiddenEmotes == nil,
+            "ResetQuickChat did not clear message or emote hidden flags")
+        assert(mod.db.hiddenConsole == preservedConsole
+            and SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 1,
+            "ResetQuickChat did not preserve hidden console flags")
+        mod.consoleEditorTab.scripts.OnClick(mod.consoleEditorTab)
+        mod:RefreshPresetEditor()
+        ClickEditor(4, "Preserved console after reset")
+        assert(mod.editorButtons[4]:GetText() == consoleLabels[4] .. " (hidden)"
+            and mod.showOnWheelCheck:GetChecked() == false,
+            "Console visibility did not survive ResetQuickChat")
+        OpenGrid("console")
+        for _, label in ipairs(WheelLabels()) do
+            assert(label ~= consoleLabels[4],
+                "ResetQuickChat returned a hidden console action to the wheel")
+        end
+        mod:ToggleQuickChat()
+
+        mod.db.presets = { "Custom reset message" }
+        mod.db.emotes = { { name = "Custom reset emote", token = "CUSTOM" } }
+        mod.db.hiddenMessages = { [1] = true }
+        mod.db.hiddenEmotes = { [1] = true }
+        assert(mod:SetEntryVisible("console", 6, false))
+        assert(SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 2)
+        mod.messageEditorTab.scripts.OnClick(mod.messageEditorTab)
+        mod:RefreshPresetEditor()
+        local resetButton = mod.resetQuickChatButton
+        assert(resetButton:IsShown(), "Reset both grids button is hidden on Messages")
+        resetButton.scripts.OnClick(resetButton)
+        assert(mod.resetQuickChatPending == true
+            and resetButton:GetText() == "Confirm reset"
+            and mod.db.presets[1] == "Custom reset message"
+            and mod.db.hiddenMessages[1] == true
+            and mod.db.hiddenEmotes[1] == true
+            and mod.db.hiddenConsole == preservedConsole
+            and SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 2,
+            "First reset click changed lists or visibility flags")
+        assert(mod.presetStatus:GetText() ~= "",
+            "First reset click did not show a confirmation warning")
+        resetButton.scripts.OnHide(resetButton)
+        assert(mod.resetQuickChatPending == false
+            and resetButton:GetText() == "Reset both grids"
+            and mod.db.presets[1] == "Custom reset message"
+            and mod.db.hiddenMessages[1] == true
+            and mod.presetStatus:GetText() == "",
+            "Hiding the reset button did not cancel pending confirmation")
+        resetButton.scripts.OnClick(resetButton)
+        assert(mod.resetQuickChatPending == true
+            and resetButton:GetText() == "Confirm reset"
+            and mod.db.presets[1] == "Custom reset message", "Reset confirmation did not re-arm")
+        resetButton.scripts.OnClick(resetButton)
+        assert(mod.resetQuickChatPending == false
+            and resetButton:GetText() == "Reset both grids"
+            and #mod.db.presets == 21 and #mod.db.emotes == 15
+            and mod.db.hiddenMessages == nil and mod.db.hiddenEmotes == nil
+            and mod.db.hiddenConsole == preservedConsole
+            and SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 2,
+            "Confirmed reset did not restore defaults or leaked visibility flags")
+        assert(type(mod.presetStatus:GetText()) == "string"
+            and mod.presetStatus:GetText():find("restored", 1, true),
+            "Confirmed reset did not report restoration")
+
+        -- Hidden Save/Add/Remove controls on the Console tab are visibility-only and cannot
+        -- touch stored message or emote lists.
+        InstallFixtures()
+        assert(mod:SetEntryVisible("messages", 2, false)
+            and mod:SetEntryVisible("emotes", 3, false))
+        local guardPresets, guardEmotes = mod.db.presets, mod.db.emotes
+        local guardPresetsCopy = SnapshotList(guardPresets)
+        local guardEmotesCopy = SnapshotList(guardEmotes)
+        local guardHiddenMessages = mod.db.hiddenMessages
+        local guardHiddenEmotes = mod.db.hiddenEmotes
+        mod.consoleEditorTab.scripts.OnClick(mod.consoleEditorTab)
+        mod:RefreshPresetEditor()
+        ClickEditor(2, "Console hidden controls guard")
+        mod.presetEdit:SetText("Should not save")
+        mod.emoteTokenEdit:SetText("BAD TOKEN")
+        mod.presetStatus:SetText("sentinel")
+        mod.savePresetButton.scripts.OnClick(mod.savePresetButton)
+        mod.addPresetButton.scripts.OnClick(mod.addPresetButton)
+        mod.removePresetButton.scripts.OnClick(mod.removePresetButton)
+        assert(mod.db.presets == guardPresets and mod.db.emotes == guardEmotes
+            and #mod.db.presets == #guardPresetsCopy
+            and #mod.db.emotes == #guardEmotesCopy,
+            "Hidden Console edit controls replaced the message or emote list")
+        for i = 1, #guardPresetsCopy do
+            local actual, expected = mod.db.presets[i], guardPresetsCopy[i]
+            if type(expected) == "table" then
+                assert(type(actual) == "table" and actual.text == expected.text
+                    and actual.emote == expected.emote,
+                    "Hidden Console Save/Add/Remove changed a message")
+            else
+                assert(actual == expected,
+                    "Hidden Console Save/Add/Remove changed message " .. i)
+            end
+        end
+        for i = 1, #guardEmotesCopy do
+            local actual, expected = mod.db.emotes[i], guardEmotesCopy[i]
+            assert(type(actual) == "table" and actual.name == expected.name
+                and actual.token == expected.token,
+                "Hidden Console Save/Add/Remove changed emote " .. i)
+        end
+        assert(mod.db.hiddenMessages == guardHiddenMessages
+            and mod.db.hiddenMessages[2] == true
+            and SparseCount(mod.db.hiddenMessages, "hiddenMessages") == 1
+            and mod.db.hiddenEmotes == guardHiddenEmotes
+            and mod.db.hiddenEmotes[3] == true
+            and SparseCount(mod.db.hiddenEmotes, "hiddenEmotes") == 1
+            and mod.db.hiddenConsole == nil,
+            "Hidden Console edit controls changed visibility flags")
+        assert(mod.editorGrid == "console" and mod.editIndex == 2
+            and mod.presetStatus:GetText() == "sentinel"
+            and #EditorButtons() == 16
+            and mod.editorButtons[2]:GetText() == consoleLabels[2]
+            and #sent == 0 and #performed == 0,
+            "Hidden Console edit controls changed the console grid or sent actions")
+    end)
+
+    if mod.display and mod.display:IsShown() then mod.display:Hide() end
+    addon.GetModule = savedGetModule
+    addon:DisableModule("m_gamepad", true)
+    SetView, CameraZoomIn, CameraZoomOut, SaveView = oldSetView, oldZoomIn, oldZoomOut, oldSaveView
+    Minimap = oldMinimap
+    mod.Print = oldPrint
+    mod.db.sendOnRelease = savedSendOnRelease
+    if mod.sendOnReleaseCheck then
+        mod.sendOnReleaseCheck:SetChecked(savedSendOnRelease ~= false)
+    end
+    RestoreList("presets", savedPresets, savedPresetsCopy)
+    RestoreList("emotes", savedEmotes, savedEmotesCopy)
+    RestoreMap("hiddenMessages", savedHiddenMessages, savedHiddenMessagesCopy)
+    RestoreMap("hiddenEmotes", savedHiddenEmotes, savedHiddenEmotesCopy)
+    RestoreMap("hiddenConsole", savedHiddenConsole, savedHiddenConsoleCopy)
+    mod.db.enabled = savedDbEnabled
+    if savedEnabled then
+        if not mod.enabled then pcall(addon.EnableModule, addon, "m_gamepad", true) end
+    elseif mod.enabled then
+        pcall(addon.DisableModule, addon, "m_gamepad", true)
+    end
+    mod.activeGrid, mod.selected, mod.firstRow = savedActiveGrid, savedSelected, savedFirstRow
+    mod.channel, mod.recipient = savedChannel, savedRecipient
+    mod.channelChosen, mod.targetRecipient = savedChannelChosen, savedTargetRecipient
+    mod.stickSelection = savedStickSelection
+    mod.editorGrid, mod.editIndex = savedEditorGrid, savedEditIndex
+    if type(savedEditorSelectionsRef) == "table" then
+        for key in pairs(savedEditorSelectionsRef) do savedEditorSelectionsRef[key] = nil end
+        for key, value in pairs(savedEditorSelections or {}) do savedEditorSelectionsRef[key] = value end
+        mod.editorSelections = savedEditorSelectionsRef
+    else
+        mod.editorSelections = savedEditorSelectionsRef
+    end
+    mod.resetQuickChatPending = savedResetPending
+    if mod.RefreshSelection then pcall(mod.RefreshSelection, mod) end
+    if mod.RefreshChannel then pcall(mod.RefreshChannel, mod) end
+    if mod.RefreshPresetEditor then pcall(mod.RefreshPresetEditor, mod) end
+    mod.editorGrid, mod.editIndex = savedEditorGrid, savedEditIndex
+    if mod.presetEdit and savedPresetEditText ~= nil then mod.presetEdit:SetText(savedPresetEditText) end
+    if mod.emoteTokenEdit then
+        if savedEmoteTokenEditText ~= nil then mod.emoteTokenEdit:SetText(savedEmoteTokenEditText) end
+        if savedEmoteTokenEditShown then mod.emoteTokenEdit:Show() else mod.emoteTokenEdit:Hide() end
+        mod.emoteTokenEdit.focused = savedEmoteTokenEditFocused
+    end
+    if mod.emoteTokenDropdown then
+        mod.emoteTokenDropdown.defaultText = savedDropdownDefault
+        mod.emoteTokenDropdown.overrideText = savedDropdownOverride
+    end
+    if mod.showOnWheelCheck then
+        mod.showOnWheelCheck:SetChecked(savedShowOnWheelChecked)
+    end
+    if mod.presetStatus and savedStatus ~= nil then mod.presetStatus:SetText(savedStatus) end
+    if mod.resetQuickChatButton and savedResetButtonText ~= nil then
+        mod.resetQuickChatButton:SetText(savedResetButtonText)
+    end
+    if savedResetPending then
+        mod.resetQuickChatPending = savedResetPending
+    else
+        mod.resetQuickChatPending = nil
+    end
+    if savedDisplayShown and mod.enabled and mod.display then mod.display:Show() end
+    inRaid, inGroup = savedInRaid, savedInGroup
+    sent, performed = savedSent, savedPerformed
+    if not ok then error(err, 0) end
+end
+
 local ok, err = pcall(Run)
 if ok then ok, err = pcall(RunCustomPresets) end
 if ok then ok, err = pcall(RunEmoteGrid) end
@@ -2708,6 +5032,8 @@ if ok then ok, err = pcall(RunTargetWhisper) end
 if ok then ok, err = pcall(RunMessageEmotes) end
 if ok then ok, err = pcall(RunResetQuickChat) end
 if ok then ok, err = pcall(RunWheel) end
+if ok then ok, err = pcall(RunConsole) end
+if ok then ok, err = pcall(RunVisibility) end
 if saved.C_ChatInfo then
     saved.C_ChatInfo.SendChatMessage = savedSend
     saved.C_ChatInfo.PerformEmote = savedPerformEmote

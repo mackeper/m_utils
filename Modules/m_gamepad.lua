@@ -3,7 +3,7 @@ if not addon then return end
 
 local mod = addon:RegisterModule({
     name = "m_gamepad",
-    description = "Quick Chat preset messages for gamepad and action bars",
+    description = "Quick Chat and utility controls for gamepad and action bars",
     defaultEnabled = true,
     requiresOutOfCombat = true,
 })
@@ -34,6 +34,24 @@ local defaultEmotes = {
     { name = "Shrug", token = "SHRUG" },
     { name = "Kiss", token = "KISS" },
 }
+local consoleActions = {
+    { id = "view1", name = "View 1", api = "SetView", value = 1 },
+    { id = "view2", name = "View 2", api = "SetView", value = 2 },
+    { id = "view3", name = "View 3", api = "SetView", value = 3 },
+    { id = "view4", name = "View 4", api = "SetView", value = 4 },
+    { id = "view5", name = "View 5", api = "SetView", value = 5 },
+    { id = "zoomIn", name = "Zoom in", api = "CameraZoomIn", value = 5 },
+    { id = "zoomOut", name = "Zoom out", api = "CameraZoomOut", value = 5 },
+    { id = "saveView2", name = "Save view 2", api = "SaveView", value = 2, confirm = true },
+    { id = "saveView3", name = "Save view 3", api = "SaveView", value = 3, confirm = true },
+    { id = "saveView4", name = "Save view 4", api = "SaveView", value = 4, confirm = true },
+    { id = "saveView5", name = "Save view 5", api = "SaveView", value = 5, confirm = true },
+    { id = "cameraMaxOut", name = "Camera max out", api = "CameraZoomOut", value = 50 },
+    { id = "minimapMaxOut", name = "Minimap max out", target = "Minimap", api = "SetZoom", value = 0 },
+    { id = "activityStart", name = "Start activity", activity = "StartActivitySession" },
+    { id = "activityStop", name = "Stop activity", activity = "EndActivitySession" },
+    { id = "activityPause", name = "Pause / resume", activity = "ToggleActivityPause" },
+}
 local macroName = "m Quick Chat"
 local macroBody = "/quickchat"
 local icon = "UI_Chat"
@@ -61,6 +79,9 @@ end
 function mod:RefreshChannel()
     if self.activeGrid == "emotes" then
         self.channelLabel:SetText("Emotes use your current target")
+        return
+    elseif self.activeGrid == "console" then
+        self.channelLabel:SetText("Local actions")
         return
     end
     local text = self.channel
@@ -92,7 +113,7 @@ end
 
 function mod:CycleChannel()
     if not self.enabled or not self.display:IsShown()
-        or self.activeGrid == "emotes" then return end
+        or self.activeGrid == "emotes" or self.activeGrid == "console" then return end
     self:RememberTarget()
     local choices = {
         { channel = "SAY" }, { channel = "PARTY" }, { channel = "RAID" },
@@ -141,8 +162,13 @@ end
 
 function mod:ResetQuickChat()
     self.db.presets, self.db.emotes = nil, nil
+    self.db.hiddenMessages, self.db.hiddenEmotes = nil, nil
     self:InitPresets()
     self.editIndex, self.editorSelections = nil, nil
+    self.stickSelection = nil
+    if self.activeGrid == "messages" or self.activeGrid == "emotes" then
+        self.selected, self.firstRow = nil, 0
+    end
     self:RefreshSelection()
     self:RefreshPresetEditor()
 end
@@ -166,6 +192,75 @@ end
 
 local function MessageText(entry)
     return type(entry) == "table" and entry.text or entry
+end
+
+local hiddenFields = {
+    messages = "hiddenMessages",
+    emotes = "hiddenEmotes",
+    console = "hiddenConsole",
+}
+
+local function GridEntries(self, grid)
+    if grid == "messages" then return self.db.presets end
+    if grid == "emotes" then return self.db.emotes end
+    if grid == "console" then return consoleActions end
+end
+
+local function HiddenEntries(self, grid)
+    local field = hiddenFields[grid]
+    local hidden = field and self.db[field]
+    return type(hidden) == "table" and hidden or nil
+end
+
+local function EntryKey(grid, entry, index)
+    return grid == "console" and entry.id or index
+end
+
+local function IsEntryHidden(self, grid, entry, index)
+    local hidden = HiddenEntries(self, grid)
+    return hidden and hidden[EntryKey(grid, entry, index)] == true
+end
+
+local function WheelEntries(self)
+    local grid = self.activeGrid == "emotes" and "emotes"
+        or self.activeGrid == "console" and "console" or "messages"
+    local entries = GridEntries(self, grid)
+    local hidden = HiddenEntries(self, grid)
+    if not hidden or not next(hidden) then return entries end
+    local visible = {}
+    for i, entry in ipairs(entries) do
+        if hidden[EntryKey(grid, entry, i)] ~= true then visible[#visible + 1] = entry end
+    end
+    return visible
+end
+
+function mod:SetEntryVisible(grid, index, visible)
+    local entries = GridEntries(self, grid)
+    if not entries or type(index) ~= "number" or index % 1 ~= 0
+        or not entries[index] or type(visible) ~= "boolean" then return false end
+    local hidden = HiddenEntries(self, grid)
+    if not hidden and not visible then
+        hidden = {}
+        self.db[hiddenFields[grid]] = hidden
+    end
+    if hidden then hidden[EntryKey(grid, entries[index], index)] = not visible and true or nil end
+    if self.activeGrid == grid then
+        self.selected, self.firstRow, self.stickSelection = nil, 0, nil
+        self:RefreshSelection()
+    end
+    if self.editorGrid == grid then self:RefreshPresetEditor(true) end
+    return true
+end
+
+local function RemoveHiddenEntry(self, grid, index, count)
+    local hidden = HiddenEntries(self, grid)
+    if not hidden then return end
+    for i = index, count - 1 do hidden[i] = hidden[i + 1] end
+    hidden[count] = nil
+end
+
+local function WheelEntryText(grid, entry)
+    return (grid == "emotes" or grid == "console") and entry.name or MessageText(entry)
 end
 
 local function MessageEmote(entry)
@@ -327,13 +422,17 @@ function mod:RefreshSelection()
     self.wheelFooter:Show()
     self.wheelCenter:Show()
     self.wheelDetail:Show()
-    self.hint:SetText(self.db.sendOnRelease ~= false
+    self.hint:SetText(self.activeGrid == "console"
+        and (self.db.sendOnRelease ~= false
+            and "L1 / R1: tab   Stick: select / release   LT / RT: page   A / R3: use   B: back"
+            or "L1 / R1: tab   Stick: select   LT / RT: page   A / R3: use   B: back")
+        or self.db.sendOnRelease ~= false
         and "L1 / R1: tab   Stick: select / release to send   LT / RT: page   A / R3: use   B: back"
         or "L1 / R1: tab   Right stick: select   LT / RT: page   A / R3: use   B: back   Y: chat")
     self.questObjectivesHeading:Hide()
     self.questObjectivesScroll:Hide()
     for _, button in ipairs(self.questButtons) do button:Hide(); button:UnlockHighlight() end
-    local entries = self.activeGrid == "emotes" and self.db.emotes or self.db.presets
+    local entries = WheelEntries(self)
     local count = #entries
     if count == 0 then
         self.selected, self.firstRow = nil, 0
@@ -349,7 +448,7 @@ function mod:RefreshSelection()
         button.presetIndex = index <= count and index or nil
         if button.presetIndex then
             local entry = entries[index]
-            local label = self.activeGrid == "emotes" and entry.name or MessageText(entry)
+            local label = WheelEntryText(self.activeGrid, entry)
             button:SetText(label)
             button:Show()
         else
@@ -358,9 +457,10 @@ function mod:RefreshSelection()
         if index == self.selected then button:LockHighlight() else button:UnlockHighlight() end
     end
     local selected = self.selected and entries[self.selected]
-    local selectedText = selected and (self.activeGrid == "emotes" and selected.name or MessageText(selected)) or ""
+    local selectedText = selected and WheelEntryText(self.activeGrid, selected) or ""
     self.wheelCenter:SetText(selectedText)
-    self.wheelDetail:SetText(selectedText)
+    self.wheelDetail:SetText(self.activeGrid == "console" and selected and selected.confirm
+        and (selectedText .. " — press A / R3 to save") or selectedText)
     if selected then
         local slot = self.selected - self.firstRow * wheelSlots
         local x, y = self:GetWheelPosition(slot)
@@ -372,8 +472,12 @@ function mod:RefreshSelection()
         self.wheelHighlight:Hide()
     end
     if self.emptyLabel then
-        self.emptyLabel:SetText(self.activeGrid == "emotes" and "No emotes. Add one in m_gamepad settings."
-            or "No messages. Add one in m_gamepad settings.")
+        self.emptyLabel:SetText(self.activeGrid == "console" and "No Console actions enabled. Check m_gamepad settings."
+            or self.activeGrid == "emotes" and (#self.db.emotes > 0
+                and "No emotes enabled. Check m_gamepad settings."
+                or "No emotes. Add one in m_gamepad settings.")
+            or (#self.db.presets > 0 and "No messages enabled. Check m_gamepad settings."
+                or "No messages. Add one in m_gamepad settings."))
         if count == 0 then self.emptyLabel:Show() else self.emptyLabel:Hide() end
     end
     if self.positionLabel then
@@ -422,16 +526,18 @@ function mod:RefreshQuests(preserveSelection)
     self:RefreshSelection()
 end
 
-function mod:RefreshPresetEditor()
+function mod:RefreshPresetEditor(preserveEdit)
     if not self.presetEdit then return end
     local isActions = self.editorGrid == "actions"
     if isActions then
         self.messageEditorTab:UnlockHighlight()
         self.emoteEditorTab:UnlockHighlight()
+        self.consoleEditorTab:UnlockHighlight()
         self.bar8EditorTab:LockHighlight()
         for _, widget in ipairs({ self.editorScroll, self.presetPosition, self.presetEdit, self.emoteTokenLabel,
             self.emotePrivacy, self.emoteTokenDropdown, self.emoteTokenEdit,
-            self.savePresetButton, self.addPresetButton, self.removePresetButton, self.resetQuickChatButton }) do
+            self.savePresetButton, self.addPresetButton, self.removePresetButton, self.resetQuickChatButton,
+            self.showOnWheelCheck }) do
             widget:Hide()
         end
         self.presetStatus:SetText("")
@@ -443,29 +549,45 @@ function mod:RefreshPresetEditor()
     self.bar8EditorTab:UnlockHighlight()
     self.editorScroll:Show()
     self.presetPosition:Show()
-    self.savePresetButton:Show()
-    self.addPresetButton:Show()
-    self.removePresetButton:Show()
     local isEmote = self.editorGrid == "emotes"
-    local entries = isEmote and self.db.emotes or self.db.presets
+    local isConsole = self.editorGrid == "console"
+    local grid = self.editorGrid or "messages"
+    local entries = GridEntries(self, grid)
     local count = #entries
     self.editIndex = count > 0 and math.max(1, math.min(count, self.editIndex or 1)) or nil
     local entry = self.editIndex and entries[self.editIndex]
-    local kind = isEmote and "Emote" or "Message"
+    local kind = isConsole and "Console action" or isEmote and "Emote" or "Message"
     self.presetPosition:SetText(self.editIndex and (kind .. " " .. self.editIndex .. " / " .. count)
-        or (isEmote and "No emotes" or "No messages"))
-    self.presetEdit:Show()
-    self.emoteTokenLabel:SetText(isEmote and "Emote token" or "Optional emote")
-    self.emoteTokenLabel:Show()
-    self.emotePrivacy:Show()
-    self.emoteTokenDropdown:Show()
-    self.presetEdit:SetText(entry and (isEmote and entry.name or MessageText(entry)) or "")
-    self:SetEmoteToken(entry and (isEmote and entry.token or MessageEmote(entry)))
-    self.addPresetButton:SetText(isEmote and "Add emote" or "Add message")
-    self.savePresetButton:SetText("Save changes")
-    self.resetQuickChatButton:Show()
+        or (isConsole and "No Console actions" or isEmote and "No emotes" or "No messages"))
+    self.showOnWheelCheck:Show()
+    self.showOnWheelCheck:SetEnabled(entry ~= nil)
+    self.showOnWheelCheck:SetChecked(entry ~= nil and not IsEntryHidden(self, grid, entry, self.editIndex))
+    if isConsole then
+        for _, widget in ipairs({ self.presetEdit, self.emoteTokenLabel, self.emotePrivacy,
+            self.emoteTokenDropdown, self.emoteTokenEdit, self.savePresetButton,
+            self.addPresetButton, self.removePresetButton, self.resetQuickChatButton }) do
+            widget:Hide()
+        end
+    else
+        self.presetEdit:Show()
+        self.emoteTokenLabel:SetText(isEmote and "Emote token" or "Optional emote")
+        self.emoteTokenLabel:Show()
+        self.emotePrivacy:Show()
+        self.emoteTokenDropdown:Show()
+        if not preserveEdit then
+            self.presetEdit:SetText(entry and (isEmote and entry.name or MessageText(entry)) or "")
+            self:SetEmoteToken(entry and (isEmote and entry.token or MessageEmote(entry)))
+        end
+        self.addPresetButton:SetText(isEmote and "Add emote" or "Add message")
+        self.savePresetButton:SetText("Save changes")
+        self.savePresetButton:Show()
+        self.addPresetButton:Show()
+        self.removePresetButton:Show()
+        self.resetQuickChatButton:Show()
+    end
     if self.editorGrid == "messages" then self.messageEditorTab:LockHighlight() else self.messageEditorTab:UnlockHighlight() end
     if isEmote then self.emoteEditorTab:LockHighlight() else self.emoteEditorTab:UnlockHighlight() end
+    if isConsole then self.consoleEditorTab:LockHighlight() else self.consoleEditorTab:UnlockHighlight() end
     local width = self.editorContent:GetWidth()
     local buttonWidth = math.floor((width - 16) / 3)
     for i, item in ipairs(entries) do
@@ -490,7 +612,8 @@ function mod:RefreshPresetEditor()
             self.editorButtons[i] = button
         end
         button.presetIndex = i
-        local label = isEmote and item.name or MessageText(item)
+        local label = WheelEntryText(grid, item)
+        if IsEntryHidden(self, grid, item, i) then label = label .. " (hidden)" end
         button:SetText(label)
         if i == self.editIndex then button:LockHighlight() else button:UnlockHighlight() end
         button:Show()
@@ -513,7 +636,7 @@ function mod:RefreshPresetEditor()
 end
 
 function mod:SelectEditorGrid(grid)
-    if grid ~= "messages" and grid ~= "emotes" and grid ~= "actions" then return end
+    if grid ~= "messages" and grid ~= "emotes" and grid ~= "console" and grid ~= "actions" then return end
     if self.editorGrid == grid then return end
     self:CancelQuickChatReset()
     self.editorSelections = self.editorSelections or {}
@@ -528,6 +651,8 @@ function mod:AddPreset(text, emote)
     local entry = MakeMessage(text, emote)
     if not entry then return false end
     table.insert(self.db.presets, entry)
+    local hidden = HiddenEntries(self, "messages")
+    if hidden then hidden[#self.db.presets] = nil end
     if self.editorGrid == "messages" then self.editIndex = #self.db.presets end
     self:RefreshSelection()
     self:RefreshPresetEditor()
@@ -538,6 +663,8 @@ function mod:AddEmote(name, token)
     token = NormalizeEmoteToken(token)
     if not ValidPreset(name) or not token then return false end
     table.insert(self.db.emotes, { name = name, token = token })
+    local hidden = HiddenEntries(self, "emotes")
+    if hidden then hidden[#self.db.emotes] = nil end
     if self.editorGrid == "emotes" then self.editIndex = #self.db.emotes end
     self:RefreshSelection()
     self:RefreshPresetEditor()
@@ -556,7 +683,9 @@ end
 
 function mod:RemoveEmote(index)
     if type(index) ~= "number" or index % 1 ~= 0 or not self.db.emotes[index] then return false end
+    RemoveHiddenEntry(self, "emotes", index, #self.db.emotes)
     table.remove(self.db.emotes, index)
+    self.stickSelection = nil
     self:RefreshSelection()
     self:RefreshPresetEditor()
     return true
@@ -575,7 +704,9 @@ end
 
 function mod:RemovePreset(index)
     if type(index) ~= "number" or index % 1 ~= 0 or not self.db.presets[index] then return false end
+    RemoveHiddenEntry(self, "messages", index, #self.db.presets)
     table.remove(self.db.presets, index)
+    self.stickSelection = nil
     self:RefreshSelection()
     self:RefreshPresetEditor()
     return true
@@ -601,7 +732,7 @@ function mod:MoveSelection(dx, dy)
         self:RefreshSelection()
         return
     end
-    local count = self.activeGrid == "emotes" and #self.db.emotes or #self.db.presets
+    local count = #WheelEntries(self)
     if count == 0 then return end
     if dx ~= 0 then
         local page = math.max(0, math.min(math.floor((count - 1) / wheelSlots), self.firstRow + dx))
@@ -623,15 +754,20 @@ function mod:HandlePadStick(stick, x, y, len)
     if len and len >= 0.3 then
         local angle = atan2(x, y)
         local slot = math.floor((angle / (2 * math.pi) * wheelSlots) + 0.5) % wheelSlots + 1
-        local entries = self.activeGrid == "emotes" and self.db.emotes or self.db.presets
+        local entries = WheelEntries(self)
         local index = self.firstRow * wheelSlots + slot
         if index <= #entries then selected = index end
         self.stickSelection = selected
     else
         local armed = self.stickSelection
         self.stickSelection = nil
+        local action = self.activeGrid == "console" and self.selected and WheelEntries(self)[self.selected]
+        if action and (action.confirm or self.db.sendOnRelease == false)
+            and (not armed or armed == self.selected) then
+            return false
+        end
         if armed and armed == self.selected and self.db.sendOnRelease ~= false
-            and (self.activeGrid == "messages" or self.activeGrid == "emotes") then
+            and (self.activeGrid == "messages" or self.activeGrid == "emotes" or self.activeGrid == "console") then
             self:SendSelected()
             return false
         end
@@ -643,10 +779,63 @@ function mod:HandlePadStick(stick, x, y, len)
     return false
 end
 
+local function RunActivityAction(self, method)
+    local professions = addon:GetModule("m_professions")
+    if not professions or not professions:IsEnabled() or not professions.active then
+        self:Print("Enable m_professions to use activity controls.")
+        return false
+    end
+    if method == "StartActivitySession" then
+        if professions.activitySession then
+            self:Print("An activity session is already running or paused.")
+            return false
+        end
+    elseif not professions.activitySession then
+        self:Print("No activity session is running or paused.")
+        return false
+    end
+    local api = professions[method]
+    if type(api) ~= "function" then
+        self:Print("Activity control is unavailable.")
+        return false
+    end
+    if not pcall(api, professions) then
+        self:Print("Activity control could not be performed.")
+        return false
+    end
+    return true
+end
+
 function mod:SendSelected()
     if not self.enabled or not self.display:IsShown() or not self.selected then return end
     if self.activeGrid == "emotes" then
-        C_ChatInfo.PerformEmote(self.db.emotes[self.selected].token)
+        local entry = WheelEntries(self)[self.selected]
+        if not entry then return end
+        C_ChatInfo.PerformEmote(entry.token)
+    elseif self.activeGrid == "console" then
+        local action = WheelEntries(self)[self.selected]
+        if not action then return end
+        if action and action.activity then
+            if not RunActivityAction(self, action.activity) then return end
+        else
+            local target = action and action.target and _G[action.target]
+            local api = action and (action.target and target and target[action.api]
+                or not action.target and _G[action.api])
+            if type(api) ~= "function" then
+                self:Print("Camera or minimap action is unavailable.")
+                return
+            end
+            local ok
+            if action.target then
+                ok = pcall(api, target, action.value)
+            else
+                ok = pcall(api, action.value)
+            end
+            if not ok then
+                self:Print("Camera or minimap action could not be performed.")
+                return
+            end
+        end
     else
         local channel = self.channelChosen and self.channel or GetChannel()
         local message, emote
@@ -659,7 +848,8 @@ function mod:SendSelected()
                 return
             end
         else
-            local entry = self.db.presets[self.selected]
+            local entry = WheelEntries(self)[self.selected]
+            if not entry then return end
             message, emote = MessageText(entry), MessageEmote(entry)
         end
         C_ChatInfo.SendChatMessage(message, channel, nil, self.recipient)
@@ -674,13 +864,15 @@ end
 function mod:SwitchGrid(direction)
     if not self.enabled or not self.display:IsShown() then return end
     self.stickSelection = nil
-    local grids = { "messages", "emotes", "quests" }
-    local index = self.activeGrid == "emotes" and 2 or self.activeGrid == "quests" and 3 or 1
+    local grids = { "messages", "emotes", "quests", "console" }
+    local index = self.activeGrid == "emotes" and 2 or self.activeGrid == "quests" and 3
+        or self.activeGrid == "console" and 4 or 1
     self.activeGrid = grids[((index - 1 + (direction or 1)) % #grids) + 1]
     self.firstRow, self.selected = 0, nil
-    self.gridLabel:SetText(self.activeGrid == "emotes" and "Messages | [ Emotes ] | Quests"
-        or self.activeGrid == "quests" and "Messages | Emotes | [ Quests ]"
-        or "[ Messages ] | Emotes | Quests")
+    self.gridLabel:SetText(self.activeGrid == "emotes" and "Messages | [ Emotes ] | Quests | Console"
+        or self.activeGrid == "quests" and "Messages | Emotes | [ Quests ] | Console"
+        or self.activeGrid == "console" and "Messages | Emotes | Quests | [ Console ]"
+        or "[ Messages ] | Emotes | Quests | Console")
     if self.activeGrid == "quests" then
         self.questDataRequests = {}
         self:RefreshQuests(false)
@@ -931,7 +1123,7 @@ function mod:ToggleQuickChat()
         self.selected, self.firstRow = nil, 0
         self.activeGrid = "messages"
         self.channel, self.recipient, self.channelChosen, self.targetRecipient = GetChannel(), nil, false, false
-        self.gridLabel:SetText("[ Messages ] | Emotes | Quests")
+        self.gridLabel:SetText("[ Messages ] | Emotes | Quests | Console")
         self:RefreshSelection()
         self:RefreshChannel()
         self.display:Show()
@@ -1052,7 +1244,7 @@ function mod:BuildConfigUI(parent, offset)
     local sendOnRelease = CreateFrame("CheckButton", "m_utilsQuickChatSendOnRelease", parent, "UICheckButtonTemplate")
     sendOnRelease:SetPoint("TOPLEFT", 225, offset)
     sendOnRelease:SetSize(32, 32)
-    _G.m_utilsQuickChatSendOnReleaseText:SetText("Send on release thumbstick")
+    _G.m_utilsQuickChatSendOnReleaseText:SetText("Use on stick release")
     sendOnRelease:SetChecked(self.db.sendOnRelease ~= false)
     sendOnRelease:SetScript("OnClick", function(check)
         self.db.sendOnRelease = check:GetChecked() == true
@@ -1082,6 +1274,11 @@ function mod:BuildConfigUI(parent, offset)
     self.bar8EditorTab:SetPoint("TOPLEFT", 264, offset - 75)
     self.bar8EditorTab:SetText("Action Bar 8")
     self.bar8EditorTab:SetScript("OnClick", function() self:SelectEditorGrid("actions") end)
+    self.consoleEditorTab = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    self.consoleEditorTab:SetSize(110, 26)
+    self.consoleEditorTab:SetPoint("TOPLEFT", 384, offset - 75)
+    self.consoleEditorTab:SetText("Console")
+    self.consoleEditorTab:SetScript("OnClick", function() self:SelectEditorGrid("console") end)
     self.editorScroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
     self.editorScroll:SetPoint("TOPLEFT", 24, offset - 108)
     self.editorScroll:SetSize(parent:GetWidth() - 80, 125)
@@ -1091,6 +1288,17 @@ function mod:BuildConfigUI(parent, offset)
     self.editorButtons = {}
     self.presetPosition = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     self.presetPosition:SetPoint("TOPLEFT", 24, offset - 242)
+    self.showOnWheelCheck = CreateFrame("CheckButton", "m_utilsQuickChatShowOnWheel", parent, "UICheckButtonTemplate")
+    self.showOnWheelCheck:SetSize(24, 24)
+    self.showOnWheelCheck:SetPoint("TOPLEFT", 220, offset - 236)
+    _G.m_utilsQuickChatShowOnWheelText:SetText("Show on wheel")
+    self.showOnWheelCheck:SetScript("OnClick", function(check)
+        self:CancelQuickChatReset()
+        if self.presetStatus then self.presetStatus:SetText("") end
+        if not self:SetEntryVisible(self.editorGrid, self.editIndex, check:GetChecked() == true) then
+            self:RefreshPresetEditor()
+        end
+    end)
 
     self.presetEdit = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
     self.presetEdit:SetSize(370, 28)
@@ -1139,6 +1347,7 @@ function mod:BuildConfigUI(parent, offset)
         button:SetPoint("TOPLEFT", x, offset - 301)
         button:SetText(label)
         button:SetScript("OnClick", function()
+            if self.editorGrid ~= "messages" and self.editorGrid ~= "emotes" then return end
             self:CancelQuickChatReset()
             local ok = callback()
             self.presetStatus:SetText(ok and "" or (self.editorGrid == "emotes"
@@ -1171,13 +1380,13 @@ function mod:BuildConfigUI(parent, offset)
         if not self.resetQuickChatPending then
             self.resetQuickChatPending = true
             button:SetText("Confirm reset")
-            self.presetStatus:SetText("Click Confirm reset to replace all messages and emotes.")
+            self.presetStatus:SetText("Click Confirm reset to restore messages, emotes and their visibility.")
             return
         end
         self.resetQuickChatPending = false
         button:SetText("Reset both grids")
         self:ResetQuickChat()
-        self.presetStatus:SetText("Messages and emotes restored to defaults.")
+        self.presetStatus:SetText("Messages, emotes and their visibility restored to defaults.")
     end)
     self.resetQuickChatButton:SetScript("OnHide", function()
         self:CancelQuickChatReset()
@@ -1190,17 +1399,19 @@ function mod:BuildConfigUI(parent, offset)
     help:SetPoint("TOPLEFT", 24, offset - 364)
     help:SetWidth(parent:GetWidth() - 48)
     help:SetJustifyH("LEFT")
-    help:SetText("Select Messages or Emotes, then select an entry to edit, add or remove. "
+    help:SetText("Select Messages, Emotes or Console, then select an entry to show or hide on the wheel. "
+        .. "Messages and emotes can also be edited, added or removed. "
         .. "Choose an emote from the dropdown or enter a custom token, such as WAVE, DANCE or BYE. "
         .. "A message's emote is optional and may be visible nearby even when you whisper; WoW may block it in combat. "
-        .. "The grids are saved per character. Reset both grids replaces messages and emotes.\n\n"
+        .. "The grids and visibility are saved per character. Reset both grids restores messages and emotes.\n\n"
         .. "Drag the chat icon to an action bar, or click it and then click an action slot. "
         .. "This creates a character macro when needed; existing same-name macros are picked up unchanged. "
         .. "Macro creation and pickup require being out of combat.\n\n"
         .. "For direct gamepad access, assign Open Quick Chat in WoW's key bindings under m_utils Gamepad. "
         .. "For Bar 8 actions, drag the Macro Wheel icon to a gamepad action slot or bind Open Macro Wheel. "
-        .. "L1 and R1 switch between messages, emotes and quests. LT and RT change wheel pages. Tilt the right stick to select. "
-        .. "Release it to send messages and emotes when enabled; A or R3 also uses the selection. "
+        .. "L1 and R1 switch between messages, emotes, quests and local actions. LT and RT change wheel pages. "
+        .. "Tilt the right stick to select. Release it to use messages, emotes and local actions when enabled; "
+        .. "saving a view always requires A or R3. A or R3 also uses other selections. "
         .. "B cancels, and Y cycles chat destinations for messages and quest links. You can also click a choice.\n\n"
         .. "Use Action Bar 8 settings to drag spells, items or macros into the actual bar outside combat.\n\n"
         .. "Quick Chat defaults to raid, party, or say. Y cycles say, party, raid, the current or last "
