@@ -954,11 +954,11 @@ for line in io.lines("m_utils.toc") do
     if path then load(path) end
 end
 assert(perCharacterVariables and accountVariables, "Character settings or shared flight data are not declared")
-assert(#m_utils:GetModules() == 11 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
+assert(#m_utils:GetModules() == 12 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
     and m_utils:GetModule("m_aggro") and m_utils:GetModule("m_stats") and m_utils:GetModule("m_userinterface")
     and m_utils:GetModule("m_flight") and m_utils:GetModule("m_macro") and m_utils:GetModule("m_professions")
     and m_utils:GetModule("m_navigate") and m_utils:GetModule("m_addon_extender")
-    and m_utils:GetModule("m_gamepad"))
+    and m_utils:GetModule("m_gamepad") and m_utils:GetModule("m_taint"))
 assert(not m_utils:GetModule("Example"), "Example template loaded in production")
 -- These behavior tests explicitly exercise saved opt-outs; defaults are
 -- checked separately below without activating APIs before their mocks exist.
@@ -986,6 +986,11 @@ assert(m_utilsConfigTab8.text == "m_professions")
 assert(m_utilsConfigTab9.text == "m_navigate")
 assert(m_utilsConfigTab10.text == "m_addon_extender")
 assert(m_utilsConfigTab11.text == "m_gamepad")
+assert(m_utilsConfigTab12.text == "m_taint")
+assert(loadfile("tests/taint.lua"))({
+    addon = m_utils, mod = m_utils:GetModule("m_taint"), fire = fire,
+    commandKey = commandKey, lastMessageContains = lastMessageContains,
+})
 assert(loadfile("tests/gamepad.lua"))({ mod = m_utils:GetModule("m_gamepad"), addon = m_utils })
 assert(loadfile("tests/gamepad_bar8.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
 assert(loadfile("tests/gamepad_bar8_visual.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
@@ -1223,7 +1228,7 @@ assert(loadfile("tests/navigate.lua"))({
     lastMessageContains = lastMessageContains,
 })
 
--- Every production module opts in by default, but explicit saved opt-outs win.
+-- Diagnostics are opt-in. Explicit saved settings override module defaults.
 frames, m_utilsDB = {}, nil
 for line in io.lines("m_utils.toc") do
     local path = line:match("^%s*(.-%.lua)%s*$")
@@ -1231,8 +1236,9 @@ for line in io.lines("m_utils.toc") do
 end
 fire("ADDON_LOADED", "m_utils")
 for _, mod in ipairs(m_utils:GetModules()) do
-    assert(mod.defaultEnabled and mod.db.enabled, mod.name .. " is not enabled by default")
-    mod.db.enabled = false
+    local expected = mod.name ~= "m_taint"
+    assert(mod.defaultEnabled == expected and mod.db.enabled == expected, mod.name .. " has the wrong default")
+    mod.db.enabled = not expected
 end
 frames = {}
 for line in io.lines("m_utils.toc") do
@@ -1241,7 +1247,7 @@ for line in io.lines("m_utils.toc") do
 end
 fire("ADDON_LOADED", "m_utils")
 for _, mod in ipairs(m_utils:GetModules()) do
-    assert(mod.db.enabled == false, mod.name .. " lost its saved opt-out")
+    assert(mod.db.enabled == (mod.name == "m_taint"), mod.name .. " lost its saved setting")
 end
 
 print = output
