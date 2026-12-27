@@ -24,7 +24,8 @@ m_utils/
     m_flight.lua           <- flight timer with bundled route estimates
     m_navigate.lua         <- saved map/minimap waypoints and removal list
     m_addon_extender.lua   <- opt-in extensions for installed addons
-    m_action_ring.lua      <- rotating fixed-action-bar menu
+    m_gamepad.lua          <- Quick Chat and gamepad, mouse, and keyboard wheels
+    QuickChatBar8.lua      <- secure Action Bar 8 Macro Wheel
     m_macro.lua            <- account/character macro creation
     MacroBuilder.lua       <- gameplay command/condition building blocks
     MacroConsumables.lua   <- managed food/drink/potion selection and updates
@@ -60,33 +61,20 @@ macros, assign a fishing key, or enable Activity auto-start choices.
 Module controls, lists, and editors use the enlarged window's available space.
 This does not resize floating gameplay displays or change their saved positions.
 
-### m_action_ring
+### m_gamepad
 
-Enabled by default, with no keys assigned. In **m_action_ring**, choose a fixed
-12-slot bar and bind distinct **Open / cycle** and **Confirm / use** keys.
-Press the cycle key to open, then press again to advance clockwise, skipping
-empty slots. The ring spins smoothly to bring the selection to the bottom,
-keeping icons upright. Rapid presses continue from the current animation;
-confirming does not wait for the spin to finish. Releasing
-Confirm uses that action-bar slot and closes the ring; Escape cancels.
-Slots and icons are circular, with a subtle gold highlight on the selected action.
+The Macro Wheel replaces `m_action_ring` and uses only Action Bar 8
+(slots 169–180). Move actions from other bars to Bar 8 to use them here.
+Bind **Open Macro Wheel** in WoW's key bindings or drag its macro from settings.
+Up/Down select occupied slots, Left/Right change pages, Enter uses the selection,
+and Escape cancels. Click an icon or page arrow with the mouse. Right stick,
+LT/RT, A/R3, and B retain their gamepad controls. Wheel bindings temporarily
+override their normal bindings. Action use is designed to work in combat.
 
-The cycle key overrides its normal binding while enabled and both keys are set.
-Confirm and Escape override their normal bindings only while the ring is open.
-Closing or disabling restores the original bindings. Avoid keys borrowed by
-other addons, including the fishing key.
-
-The fixed source does not follow main-bar page or stance changes. Bars 1–6
-correspond to slots 1–72: main page 1, main page 2, right side 1, right side 2,
-bottom right, bottom left. Edit the original bar to change its actions.
-Sources **7** and **8** mirror Blizzard action bars 7 and 8, using slots
-157–168 and 169–180 respectively—not the reserved stance pages 7 and 8.
-Spells, items and macros retain their normal restrictions and targeting.
-
-The ring starts centered. Uncheck **Lock ring position** to show a draggable
-preview, then lock it again. Settings and position save per character.
-Configuration, movement and module toggles require being outside combat;
-secure cycling/confirmation are designed to work during combat.
+Quick Chat opens with `/quickchat`, its binding, or its draggable macro. Use
+Q/E to change tabs, Up/Down to select, Left/Right to page or scroll, Enter to
+use, C to change channel, and Escape to close. Mouse buttons and gamepad
+controls also work. Quick Chat consumes keyboard input while open.
 
 ### m_addon_extender
 
@@ -255,22 +243,34 @@ from that point; partial flights are not learned. Disabling stops tracking.
 
 Enabled by default, but never creates macros automatically. Open `/mutils` and
 select **m_macro**. The **Predefined macros** subtab keeps the preset workflow;
-**Macro builder** provides category dropdowns for gameplay commands and conditions. Each subtab
-keeps its own editable draft while switching (drafts are not saved across reloads).
+**Macro builder** provides category dropdowns for gameplay commands and conditions. Both keep
+their editable drafts while switching (drafts are not saved across reloads).
 Choose **Sit**, **Skull**, or **Ping** in **Predefined macros** to preview a preset,
 or type your own name and multiline body. Then click **Add to account** (shared
 across your characters) or **Add to character** (current character only).
 The added macro is placed on your cursor: click an action-bar slot to place it,
 or right-click to cancel placement. Re-adding an identical macro picks up the
 existing macro without creating another copy.
+
+In **Import / Export**, check the installed macros to export, generate the export
+text, then copy it. To import, paste the text, preview it, check the macros you want,
+and click **Import checked macros**. Hover over any row to read its body. Macros
+keep their account or character scope; character macros go to your current character.
+Existing names in the same scope are skipped. Import is unavailable in combat.
+
 Presets are grouped under **Util** (Sit, all eight raid markers, Ping), **Spell**
 (casting and aura presets), **Consumables** (Use item, BestFood, BestDrink,
 BestHpPotion, BestManaPotion, BestHealthstone), and
 **Equipment** (the four bound-equipment presets below), **Pet**, **Camera**, and
 **AddOns**. AddOns includes a layer swap macro for LayerSwap or LayerAnarchy and
-activity session start, stop, and pause/resume macros. Existing layer swap macros
+activity session start, stop, and pause/resume macros. **Enable m_utils** enables
+the addon and reloads the UI; create it before disabling the addon. Existing layer swap macros
 must be edited or recreated to support LayerAnarchy. Activity session macros require
 **m_professions** enabled. Stopping a session archives it.
+Hunters and Paladins also see a category for their class with combination presets
+based on existing character macros. These use English spell names and may need editing
+for your client language, known spells, or preferences. The Hunter Pet Care preset
+revives, calls, or heals a pet according to the macro conditions.
 Each category uses the same compact dropdown style as the builder. Hover an
 entry for its description; selecting it only fills the editable preview.
 **Open WoW macros**, right-aligned beside the module heading, opens Blizzard's

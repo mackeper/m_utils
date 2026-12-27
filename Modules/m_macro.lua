@@ -125,6 +125,26 @@ local presets = {
         body = '/run m_utils:GetModule("m_professions"):EndActivitySession()' },
     { name = "Activity Pause", description = "Pauses or resumes the current activity session.",
         body = '/run m_utils:GetModule("m_professions"):ToggleActivityPause()' },
+    { name = "Pet Care", description = "Revives a dead pet, calls an absent pet, or casts Mend Pet on an active pet.",
+        body = "#showtooltip\n/cast [@pet,dead] Revive Pet; [nopet] Call Pet; Mend Pet" },
+    { name = "Raptor Strike", description = "Starts attacking and attempts Mongoose Bite, then Raptor Strike.",
+        body = "#showtooltip Raptor Strike\n/startattack\n/cast Mongoose Bite\n/cast Raptor Strike" },
+    { name = "Arcane Shot", description = "Orders an idle pet to attack, starts attacking, and casts Arcane Shot.",
+        body = "#showtooltip\n/petattack [@pettarget,noexists]\n/startattack\n/cast Arcane Shot" },
+    { name = "Aimed Shot", description = "Starts attacking and casts Aimed Shot.",
+        body = "#showtooltip\n/startattack\n/cast Aimed Shot" },
+    { name = "Protection", description = "Stops casting, then uses Blessing of Protection on a friendly mouseover or target, otherwise Divine Protection.",
+        body = "#showtooltip\n/stopcasting\n/cast [@mouseover,help,nodead][help,nodead] Blessing of Protection; Divine Protection" },
+    { name = "Buff self", description = "Cycles self buffs; the sequence resets on target change or after leaving combat.",
+        body = "#showtooltip\n/castsequence [@player] reset=target/combat Blessing of Might, !Devotion Aura, Righteous Fury, nop" },
+    { name = "Judgement", description = "Stops casting and judges a hostile mouseover or target.",
+        body = "#showtooltip Judgement\n/stopcasting\n/cast [@mouseover,harm,nodead][harm,nodead] Judgement" },
+    { name = "Lay on Hands", description = "Stops casting and uses Lay on Hands on a friendly mouseover or normal target.",
+        body = "#showtooltip\n/stopcasting\n/cast [@mouseover,help,nodead][] Lay on Hands" },
+    { name = "Seal", description = "Casts Seal of the Crusader with Shift, Seal of Fury with Ctrl, or Seal of Righteousness otherwise.",
+        body = "#showtooltip\n/cast [mod:shift] Seal of the Crusader; [mod:ctrl] Seal of Fury; Seal of Righteousness" },
+    { name = "Enable m_utils", description = "Enables the m_utils addon and reloads the UI.",
+        body = '/run C_AddOns.EnableAddOn("m_utils")\n/reload' },
 }
 
 local presetGroups = {
@@ -134,33 +154,40 @@ local presetGroups = {
     { name = "Equipment", presets = { 13, 14, 15, 16 } },
     { name = "Pet", presets = { 20, 21, 22, 23, 24, 25, 26, 27, 38, 39 } },
     { name = "Camera", presets = { 28, 29, 30, 31, 32, 33, 34 } },
-    { name = "AddOns", presets = { 47, 48, 49, 50 } },
+    { name = "AddOns", presets = { 47, 48, 49, 50, 60 } },
 }
 
-function mod:AddMacro(scope, name, body, iconPath)
-    if not self.enabled then return nil, "Enable m_macro first." end
-    if scope ~= "account" and scope ~= "character" then
-        return nil, "Choose account or character."
-    end
-    name = type(name) == "string" and name:match("^%s*(.-)%s*$") or ""
-    local nameLength = strlenutf8 and strlenutf8(name) or #name
-    if name == "" or nameLength > 16 or name:find("%c") then
-        return nil, "Macro names must contain 1-16 characters and no line breaks."
-    end
-    if type(body) ~= "string" or not body:find("%S") then
-        return nil, "Enter a macro body."
-    end
-    if #body > 255 then return nil, "Macro bodies cannot exceed 255 bytes." end
-    if InCombatLockdown() then return nil, "Cannot create macros in combat. Try again afterward." end
+local classPresets = {
+    HUNTER = { 51, 52, 53, 54 },
+    PALADIN = { 55, 56, 57, 58, 59 },
+}
 
-    local icon = iconPath and GetFileIDFromPath(iconPath)
+function mod:GetExistingMacros()
+    local macros = {}
+    local accountLimit = MAX_ACCOUNT_MACROS or 120
+    for index = 1, accountLimit + (MAX_CHARACTER_MACROS or 18) do
+        local name, icon, body = GetMacroInfo(index)
+        if name then
+            local isAccount = index <= accountLimit
+            local slot = isAccount and index or index - accountLimit
+            macros[#macros + 1] = {
+                index = index, name = name, icon = icon, body = body or "",
+                scope = isAccount and "account" or "character",
+                label = (isAccount and "Account " or "Character ") .. slot .. ": " .. name,
+            }
+        end
+    end
+    return macros
+end
+
+local function CreateScopedMacro(scope, name, body, icon, reuseExisting)
     local accountLimit = MAX_ACCOUNT_MACROS or 120
     local limit = scope == "account" and accountLimit or (MAX_CHARACTER_MACROS or 18)
     local offset = scope == "account" and 0 or accountLimit
     for index = offset + 1, offset + limit do
         local existingName, existingIcon, existingBody = GetMacroInfo(index)
         if existingName == name then
-            if existingBody == body then
+            if reuseExisting and existingBody == body then
                 if icon and existingIcon == 134400 then EditMacro(index, nil, icon) end
                 return index, name .. " already exists in " .. scope .. " macros."
             end
@@ -179,6 +206,46 @@ function mod:AddMacro(scope, name, body, iconPath)
         return nil, "Unable to create macro. Check available slots and try again."
     end
     return index, "Added " .. name .. " to " .. scope .. " macros."
+end
+
+function mod:AddMacro(scope, name, body, iconPath)
+    if not self.enabled then return nil, "Enable m_macro first." end
+    if scope ~= "account" and scope ~= "character" then
+        return nil, "Choose account or character."
+    end
+    name = type(name) == "string" and name:match("^%s*(.-)%s*$") or ""
+    local nameLength = strlenutf8 and strlenutf8(name) or #name
+    if name == "" or nameLength > 16 or name:find("%c") then
+        return nil, "Macro names must contain 1-16 characters and no line breaks."
+    end
+    if type(body) ~= "string" or not body:find("%S") then
+        return nil, "Enter a macro body."
+    end
+    if #body > 255 then return nil, "Macro bodies cannot exceed 255 bytes." end
+    if InCombatLockdown() then return nil, "Cannot create macros in combat. Try again afterward." end
+
+    local icon = iconPath and GetFileIDFromPath(iconPath)
+    return CreateScopedMacro(scope, name, body, icon, true)
+end
+
+function mod:ImportMacros(macros)
+    if not self.enabled then return nil, "Enable m_macro first." end
+    if InCombatLockdown() then return nil, "Cannot import macros in combat. Try again afterward." end
+
+    local added, failures = {}, {}
+    for _, macro in ipairs(macros) do
+        local index, message = CreateScopedMacro(macro.scope, macro.name, macro.body, macro.icon, false)
+        if index then
+            added[macro] = true
+        else
+            failures[#failures + 1] = message
+        end
+    end
+    if next(added) then
+        self:RefreshConsumableMacros()
+        self:RefreshEquipmentMacros()
+    end
+    return added, failures
 end
 
 function mod:SaveExistingMacro(snapshot, draftName, draftBody)
@@ -274,10 +341,18 @@ function mod:BuildConfigUI(parent, offset)
     builderTab:SetPoint("TOPLEFT", 236, offset)
     builderTab:SetSize(204, 28)
     builderTab:SetText("Macro builder")
+    local transferTab = CreateFrame("Button", "m_utilsMacroTransferTab", page, "UIPanelButtonTemplate")
+    transferTab:SetPoint("TOPLEFT", 448, offset)
+    transferTab:SetSize(204, 28)
+    transferTab:SetText("Import / Export")
     local contentOffset = offset - 38
     offset = contentOffset
 
-    local categoryHeight = math.ceil(#presetGroups / 2) * 40
+    local groups = {}
+    for _, group in ipairs(presetGroups) do groups[#groups + 1] = group end
+    local className, class = UnitClass("player")
+    if classPresets[class] then groups[#groups + 1] = { name = className, presets = classPresets[class] } end
+    local categoryHeight = math.ceil(#groups / 2) * 40
     local presetHeight = 28 + categoryHeight
     local width = page:GetWidth() - 30
     local inputWidth = width - 52
@@ -396,7 +471,7 @@ function mod:BuildConfigUI(parent, offset)
         for _, list in ipairs(presetLists) do list:Hide() end
     end
     settingsScroll:HookScript("OnHide", HidePresetLists)
-    for groupIndex, group in ipairs(presetGroups) do
+    for groupIndex, group in ipairs(groups) do
         local category = CreateFrame("Button", "m_utilsMacroPresetCategory" .. groupIndex,
             categories, "UIPanelButtonTemplate")
         category:SetPoint("TOPLEFT", (groupIndex - 1) % 2 * (buttonWidth + 12),
@@ -462,21 +537,26 @@ function mod:BuildConfigUI(parent, offset)
     body:SetText("")
 
     local builder = self:BuildMacroBuilderUI(page, contentOffset)
-    local function SelectBuilder(selected)
+    local transfer = self:BuildMacroTransferUI(page, contentOffset)
+    local tabs = {
+        { button = predefinedTab, content = settingsScroll },
+        { button = builderTab, content = builder },
+        { button = transferTab, content = transfer },
+    }
+    local function SelectTab(selected)
         finder:Hide()
-        if selected then
-            settingsScroll:Hide()
-            predefinedTab:UnlockHighlight()
-            builder:Show()
-            builderTab:LockHighlight()
-        else
-            builder:Hide()
-            builderTab:UnlockHighlight()
-            settingsScroll:Show()
-            predefinedTab:LockHighlight()
+        for _, tab in ipairs(tabs) do
+            if tab == selected then
+                tab.content:Show()
+                tab.button:LockHighlight()
+            else
+                tab.content:Hide()
+                tab.button:UnlockHighlight()
+            end
         end
     end
-    predefinedTab:SetScript("OnClick", function() SelectBuilder(false) end)
-    builderTab:SetScript("OnClick", function() SelectBuilder(true) end)
-    SelectBuilder(false)
+    for _, tab in ipairs(tabs) do
+        tab.button:SetScript("OnClick", function() SelectTab(tab) end)
+    end
+    SelectTab(tabs[1])
 end

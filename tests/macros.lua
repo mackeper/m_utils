@@ -335,7 +335,7 @@ local expectedGroups = {
         "petfollow", "petstay", "petdefensive", "petmouseover", "Spell (pet attack)",
         "Spell (pet attack, mouseover)" } },
     { "Camera", { "View 1", "View 2", "View 3", "View 4", "View 5", "Zoom in", "Zoom out" } },
-    { "AddOns", { "Layer Swap", "Activity Start", "Activity Stop", "Activity Pause" } },
+    { "AddOns", { "Layer Swap", "Activity Start", "Activity Stop", "Activity Pause", "Enable m_utils" } },
 }
 local menuWrites, menuPickups = writes, pickups
 local menuName, menuBody = m_utilsMacroName:GetText(), m_utilsMacroBody:GetText()
@@ -409,6 +409,7 @@ do
         { "Activity Start", '/run m_utils:GetModule("m_professions"):StartActivitySession()' },
         { "Activity Stop", '/run m_utils:GetModule("m_professions"):EndActivitySession()' },
         { "Activity Pause", '/run m_utils:GetModule("m_professions"):ToggleActivityPause()' },
+        { "Enable m_utils", '/run C_AddOns.EnableAddOn("m_utils")\n/reload' },
     }
     for _, case in ipairs(cases) do
         account, character = {}, {}

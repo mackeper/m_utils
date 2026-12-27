@@ -20,6 +20,7 @@ Modules/FlightTimes.lua
 Modules/m_flight.lua
 Modules/m_macro.lua
 Modules/MacroBuilder.lua
+Modules/MacroTransfer.lua
 Modules/MacroConsumables.lua
 Modules/MacroEquipment.lua
 Modules/m_professions.lua
@@ -29,6 +30,5 @@ Modules/ActivityTracking.lua
 Modules/ActivityHistory.lua
 Modules/m_navigate.lua
 Modules/m_addon_extender.lua
-Modules/m_action_ring.lua
 Modules/m_gamepad.lua
 Modules/QuickChatBar8.lua

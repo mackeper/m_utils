@@ -79,11 +79,14 @@ end
 function mod:RefreshChannel()
     if self.activeGrid == "emotes" then
         self.channelLabel:SetText("Emotes use your current target")
+        if self.channelButton then self.channelButton:Hide() end
         return
     elseif self.activeGrid == "console" then
         self.channelLabel:SetText("Local actions")
+        if self.channelButton then self.channelButton:Hide() end
         return
     end
+    if self.channelButton then self.channelButton:Show() end
     local text = self.channel
     if self.recipient then
         text = "Whisper: " .. self.recipient .. (self.targetRecipient and " (target)" or "")
@@ -372,7 +375,8 @@ function mod:RefreshSelection()
         self.wheelHighlight:Hide()
         self.wheelCenter:Hide()
         self.wheelDetail:Hide()
-        self.hint:SetText("L1 / R1: tab   D-pad: select / scroll   A / R3: use   B: back   Y: chat")
+        self.hint:SetText("L1/R1 or Q/E: tab   Y/C: chat\n"
+            .. "D-pad / arrows: select / scroll\nA/R3/Enter: use   B/Esc: close")
         self.questObjectivesHeading:Show()
         self.questObjectivesScroll:Show()
         local count = #self.quests
@@ -422,13 +426,10 @@ function mod:RefreshSelection()
     self.wheelFooter:Show()
     self.wheelCenter:Show()
     self.wheelDetail:Show()
-    self.hint:SetText(self.activeGrid == "console"
-        and (self.db.sendOnRelease ~= false
-            and "L1 / R1: tab   Stick: select / release   LT / RT: page   A / R3: use   B: back"
-            or "L1 / R1: tab   Stick: select   LT / RT: page   A / R3: use   B: back")
-        or self.db.sendOnRelease ~= false
-        and "L1 / R1: tab   Stick: select / release to send   LT / RT: page   A / R3: use   B: back"
-        or "L1 / R1: tab   Right stick: select   LT / RT: page   A / R3: use   B: back   Y: chat")
+    self.hint:SetText("L1/R1 or Q/E: tab"
+        .. (self.activeGrid ~= "console" and self.activeGrid ~= "emotes" and "   Y/C: chat" or "")
+        .. "\n" .. (self.db.sendOnRelease ~= false and "Stick: select/release" or "Stick: select")
+        .. "   LT/RT: page\nArrows: navigate A/R3/Enter: use B/Esc: close")
     self.questObjectivesHeading:Hide()
     self.questObjectivesScroll:Hide()
     for _, button in ipairs(self.questButtons) do button:Hide(); button:UnlockHighlight() end
@@ -460,7 +461,7 @@ function mod:RefreshSelection()
     local selectedText = selected and WheelEntryText(self.activeGrid, selected) or ""
     self.wheelCenter:SetText(selectedText)
     self.wheelDetail:SetText(self.activeGrid == "console" and selected and selected.confirm
-        and (selectedText .. " — press A / R3 to save") or selectedText)
+        and (selectedText .. " — press A / R3 / Enter or click to save") or selectedText)
     if selected then
         local slot = self.selected - self.firstRow * wheelSlots
         local x, y = self:GetWheelPosition(slot)
@@ -761,6 +762,7 @@ function mod:HandlePadStick(stick, x, y, len)
     else
         local armed = self.stickSelection
         self.stickSelection = nil
+        if not armed then return false end
         local action = self.activeGrid == "console" and self.selected and WheelEntries(self)[self.selected]
         if action and (action.confirm or self.db.sendOnRelease == false)
             and (not armed or armed == self.selected) then
@@ -899,6 +901,19 @@ function mod:HandlePadButton(button)
     return false
 end
 
+function mod:HandleKeyboard(key)
+    if not self.enabled or not self.display:IsShown() then return end
+    if key == "UP" then self:MoveSelection(0, -1)
+    elseif key == "DOWN" then self:MoveSelection(0, 1)
+    elseif key == "LEFT" then self:MoveSelection(-1, 0)
+    elseif key == "RIGHT" then self:MoveSelection(1, 0)
+    elseif key == "Q" then self:SwitchGrid(-1)
+    elseif key == "E" then self:SwitchGrid(1)
+    elseif key == "C" then self:CycleChannel()
+    elseif key == "ENTER" then self:SendSelected()
+    elseif key == "ESCAPE" then self.display:Hide() end
+end
+
 function mod:CreateWheelStickReceiver(display, blocksCamera, onStick)
     local receiver = CreateFrame("Frame", nil, display)
     if not receiver.EnableGamePadStick or not receiver.SetPropagateKeyboardInput then return end
@@ -972,8 +987,18 @@ function mod:CreateDisplay()
     end)
     if not InCombatLockdown() then
         if frame.EnableGamePadButton then frame:EnableGamePadButton(true); self.padEnabled = true end
+        if frame.EnableKeyboard and frame.SetPropagateKeyboardInput then
+            frame:EnableKeyboard(true)
+            frame:SetPropagateKeyboardInput(false)
+        end
     end
     frame:SetScript("OnGamePadButtonDown", function(_, button) return self:HandlePadButton(button) end)
+    frame:SetScript("OnKeyDown", function(_, key)
+        if key ~= "ENTER" and key ~= "ESCAPE" then self:HandleKeyboard(key) end
+    end)
+    frame:SetScript("OnKeyUp", function(_, key)
+        if key == "ENTER" or key == "ESCAPE" then self:HandleKeyboard(key) end
+    end)
     table.insert(UISpecialFrames, "m_utilsQuickChatFrame")
 
     self.wheelBackground = frame:CreateTexture(nil, "BACKGROUND")
@@ -1022,9 +1047,18 @@ function mod:CreateDisplay()
     self.channelLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     self:EnlargeWheelText(self.channelLabel)
     self.channelLabel:SetPoint("TOP", 0, -59)
+    local channelButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    channelButton:SetSize(80, 22)
+    channelButton:SetPoint("TOPRIGHT", -20, -60)
+    channelButton:SetText("Channel")
+    channelButton:SetScript("OnClick", function() self:CycleChannel() end)
+    self.channelButton = channelButton
     self.hint = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     self:EnlargeWheelText(self.hint)
-    self.hint:SetPoint("BOTTOM", 0, 16)
+    self.hint:SetPoint("BOTTOM", 0, 8)
+    self.hint:SetWidth(310)
+    self.hint:SetJustifyH("CENTER")
+    self.hint:SetWordWrap(true)
     self.emptyLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     self:EnlargeWheelText(self.emptyLabel)
     self.emptyLabel:SetPoint("TOP", 0, -140)
@@ -1032,7 +1066,7 @@ function mod:CreateDisplay()
     self.questObjectivesHeading = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     self:EnlargeWheelText(self.questObjectivesHeading)
     self.questObjectivesHeading:SetPoint("TOPLEFT", 25, -220)
-    self.questObjectivesHeading:SetText("Objectives (D-pad left/right to scroll)")
+    self.questObjectivesHeading:SetText("Objectives (D-pad / Left / Right to scroll)")
     self.questObjectivesScroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
     self.questObjectivesScroll:SetPoint("TOPLEFT", 25, -242)
     self.questObjectivesScroll:SetSize(385, 100)
@@ -1050,7 +1084,7 @@ function mod:CreateDisplay()
     self.questObjectivesScroll:Hide()
     self.positionLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     self:EnlargeWheelText(self.positionLabel)
-    self.positionLabel:SetPoint("BOTTOM", 0, 34)
+    self.positionLabel:SetPoint("BOTTOM", 0, 52)
     self.previousPage = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     self.previousPage:SetSize(42, 24)
     self.previousPage:SetPoint("BOTTOMLEFT", 20, 12)

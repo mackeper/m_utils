@@ -275,26 +275,10 @@ function mod:BuildMacroBuilderUI(page, offset)
         SetMode("editing")
         SetStatus("Slot " .. slot .. ".")
     end
-    local function ExistingMacros()
-        local macros = {}
-        local accountLimit = MAX_ACCOUNT_MACROS or 120
-        for index = 1, accountLimit + (MAX_CHARACTER_MACROS or 18) do
-            local macroName, icon, macroBody = GetMacroInfo(index)
-            if macroName then
-                local scope = index <= accountLimit and "Account" or "Character"
-                local slot = index <= accountLimit and index or index - accountLimit
-                macros[#macros + 1] = {
-                    index = index, name = macroName, icon = icon, body = macroBody or "",
-                    label = scope .. " " .. slot .. ": " .. macroName,
-                }
-            end
-        end
-        return macros
-    end
     picker:SetupMenu(function(_, root)
         root:SetScrollMode(260)
         local capturedRevision = revision
-        local macros = ExistingMacros()
+        local macros = self:GetExistingMacros()
         for _, snapshot in ipairs(macros) do
             local label = "|T" .. tostring(snapshot.icon or 134400) .. ":16:16|t " .. snapshot.label
             root:CreateButton(label, function() SelectExisting(snapshot, capturedRevision) end)
@@ -330,7 +314,7 @@ function mod:BuildMacroBuilderUI(page, offset)
     gridToggle:SetScript("OnClick", function()
         if mode ~= "creating" then return end
         if grid:IsShown() then grid:Hide(); return end
-        local macros, capturedRevision = ExistingMacros(), revision
+        local macros, capturedRevision = self:GetExistingMacros(), revision
         local columns = math.max(1, math.floor(gridScroll:GetWidth() / 44))
         for i, button in ipairs(gridButtons) do button:Hide() end
         for i, snapshot in ipairs(macros) do

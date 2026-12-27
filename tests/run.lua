@@ -4,7 +4,8 @@ local messages, frames = {}, {}
 print = function(message) messages[#messages + 1] = tostring(message) end
 SlashCmdList = {}
 UISpecialFrames = {}
-UIParent = { GetCenter = function() return 960, 540 end, GetEffectiveScale = function() return 1 end }
+UIParent = { GetCenter = function() return 960, 540 end, GetEffectiveScale = function() return 1 end,
+    GetWidth = function() return 1920 end, GetHeight = function() return 1080 end }
 GetMacroInfo = function() end
 InCombatLockdown = function() return false end
 ClearOverrideBindings = function(frame) frame.bindings = {} end
@@ -149,16 +150,18 @@ GetRealZoneText = function() return "Elwynn Forest" end
 function Frame:GetFont() return self.fontFile or "Fonts\\FRIZQT__.TTF", self.textHeight or 12, self.fontFlags or "" end
 function Frame:SetFont(file, size, flags) self.fontFile, self.textHeight, self.fontFlags = file, size, flags end
 function Frame:SetTextColor(r, g, b, a) self.textColor = { r, g, b, a } end
-function Frame:CreateFontString()
+function Frame:CreateFontString(name)
     local font = setmetatable({}, Frame)
     self.fonts[#self.fonts + 1] = font
+    if name then _G[name] = font end
     return font
 end
 local function noop() end
 for _, name in ipairs({ "RegisterForDrag", "SetBackdropColor",
     "SetBackdropBorderColor", "SetAllPoints", "ClearAllPoints",
     "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetFrameStrata", "SetWordWrap",
-    "RegisterForClicks", "SetHighlightTexture" }) do
+    "RegisterForClicks", "SetHighlightTexture", "SetHitRectInsets", "SetMaxBytes",
+    "HighlightText", "SetColorTexture" }) do
     Frame[name] = noop
 end
 
@@ -951,11 +954,11 @@ for line in io.lines("m_utils.toc") do
     if path then load(path) end
 end
 assert(perCharacterVariables and accountVariables, "Character settings or shared flight data are not declared")
-assert(#m_utils:GetModules() == 12 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
+assert(#m_utils:GetModules() == 11 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
     and m_utils:GetModule("m_aggro") and m_utils:GetModule("m_stats") and m_utils:GetModule("m_userinterface")
     and m_utils:GetModule("m_flight") and m_utils:GetModule("m_macro") and m_utils:GetModule("m_professions")
     and m_utils:GetModule("m_navigate") and m_utils:GetModule("m_addon_extender")
-    and m_utils:GetModule("m_action_ring") and m_utils:GetModule("m_gamepad"))
+    and m_utils:GetModule("m_gamepad"))
 assert(not m_utils:GetModule("Example"), "Example template loaded in production")
 -- These behavior tests explicitly exercise saved opt-outs; defaults are
 -- checked separately below without activating APIs before their mocks exist.
@@ -982,10 +985,11 @@ assert(m_utilsConfigTab7.text == "m_macro")
 assert(m_utilsConfigTab8.text == "m_professions")
 assert(m_utilsConfigTab9.text == "m_navigate")
 assert(m_utilsConfigTab10.text == "m_addon_extender")
-assert(m_utilsConfigTab11.text == "m_action_ring")
-assert(m_utilsConfigTab12.text == "m_gamepad")
+assert(m_utilsConfigTab11.text == "m_gamepad")
 assert(loadfile("tests/gamepad.lua"))({ mod = m_utils:GetModule("m_gamepad"), addon = m_utils })
 assert(loadfile("tests/gamepad_bar8.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
+assert(loadfile("tests/gamepad_bar8_visual.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
+assert(loadfile("tests/quickchat_keyboard.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
 assert(loadfile("tests/addon_extender.lua"))({
     addon = m_utils, mod = m_utils:GetModule("m_addon_extender"), fire = fire,
 })
@@ -1162,6 +1166,7 @@ local function reloadMacros(db)
     load("Config.lua")
     load("Modules/m_macro.lua")
     load("Modules/MacroBuilder.lua")
+    load("Modules/MacroTransfer.lua")
     load("Modules/MacroConsumables.lua")
     load("Modules/MacroEquipment.lua")
     fire("ADDON_LOADED", "m_utils")
@@ -1174,6 +1179,8 @@ assert(loadfile("tests/macros.lua"))({
     lastMessageContains = lastMessageContains, frames = function() return frames end,
     selectPreset = selectPreset, presetMenu = presetMenu, fire = fire,
 })
+assert(loadfile("tests/macro_classes.lua"))({ reload = reloadMacros })
+assert(loadfile("tests/macro_transfer.lua"))({ reload = reloadMacros })
 assert(loadfile("tests/macro_consumables.lua"))({
     reload = reloadMacros, fire = fire, lastMessageContains = lastMessageContains,
     selectPreset = selectPreset,
@@ -1216,17 +1223,6 @@ assert(loadfile("tests/navigate.lua"))({
     lastMessageContains = lastMessageContains,
 })
 
-local function reloadActionRing(db)
-    frames, m_utilsDB = {}, db or { version = 1, modules = {} }
-    load("Core.lua")
-    load("Config.lua")
-    load("Modules/m_action_ring.lua")
-    fire("ADDON_LOADED", "m_utils")
-    fire("PLAYER_LOGIN")
-    return m_utils:GetModule("m_action_ring"), m_utils
-end
-assert(loadfile("tests/action_ring.lua"))({ reload = reloadActionRing, fire = fire })
-
 -- Every production module opts in by default, but explicit saved opt-outs win.
 frames, m_utilsDB = {}, nil
 for line in io.lines("m_utils.toc") do
@@ -1249,4 +1245,4 @@ for _, mod in ipairs(m_utils:GetModules()) do
 end
 
 print = output
-print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, party buffs, presets, Blizzard discovery, conditions, minimap icon, party aggro, stats, frames, flight timer, macros, macro builder, best food/drink/potions, bound equipment, one-button fishing, activity sessions/history, navigation waypoints, LayerSwap auto-accept, and action ring")
+print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, party buffs, presets, Blizzard discovery, conditions, minimap icon, party aggro, stats, frames, flight timer, macros, macro builder, best food/drink/potions, bound equipment, one-button fishing, activity sessions/history, navigation waypoints, and LayerSwap auto-accept")

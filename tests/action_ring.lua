@@ -1,5 +1,5 @@
 local test = ...
-for _, name in ipairs({ "ActionRingCircle", "ActionRingOutline", "ActionRingGlow" }) do
+for _, name in ipairs({ "ActionRingCircle", "ActionRingOutline", "ActionRingGlow", "ActionRingArrow" }) do
     local file = assert(io.open("Textures/" .. name .. ".tga", "rb"))
     local data = file:read("*a")
     file:close()
@@ -53,6 +53,16 @@ local function Attach(mod)
     end
     GuardAttributes(owner)
     GuardAttributes(mod.action)
+    for _, button in ipairs(mod.mouseButtons) do
+        GuardAttributes(button)
+        for _, method in ipairs({ "SetPoint", "ClearAllPoints", "Show", "Hide" }) do
+            local original = button[method]
+            button[method] = function(self, ...)
+                assert(not combat or secure, "Insecure mouse target " .. method .. " in combat")
+                return original(self, ...)
+            end
+        end
+    end
     owner.ClearBinding = function(self, key)
         assert(secure and key)
         self.bindings[key] = nil
@@ -66,7 +76,25 @@ local function Attach(mod)
     owner.CallMethod = function(self, name)
         self[name](self)
     end
-    return function(key, down)
+    local function click(position, buttonName)
+        local target = mod.mouseButtons[position]
+        if not target:IsShown() then return false end
+        buttonName = buttonName or "LeftButton"
+        local wrapper = target.secureWrap
+        secure = true
+        for _, down in ipairs({ true, false }) do
+            local allow, message = snippet(wrapper.pre, target, buttonName, down, owner)
+            if allow ~= false then
+                if target:GetAttribute("type") == "action" then
+                    executions[#executions + 1] = target:GetAttribute("action")
+                end
+                if message ~= nil then snippet(wrapper.post, target, buttonName, down, owner) end
+            end
+        end
+        secure = false
+        return true
+    end
+    local function press(key, down)
         if down == nil then down = true end
         local binding = owner.bindings[key]
         if not binding then return false end
@@ -111,6 +139,7 @@ local function Attach(mod)
         end
         return true
     end
+    return press, click
 end
 
 local mod, addon = test.reload()
@@ -120,10 +149,10 @@ assert(not mod.display:IsShown() and next(mod.owner.bindings) == nil)
 assert(not mod:SetBar(0) and not mod:SetBar(9) and not mod:SetBar(1.5) and not mod:SetBar("1"))
 assert(not mod:SetKey("other", "F1") and not mod:SetKey("cycleKey", "ESCAPE"))
 assert(mod:SetKey("cycleKey", "F8"))
-assert(next(mod.owner.bindings) == nil, "Partial configuration activated a binding")
+assert(mod.owner.bindings.F8, "Cycle-only configuration did not activate")
 assert(not mod:SetKey("confirmKey", "F8"))
 assert(mod:SetKey("confirmKey", "F9"))
-local press = Attach(mod)
+local press, click = Attach(mod)
 assert(mod.owner.bindings.F8 and not mod.owner.bindings.F9)
 assert(not press("F9") and #executions == 0)
 assert(press("F8") and mod.owner:GetAttribute("selected") == 2)
@@ -135,36 +164,31 @@ for _, icon in ipairs(mod.icons) do
     assert(icon.mask.textureID == "Interface\\AddOns\\m_utils\\Textures\\ActionRingCircle")
     assert(icon.background.textureID == "Interface\\AddOns\\m_utils\\Textures\\ActionRingCircle")
     assert(icon.outline.textureID == "Interface\\AddOns\\m_utils\\Textures\\ActionRingOutline")
-    assert(icon.glow.width == 48 and icon.glow.height == 48, "Selection glow is oversized")
+    assert(icon.width == 48 and icon.height == 48 and icon.glow.width == 57.6 and icon.glow.height == 57.6,
+        "Icon and glow were not scaled")
 end
+assert(mod.display.width == 372 and mod.display.height == 372)
+assert(mod.display.arrow.textureID == "Interface\\AddOns\\m_utils\\Textures\\ActionRingArrow")
+assert(mod.display.arrow.width == 48 and mod.display.arrow.height == 48)
 assert(mod.icons[2].glow.alpha == 0.65 and mod.icons[2].highlight.alpha == 0.12)
 assert(mod.icons[1].glow.alpha == 0 and mod.icons[1].highlight.alpha == 0)
-assert(math.abs(mod.icons[2].point[4]) < 0.001 and mod.icons[2].point[5] == -112)
+local iconX, iconY = mod.icons[2].point[4], mod.icons[2].point[5]
+assert(math.abs(iconX + 67.2) < 0.001 and math.abs(iconY + 134.4 * math.sqrt(3) / 2) < 0.001)
+assert(math.abs(mod.display.arrow.rotation + math.pi / 6) < 0.001)
 assert(press("F8", false) and mod.owner:GetAttribute("selected") == 2, "Key-up cycled twice")
 press("F8")
 assert(mod.owner:GetAttribute("selected") == 5)
 assert(mod.icons[5].glow.alpha == 0.65 and mod.icons[2].glow.alpha == 0,
-    "Highlight did not follow selection during spin")
-assert(mod.rotation == 2 and mod.rotationElapsed == 0, "Selection snapped instead of starting a spin")
-mod.display.scripts.OnUpdate(mod.display, 0.08)
-assert(mod.rotation > 2 and mod.rotation < 5, "Spin did not interpolate")
-local midX, midY = mod.icons[5].point[4], mod.icons[5].point[5]
-assert(math.abs(math.sqrt(midX * midX + midY * midY) - 112) < 0.001,
-    "Animated icon left the circle")
-mod.display.scripts.OnUpdate(mod.display, 0.08)
-assert(math.abs(mod.icons[5].point[4]) < 0.001 and mod.icons[5].point[5] == -112)
-assert(mod.rotationElapsed == nil and mod.rotation == 5)
+    "Highlight did not follow selection")
+assert(math.abs(mod.display.arrow.rotation + 4 * math.pi / 6) < 0.001
+    and mod.icons[2].point[4] == iconX and mod.icons[2].point[5] == iconY,
+    "Arrow did not move or icons moved during cycling")
 press("F8")
 assert(mod.owner:GetAttribute("selected") == 12)
-mod.display.scripts.OnUpdate(mod.display, 0.04)
-local interrupted = mod.rotation
 press("F8")
 assert(mod.owner:GetAttribute("selected") == 2, "Cycle did not wrap")
-assert(mod.rotation == interrupted and mod.rotationTarget == 14,
-    "Rapid cycling jumped or spun backward at the wrap")
-mod.display.scripts.OnUpdate(mod.display, 0.16)
-assert(mod.rotation == 2 and mod.rotationTarget == 2 and mod.rotationElapsed == nil)
-assert(math.abs(mod.icons[2].point[4]) < 0.001 and mod.icons[2].point[5] == -112)
+assert(math.abs(mod.display.arrow.rotation + math.pi / 6) < 0.001
+    and mod.icons[2].point[4] == iconX and mod.icons[2].point[5] == iconY)
 assert(mod.action:GetAttribute("useOnKeyDown") == false)
 assert(snippet(mod.action.secureWrap.pre, mod.action, "LeftButton", true, mod.owner) == false,
     "Confirm did not wait for release")
@@ -183,11 +207,11 @@ test.fire("PLAYER_REGEN_DISABLED")
 press("F8")
 press("F8")
 assert(mod.owner:GetAttribute("selected") == 5)
-assert(mod.rotationElapsed == 0, "Combat cycle did not start a visual spin")
+assert(math.abs(mod.display.arrow.rotation + 4 * math.pi / 6) < 0.001,
+    "Combat cycle did not update the arrow")
 press("F9")
 assert(executions[2] == 5, "Combat confirm did not use the item slot")
-assert(mod.rotationElapsed == nil and not mod.display:IsShown(),
-    "Confirm during animation left a stale spin")
+assert(not mod.display:IsShown(), "Combat confirm did not close the display")
 press("F8")
 press("F8")
 press("F8")
@@ -238,13 +262,81 @@ for _, source in ipairs({ { bar = 7, first = 157, last = 168 }, { bar = 8, first
 end
 assert(mod:SetBar(6))
 
+-- Every arrow direction and secure mouse target matches its fixed slot.
+for i = 1, 12 do actions[12 + i] = "spell" end
+assert(mod:SetBar(2))
+local coordinates = {}
+for i, icon in ipairs(mod.icons) do coordinates[i] = { icon.point[4], icon.point[5] } end
+for i = 1, 12 do
+    press("F8")
+    assert(mod.owner:GetAttribute("selected") == i)
+    assert(math.abs(mod.display.arrow.rotation + (i - 1) * math.pi / 6) < 0.001,
+        "Arrow does not point at the selected slot")
+    for slot, icon in ipairs(mod.icons) do
+        local target = mod.mouseButtons[slot]
+        assert(icon.point[4] == coordinates[slot][1] and icon.point[5] == coordinates[slot][2],
+            "An icon moved during cycling")
+        assert(math.abs(target.point[4] - icon.point[4]) < 0.001
+            and math.abs(target.point[5] - icon.point[5]) < 0.001, "Mouse target moved off its icon")
+    end
+end
+press("ESCAPE")
+for slot = 1, 12 do
+    local count = #executions
+    press("F8")
+    press("F8")
+    assert(mod.owner:GetAttribute("selected") == 2)
+    click(slot)
+    assert(executions[count + 1] == 12 + slot and not mod.owner:GetAttribute("open"),
+        "Mouse target used the wrong fixed slot")
+end
+for i = 1, 12 do actions[12 + i] = nil end
+assert(mod:SetBar(6))
+
+-- Mouse targets stay fixed alongside their icons.
+local before = #executions
+press("F8")
+for position, button in ipairs(mod.mouseButtons) do
+    assert(button:IsShown() and button.width == 48 and button.height == 48)
+    assert(math.abs(button.point[4] - mod.icons[position].point[4]) < 0.001
+        and math.abs(button.point[5] - mod.icons[position].point[5]) < 0.001,
+        "Mouse target does not match its displayed action")
+end
+click(2)
+assert(#executions == before and mod.owner:GetAttribute("open"), "Empty click used or closed the ring")
+click(5, "RightButton")
+assert(#executions == before and mod.owner:GetAttribute("open"), "Right-click used an action")
+click(5)
+assert(executions[before + 1] == 65 and not mod.owner:GetAttribute("open"))
+for _, button in ipairs(mod.mouseButtons) do assert(not button:IsShown()) end
+assert(not click(1), "Closed ring retained mouse targets")
+
+combat = true
+press("F8")
+press("F8")
+assert(mod.owner:GetAttribute("selected") == 5)
+click(1)
+assert(executions[before + 2] == 61 and not mod.owner:GetAttribute("open"),
+    "Combat click did not use the displayed slot after cycling")
+press("F8")
+actions[61] = nil
+click(1)
+assert(#executions == before + 2 and mod.owner:GetAttribute("open"), "Removed mouse action executed")
+press("ESCAPE")
+actions[61] = "spell"
+combat = false
+
 -- Lock, preview, drag/save, and combat entry while moving/capturing.
 assert(mod:SetLocked(false) and mod.display:IsShown() and mod.display.mouseEnabled)
+press("F8")
+assert(mod.owner:GetAttribute("open"))
 mod.display.scripts.OnDragStart()
-assert(mod.dragging and mod.display.moving)
+assert(mod.dragging and mod.display.moving and not mod.owner:GetAttribute("open") and not mod.owner.bindings.F8)
 mod.display.centerX, mod.display.centerY = 1100, 620
 mod.display.scripts.OnDragStop()
 assert(mod.db.position.x == 140 and mod.db.position.y == 80)
+assert(math.abs(mod.mouseButtons[1].point[4] - 140) < 0.001
+    and math.abs(mod.mouseButtons[1].point[5] - (80 - 134.4)) < 0.001)
 mod.display.scripts.OnDragStart()
 mod.bindButtons.cycleKey.scripts.OnClick()
 assert(mod.capturing == "cycleKey" and not mod.owner.bindings.F8)
@@ -255,6 +347,8 @@ assert(not mod.bindButtons.cycleKey.keyboardEnabled and not mod.display:IsShown(
 combat = false
 test.fire("PLAYER_REGEN_ENABLED")
 assert(mod.owner.bindings.F8 and mod.display:IsShown())
+assert(math.abs(mod.mouseButtons[1].point[4] - mod.db.position.x) < 0.001
+    and math.abs(mod.mouseButtons[1].point[5] - (mod.db.position.y - 134.4)) < 0.001)
 assert(mod:SetLocked(true) and not mod.display:IsShown())
 mod.display.scripts.OnDragStart()
 assert(not mod.dragging)
@@ -276,8 +370,31 @@ assert(not addon:EnableModule("m_action_ring") and not mod.enabled)
 combat = false
 assert(addon:EnableModule("m_action_ring"))
 assert(mod.owner.bindings.F7 and not mod.owner:GetAttribute("open"))
-assert(mod:SetKey("confirmKey", nil) and next(mod.owner.bindings) == nil)
+assert(mod:SetKey("confirmKey", nil) and mod.owner.bindings.F7)
+before = #executions
+press("F7")
+assert(mod.owner:GetAttribute("open") and not mod.owner.bindings.F9 and mod.owner.bindings.ESCAPE)
+click(5)
+assert(executions[before + 1] == 65 and not mod.owner:GetAttribute("open"),
+    "Mouse use requires a confirm key")
+combat = true
+press("F7")
+assert(mod.owner:GetAttribute("open") and mod.owner.bindings.ESCAPE)
+click(5)
+assert(executions[before + 2] == 65 and not mod.owner:GetAttribute("open"),
+    "Combat mouse use requires a confirm key")
+combat = false
 assert(mod:SetKey("confirmKey", "F9"))
+local position = mod.db.position
+mod.db.position = { x = 9999, y = -9999 }
+local x, y = mod:DisplayPosition()
+assert(x == 774 and y == -354, "Oversized ring was not clamped to the screen")
+mod:PositionMouseButtons()
+assert(math.abs(mod.mouseButtons[1].point[4] - x) < 0.001
+    and math.abs(mod.mouseButtons[1].point[5] - (y - 134.4)) < 0.001)
+assert(mod.db.position.x == 9999 and mod.db.position.y == -9999, "Clamping changed the saved position")
+mod.db.position = position
+mod:SyncControls()
 local db = m_utilsDB
 mod, addon = test.reload(db)
 assert(mod.enabled and mod.db.bar == 6 and mod.db.cycleKey == "F7" and mod.db.confirmKey == "F9")
