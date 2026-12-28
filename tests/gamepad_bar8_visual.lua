@@ -19,18 +19,10 @@ local function ReadPreviewParts(frame)
     for index = 1, 64 do
         local name, value = debug.getupvalue(update, index)
         if not name then break end
-        if type(value) == "table" then
-            if value.atlas == "gamepad-radial-menu-wheelbg" then
-                wheel = value
-            elseif value.atlas == "gamepad-radial-menu-selected" then
-                if value.vertexColor then
-                    keyboardHighlight = value
-                else
-                    stickHighlight = value
-                end
-            end
-        end
+        if name == "highlight" then stickHighlight = value
+        elseif name == "keyboardHighlight" then keyboardHighlight = value end
     end
+    wheel = stickHighlight and stickHighlight.point and stickHighlight.point[2]
     local details, hint
     for _, font in ipairs(frame.fonts or {}) do
         local anchor = font.point and font.point[1]
@@ -42,6 +34,12 @@ local function ReadPreviewParts(frame)
     end
     assert(wheel and stickHighlight and keyboardHighlight and details and hint,
         "Macro Wheel preview textures or labels are missing")
+    assert(wheel.textureID == "Interface\\AddOns\\m_utils\\Textures\\WheelBackground"
+        and wheel.width == 440 and wheel.height == 440)
+    assert(stickHighlight.textureID == "Interface\\AddOns\\m_utils\\Textures\\WheelHighlight"
+        and keyboardHighlight.textureID == stickHighlight.textureID
+        and stickHighlight.width == 440 and keyboardHighlight.width == 440,
+        "Macro Wheel selection markers have the wrong size")
     assert(keyboardHighlight.vertexColor[1] == 0.4
         and keyboardHighlight.vertexColor[2] == 0.7
         and keyboardHighlight.vertexColor[3] == 1,
@@ -59,7 +57,6 @@ local ok, err = pcall(function()
     assert(owner and display, "Macro Wheel prototype was not created")
     savedAttributes = {
         open = owner:GetAttribute("open"),
-        page = owner:GetAttribute("page"),
         ["keyboard-selected"] = owner:GetAttribute("keyboard-selected"),
         ["right-stick-index"] = owner:GetAttribute("right-stick-index"),
     }
@@ -76,7 +73,6 @@ local ok, err = pcall(function()
 
     owner:SetAttribute("right-stick-index", 2)
     owner:SetAttribute("open", true)
-    owner:SetAttribute("page", 0)
     owner:SetAttribute("keyboard-selected", 0)
     display:Show()
 
@@ -86,17 +82,12 @@ local ok, err = pcall(function()
             context .. " visibility was " .. tostring(texture:IsShown())
                 .. ", expected " .. tostring(visible))
         if not visible or not slot then return end
-        local wedge = slot - 169 - page * 8 + 1
-        local x, y = mod:GetWheelPosition(wedge)
+        local wedge = slot - 169 + 1
         local point = assert(texture.point, context .. " has no position")
         assert(point[1] == "CENTER" and point[2] == parts.wheel and point[3] == "CENTER",
             context .. " is not anchored to the Macro Wheel")
-        assert(math.abs(point[4] - x) < 0.000001 and math.abs(point[5] - y) < 0.000001,
-            context .. " is at the wrong wedge position")
-        local expectedRotation = -math.pi - (wedge - 1) * 2 * math.pi / 8
-        assert(type(texture.rotation) == "number"
-            and math.abs(texture.rotation - expectedRotation) < 0.000001,
-            context .. " has the wrong wedge rotation")
+        assert(math.abs(texture.rotation + (wedge - 1) * 2 * math.pi / 12) < 0.000001,
+            context .. " is at the wrong wedge rotation")
     end
 
     -- A stick direction and an independent keyboard selection preview together.
@@ -104,27 +95,27 @@ local ok, err = pcall(function()
     owner:SetAttribute("keyboard-selected", 174)
     display:Refresh()
     assert(display:IsShown(), "Macro Wheel was not shown for preview")
-    assert(parts.details:GetText() == "Stick: Slot 3\nKeyboard: Slot 6",
+    assert(parts.details:GetText() == "Stick: Slot 4\nKeyboard: Slot 6",
         "Mixed preview text was: " .. tostring(parts.details:GetText()))
     assert(parts.hint:GetText():find("blue = keyboard", 1, true),
         "Macro Wheel hint did not identify the keyboard highlight color")
-    AssertHighlight(parts.stick, true, 171, 0, "Mixed stick highlight")
+    AssertHighlight(parts.stick, true, 172, 0, "Mixed stick highlight")
     AssertHighlight(parts.keyboard, true, 174, 0, "Mixed keyboard highlight")
 
     -- The same slot can be shown by both input methods and produces both labels.
-    owner:SetAttribute("keyboard-selected", 171)
+    owner:SetAttribute("keyboard-selected", 172)
     display.scripts.OnUpdate(display)
-    assert(parts.details:GetText() == "Stick: Slot 3\nKeyboard: Slot 3",
+    assert(parts.details:GetText() == "Stick: Slot 4\nKeyboard: Slot 4",
         "Overlapping preview text was: " .. tostring(parts.details:GetText()))
-    AssertHighlight(parts.stick, true, 171, 0, "Overlapping stick highlight")
-    AssertHighlight(parts.keyboard, true, 171, 0, "Overlapping keyboard highlight")
+    AssertHighlight(parts.stick, true, 172, 0, "Overlapping stick highlight")
+    AssertHighlight(parts.keyboard, true, 172, 0, "Overlapping keyboard highlight")
 
     -- Clearing keyboard selection leaves only the stick preview.
     owner:SetAttribute("keyboard-selected", 0)
     display.scripts.OnUpdate(display)
-    assert(parts.details:GetText() == "Stick: Slot 3",
+    assert(parts.details:GetText() == "Stick: Slot 4",
         "Stick-only preview text was: " .. tostring(parts.details:GetText()))
-    AssertHighlight(parts.stick, true, 171, 0, "Stick-only highlight")
+    AssertHighlight(parts.stick, true, 172, 0, "Stick-only highlight")
     AssertHighlight(parts.keyboard, false, nil, 0, "Cleared keyboard highlight")
 
     -- Centering the stick leaves only the keyboard preview.
@@ -136,36 +127,45 @@ local ok, err = pcall(function()
     AssertHighlight(parts.stick, false, nil, 0, "Centered stick highlight")
     AssertHighlight(parts.keyboard, true, 169, 0, "Keyboard-only highlight")
 
-    -- Keyboard selections on another page or an empty slot are not previewed.
+    -- The ninth slot previews on the same wheel; empty slots do not.
     owner:SetAttribute("keyboard-selected", 177)
     display.scripts.OnUpdate(display)
-    assert(parts.details:GetText() == "",
-        "Off-page keyboard preview text was: " .. tostring(parts.details:GetText()))
-    AssertHighlight(parts.keyboard, false, nil, 0, "Off-page keyboard highlight")
+    assert(parts.details:GetText() == "Keyboard: Slot 9")
+    AssertHighlight(parts.keyboard, true, 177, 0, "Ninth-slot keyboard highlight")
     owner:SetAttribute("keyboard-selected", 173)
     display.scripts.OnUpdate(display)
     assert(parts.details:GetText() == "",
         "Empty-slot keyboard preview text was: " .. tostring(parts.details:GetText()))
     AssertHighlight(parts.keyboard, false, nil, 0, "Empty-slot keyboard highlight")
 
-    -- Page 2 previews both inputs against its own wedge positions and labels.
-    owner:SetAttribute("page", 1)
+    -- The last slot previews alongside an independent keyboard selection.
     owner:SetAttribute("keyboard-selected", 177)
-    stick.x, stick.y, stick.len = 1, -1, 1
+    stick.x, stick.y, stick.len = math.sin(11 * math.pi / 6), math.cos(11 * math.pi / 6), 1
     display.scripts.OnUpdate(display)
     assert(parts.details:GetText() == "Stick: Slot 12\nKeyboard: Slot 9",
-        "Second-page mixed preview text was: " .. tostring(parts.details:GetText()))
-    AssertHighlight(parts.stick, true, 180, 1, "Second-page stick highlight")
-    AssertHighlight(parts.keyboard, true, 177, 1, "Second-page keyboard highlight")
+        "Mixed preview text was: " .. tostring(parts.details:GetText()))
+    AssertHighlight(parts.stick, true, 180, 0, "Last-slot stick highlight")
+    AssertHighlight(parts.keyboard, true, 177, 0, "Ninth-slot keyboard highlight")
 
-    -- A stick wedge beyond slot 12 is ignored while the keyboard preview remains.
+    -- An empty stick slot is ignored while the keyboard preview remains.
     owner:SetAttribute("keyboard-selected", 177)
     stick.x, stick.y, stick.len = 0, -1, 1
     display.scripts.OnUpdate(display)
     assert(parts.details:GetText() == "Keyboard: Slot 9",
-        "Out-of-range stick preview text was: " .. tostring(parts.details:GetText()))
-    AssertHighlight(parts.stick, false, nil, 1, "Out-of-range stick highlight")
-    AssertHighlight(parts.keyboard, true, 177, 1, "Keyboard highlight beside bad stick")
+        "Empty stick preview text was: " .. tostring(parts.details:GetText()))
+    AssertHighlight(parts.stick, false, nil, 0, "Empty stick highlight")
+    AssertHighlight(parts.keyboard, true, 177, 0, "Keyboard highlight beside empty stick")
+
+    -- Every direction previews the same slot used by secure confirmation.
+    for slot = 169, 180 do actions[slot] = true end
+    owner:SetAttribute("keyboard-selected", 0)
+    for i = 1, 12 do
+        local angle = (i - 1) * 2 * math.pi / 12
+        stick.x, stick.y, stick.len = math.sin(angle), math.cos(angle), 1
+        display.scripts.OnUpdate(display)
+        assert(parts.details:GetText() == "Stick: Slot " .. i)
+        AssertHighlight(parts.stick, true, 168 + i, 0, "Stick slot " .. i)
+    end
 
     -- After the action completes, centering hides the visible wheel.
     owner:SetAttribute("open", false)

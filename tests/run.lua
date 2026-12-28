@@ -95,6 +95,7 @@ function Frame:SetPropagateKeyboardInput(enabled) self.propagateKeyboard = enabl
 function Frame:SetDefaultText(text) self.defaultText = text end
 function Frame:SetupMenu(generator) self.menuGenerator = generator end
 function Frame:SetTexture(value) self.textureID = value end
+function Frame:SetColorTexture(...) self.colorTexture = { ... } end
 function Frame:SetAtlas(value, useAtlasSize) self.atlas, self.useAtlasSize = value, useAtlasSize end
 function Frame:SetRotation(value) self.rotation = value end
 function Frame:SetFontString(value) self.fontString = value end
@@ -161,7 +162,7 @@ for _, name in ipairs({ "RegisterForDrag", "SetBackdropColor",
     "SetBackdropBorderColor", "SetAllPoints", "ClearAllPoints",
     "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetFrameStrata", "SetWordWrap",
     "RegisterForClicks", "SetHighlightTexture", "SetHitRectInsets", "SetMaxBytes",
-    "HighlightText", "SetColorTexture" }) do
+    "HighlightText" }) do
     Frame[name] = noop
 end
 
@@ -991,6 +992,7 @@ assert(loadfile("tests/taint.lua"))({
     addon = m_utils, mod = m_utils:GetModule("m_taint"), fire = fire,
     commandKey = commandKey, lastMessageContains = lastMessageContains,
 })
+assert(loadfile("tests/wheel_art.lua"))()
 assert(loadfile("tests/gamepad.lua"))({ mod = m_utils:GetModule("m_gamepad"), addon = m_utils })
 assert(loadfile("tests/gamepad_bar8.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
 assert(loadfile("tests/gamepad_bar8_visual.lua"))(m_utils:GetModule("m_gamepad"), m_utils)

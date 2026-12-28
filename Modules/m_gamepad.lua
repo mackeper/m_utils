@@ -55,7 +55,7 @@ local consoleActions = {
 local macroName = "m Quick Chat"
 local macroBody = "/quickchat"
 local icon = "UI_Chat"
-local wheelSlots = 8
+local wheelSlots = 12
 local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
 
 function mod:GetWheelPosition(slot)
@@ -464,10 +464,7 @@ function mod:RefreshSelection()
         and (selectedText .. " — press A / R3 / Enter or click to save") or selectedText)
     if selected then
         local slot = self.selected - self.firstRow * wheelSlots
-        local x, y = self:GetWheelPosition(slot)
-        self.wheelHighlight:ClearAllPoints()
-        self.wheelHighlight:SetPoint("CENTER", self.wheelBackground, "CENTER", x, y)
-        self.wheelHighlight:SetRotation(-math.pi - (slot - 1) * 2 * math.pi / wheelSlots)
+        self.wheelHighlight:SetRotation(-(slot - 1) * 2 * math.pi / wheelSlots)
         self.wheelHighlight:Show()
     else
         self.wheelHighlight:Hide()
@@ -1002,7 +999,8 @@ function mod:CreateDisplay()
     table.insert(UISpecialFrames, "m_utilsQuickChatFrame")
 
     self.wheelBackground = frame:CreateTexture(nil, "BACKGROUND")
-    self.wheelBackground:SetAtlas("gamepad-radial-menu-wheelbg", true)
+    self.wheelBackground:SetTexture("Interface\\AddOns\\m_utils\\Textures\\WheelBackground")
+    self.wheelBackground:SetSize(440, 440)
     self.wheelBackground:SetPoint("CENTER")
     self.wheelHeader = frame:CreateTexture(nil, "BACKGROUND")
     self.wheelHeader:SetAtlas("gamepad-radial-menu-toptext", true)
@@ -1011,7 +1009,11 @@ function mod:CreateDisplay()
     self.wheelFooter:SetAtlas("gamepad-radial-menu-bottomtext", true)
     self.wheelFooter:SetPoint("TOP", frame, "CENTER", 0, -225)
     self.wheelHighlight = frame:CreateTexture(nil, "ARTWORK")
-    self.wheelHighlight:SetAtlas("gamepad-radial-menu-selected", true)
+    self.wheelHighlight:SetTexture("Interface\\AddOns\\m_utils\\Textures\\WheelHighlight",
+        "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    self.wheelHighlight:SetSize(440, 440)
+    self.wheelHighlight:SetPoint("CENTER", self.wheelBackground, "CENTER")
+    self.wheelHighlight:SetVertexColor(1, 0.72, 0.18, 0.9)
     self.wheelHighlight:Hide()
     self.wheelCenter = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     self:EnlargeWheelText(self.wheelCenter)
@@ -1102,12 +1104,12 @@ function mod:CreateDisplay()
     self.buttons = {}
     for i = 1, wheelSlots do
         local button = CreateFrame("Button", nil, frame)
-        button:SetSize(100, 54)
+        button:SetSize(68, 38)
         local x, y = self:GetWheelPosition(i)
         button:SetPoint("CENTER", frame, "CENTER", x, y)
         button.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         self:EnlargeWheelText(button.label)
-        button.label:SetSize(96, 42)
+        button.label:SetSize(66, 36)
         button.label:SetPoint("CENTER")
         button.label:SetJustifyH("CENTER")
         button.label:SetWordWrap(true)

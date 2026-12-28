@@ -66,9 +66,9 @@ This does not resize floating gameplay displays or change their saved positions.
 The Macro Wheel replaces `m_action_ring` and uses only Action Bar 8
 (slots 169–180). Move actions from other bars to Bar 8 to use them here.
 Bind **Open Macro Wheel** in WoW's key bindings or drag its macro from settings.
-Up/Down select occupied slots, Left/Right change pages, Enter uses the selection,
-and Escape cancels. Click an icon or page arrow with the mouse. Right stick,
-LT/RT, A/R3, and B retain their gamepad controls. Wheel bindings temporarily
+All 12 slots appear on one wheel. Up/Down select occupied slots, Enter uses the selection,
+and Escape cancels. Click an icon with the mouse. Right stick, A/R3, and B
+retain their gamepad controls. Wheel bindings temporarily
 override their normal bindings. Action use is designed to work in combat.
 
 Quick Chat opens with `/quickchat`, its binding, or its draggable macro. Use

@@ -2,7 +2,7 @@ local addon = _G.m_utils
 local mod = addon and addon:GetModule("m_gamepad")
 if not mod then return end
 
-local firstSlot, lastSlot, slotsPerPage = 169, 180, 8
+local firstSlot, lastSlot, slotsPerPage = 169, 180, 12
 local deadzone = 0.3
 local openerName = "m_utilsBar8WheelOpen"
 local actionName = "m_utilsBar8WheelConfirm"
@@ -101,14 +101,12 @@ local closeSnippet = [[
     self:ClearBindings()
     self:SetAttribute("open", false)
     self:SetAttribute("keyboard-selected", 0)
-    for i = 1, 8 do
+    for i = 1, 12 do
         local mouse = self:GetFrameRef("mouse" .. i)
         mouse:SetAttribute("type", nil)
         mouse:SetAttribute("action", nil)
         mouse:Hide()
     end
-    self:GetFrameRef("page-previous"):Hide()
-    self:GetFrameRef("page-next"):Hide()
     local action = self:GetFrameRef("action")
     action:SetAttribute("type", nil)
     action:SetAttribute("action", nil)
@@ -122,52 +120,39 @@ local controlSnippet = [[
             self:RunAttribute("close")
             return
         end
-        self:SetAttribute("page", 0)
         self:SetAttribute("keyboard-selected", 0)
         self:SetAttribute("open", true)
         local action = self:GetFrameRef("action")
         self:SetBindingClick(true, "PAD1", action, "LeftButton")
         self:SetBindingClick(true, "PADRSTICK", action, "LeftButton")
-        self:SetBindingClick(true, "PADLTRIGGER", self, "Previous")
-        self:SetBindingClick(true, "PADRTRIGGER", self, "Next")
+        self:SetBindingClick(true, "PADLTRIGGER", self, "Noop")
+        self:SetBindingClick(true, "PADRTRIGGER", self, "Noop")
         self:SetBindingClick(true, "PAD2", self, "Cancel")
         self:SetBindingClick(true, "ESCAPE", self, "Cancel")
         self:SetBindingClick(true, "UP", self, "KeyPrevious")
         self:SetBindingClick(true, "DOWN", self, "KeyNext")
-        self:SetBindingClick(true, "LEFT", self, "PagePrevious")
-        self:SetBindingClick(true, "RIGHT", self, "PageNext")
+        self:SetBindingClick(true, "LEFT", self, "Noop")
+        self:SetBindingClick(true, "RIGHT", self, "Noop")
         self:SetBindingClick(true, "ENTER", action, "Keyboard")
-        for i = 1, 8 do
+        for i = 1, 12 do
             self:GetFrameRef("mouse" .. i):Show()
         end
-        self:GetFrameRef("page-previous"):Show()
-        self:GetFrameRef("page-next"):Show()
     elseif not self:GetAttribute("open") then
         return
     elseif button == "Cancel" then
         self:RunAttribute("close")
         return
-    elseif button == "Previous" or button == "PagePrevious" then
-        self:SetAttribute("page", 0)
-        self:SetAttribute("keyboard-selected", 0)
-    elseif button == "Next" or button == "PageNext" then
-        self:SetAttribute("page", 1)
-        self:SetAttribute("keyboard-selected", 0)
     elseif button == "KeyPrevious" or button == "KeyNext" then
         local direction = button == "KeyNext" and 1 or -1
         local selected = self:GetAttribute("keyboard-selected")
         if not selected or selected == 0 then
-            selected = 169 + self:GetAttribute("page") * 8
-            if direction == 1 then selected = selected - 1
-            elseif self:GetAttribute("page") == 0 then selected = 177
-            else selected = 181 end
+            selected = direction == 1 and 168 or 181
         end
         local found
         for step = 1, 12 do
             local slot = 169 + (selected - 169 + direction * step) % 12
             if HasAction(slot) then
                 self:SetAttribute("keyboard-selected", slot)
-                self:SetAttribute("page", math.floor((slot - 169) / 8))
                 found = true
                 break
             end
@@ -192,39 +177,31 @@ local confirmSnippet = ([[
         if not stick or stick.len < %s then return false end
         local turns = math.atan2(stick.x, stick.y) / (2 * math.pi)
         local wedge = math.floor(turns * %d + 0.5) %% %d
-        slot = %d + control:GetAttribute("page") * %d + wedge
+        slot = %d + wedge
     end
     if not slot or slot < %d or slot > %d or not HasAction(slot) then return false end
     self:SetAttribute("action", slot)
     self:SetAttribute("type", "action")
     return nil, true
-]]):format(tostring(deadzone), slotsPerPage, slotsPerPage, firstSlot, slotsPerPage, firstSlot, lastSlot)
+]]):format(tostring(deadzone), slotsPerPage, slotsPerPage, firstSlot, firstSlot, lastSlot)
 
 local mouseSnippet = [[
     if down or button ~= "LeftButton" or not control:GetAttribute("open") then return false end
     self:SetAttribute("type", nil)
-    local slot = 169 + control:GetAttribute("page") * 8 + self:GetAttribute("position") - 1
+    local slot = 169 + self:GetAttribute("position") - 1
     if slot > 180 or not HasAction(slot) then return false end
     self:SetAttribute("action", slot)
     self:SetAttribute("type", "action")
     return nil, true
 ]]
 
-local pageSnippet = [[
-    if not down or button ~= "LeftButton" or not control:GetAttribute("open") then return false end
-    control:SetAttribute("page", self:GetAttribute("page"))
-    control:SetAttribute("keyboard-selected", 0)
-    control:CallMethod("DisplayChanged")
-    return false
-]]
-
 local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
 
-local function PreviewSlot(stick, page)
+local function PreviewSlot(stick)
     if not stick or stick.len < deadzone then return end
     local turns = atan2(stick.x, stick.y) / (2 * math.pi)
     local wedge = math.floor(turns * slotsPerPage + 0.5) % slotsPerPage
-    return firstSlot + page * slotsPerPage + wedge
+    return firstSlot + wedge
 end
 
 local function RefreshStickIndex(owner)
@@ -252,14 +229,22 @@ local function CreateDisplay(owner)
     mod:CreateWheelStickReceiver(frame, function() return true end)
 
     local wheel = frame:CreateTexture(nil, "BACKGROUND")
-    wheel:SetAtlas("gamepad-radial-menu-wheelbg", true)
+    wheel:SetTexture("Interface\\AddOns\\m_utils\\Textures\\WheelBackground")
+    wheel:SetSize(440, 440)
     wheel:SetPoint("CENTER")
     local highlight = frame:CreateTexture(nil, "ARTWORK")
-    highlight:SetAtlas("gamepad-radial-menu-selected", true)
+    highlight:SetTexture("Interface\\AddOns\\m_utils\\Textures\\WheelHighlight",
+        "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    highlight:SetSize(440, 440)
+    highlight:SetPoint("CENTER", wheel, "CENTER")
+    highlight:SetVertexColor(1, 0.72, 0.18, 0.9)
     highlight:Hide()
     local keyboardHighlight = frame:CreateTexture(nil, "ARTWORK")
-    keyboardHighlight:SetAtlas("gamepad-radial-menu-selected", true)
-    keyboardHighlight:SetVertexColor(0.4, 0.7, 1, 1)
+    keyboardHighlight:SetTexture("Interface\\AddOns\\m_utils\\Textures\\WheelHighlight",
+        "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    keyboardHighlight:SetSize(440, 440)
+    keyboardHighlight:SetPoint("CENTER", wheel, "CENTER")
+    keyboardHighlight:SetVertexColor(0.4, 0.7, 1, 0.9)
     keyboardHighlight:Hide()
 
     local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -293,12 +278,10 @@ local function CreateDisplay(owner)
             if not stick or stick.len == 0 then frame:Hide() end
             return
         end
-        local page = owner:GetAttribute("page")
-        local slot = PreviewSlot(stick, page)
+        local slot = PreviewSlot(stick)
         local keyboardSlot = owner:GetAttribute("keyboard-selected")
         if slot and (slot > lastSlot or not C_ActionBar.GetActionTexture(slot)) then slot = nil end
         if not keyboardSlot or keyboardSlot < firstSlot or keyboardSlot > lastSlot
-            or math.floor((keyboardSlot - firstSlot) / slotsPerPage) ~= page
             or not C_ActionBar.GetActionTexture(keyboardSlot) then
             keyboardSlot = nil
         end
@@ -306,11 +289,8 @@ local function CreateDisplay(owner)
         previewSlot, previewKeyboardSlot = slot, keyboardSlot
         local function UpdateHighlight(texture, selected)
             if not selected then texture:Hide(); return end
-            local wedge = selected - firstSlot - page * slotsPerPage + 1
-            local x, y = mod:GetWheelPosition(wedge)
-            texture:ClearAllPoints()
-            texture:SetPoint("CENTER", wheel, "CENTER", x, y)
-            texture:SetRotation(-math.pi - (wedge - 1) * 2 * math.pi / slotsPerPage)
+            local wedge = selected - firstSlot + 1
+            texture:SetRotation(-(wedge - 1) * 2 * math.pi / slotsPerPage)
             texture:Show()
         end
         UpdateHighlight(highlight, slot)
@@ -329,12 +309,11 @@ local function CreateDisplay(owner)
 
     frame:SetScript("OnUpdate", RefreshPreview)
     frame.Refresh = function()
-        local page = owner:GetAttribute("page")
-        title:SetText(wheelName .. "  ·  Page " .. (page + 1) .. " / 2")
-        hint:SetText("Stick / Up / Down: select (blue = keyboard)   LT / RT / Left / Right: page\n"
+        title:SetText(wheelName)
+        hint:SetText("Stick / Up / Down: select (blue = keyboard)\n"
             .. "A / R3 / Enter or click: use   B / Escape: close")
         for wedge, icon in ipairs(icons) do
-            local slot = firstSlot + page * slotsPerPage + wedge - 1
+            local slot = firstSlot + wedge - 1
             icon:SetTexture(slot <= lastSlot and C_ActionBar.GetActionTexture(slot) or nil)
         end
         RefreshPreview()
@@ -373,22 +352,6 @@ function mod:EnableBar8Prototype()
             button:Hide()
             owner:SetFrameRef("mouse" .. i, button)
             owner:WrapScript(button, "OnClick", mouseSnippet, [[control:RunAttribute("close")]])
-        end
-        for i, name in ipairs({ "page-previous", "page-next" }) do
-            local button = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
-            button:SetSize(42, 28)
-            button:SetPoint("CENTER", UIParent, "CENTER", i == 1 and -220 or 220, -220)
-            button:SetFrameStrata("DIALOG")
-            button:SetFrameLevel(100)
-            button:EnableMouse(true)
-            button:RegisterForClicks("LeftButtonDown", "LeftButtonUp")
-            button:SetAttribute("page", i - 1)
-            local label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-            label:SetPoint("CENTER")
-            label:SetText(i == 1 and "<" or ">")
-            button:Hide()
-            owner:SetFrameRef(name, button)
-            owner:WrapScript(button, "OnClick", pageSnippet)
         end
         local frame = CreateDisplay(owner)
         self.bar8Owner, self.bar8Display = owner, frame
@@ -434,7 +397,5 @@ function mod:DisableBar8Prototype()
         mouse:SetAttribute("action", nil)
         mouse:Hide()
     end
-    owner:GetFrameRef("page-previous"):Hide()
-    owner:GetFrameRef("page-next"):Hide()
     self.bar8Display:Hide()
 end

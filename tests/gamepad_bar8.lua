@@ -67,19 +67,17 @@ local function AssertNoSelection(context)
 end
 
 local function AssertMouseTargetsCleared(context)
-    for i = 1, 8 do
+    for i = 1, 12 do
         local mouse = owner:GetFrameRef("mouse" .. i)
         assert(mouse:GetAttribute("type") == nil and mouse:GetAttribute("action") == nil,
             (context or "Macro Wheel") .. " left mouse target " .. i .. " armed")
     end
 end
 
-local function OpenWheel(page)
+local function OpenWheel()
     if owner:GetAttribute("open") then SendOwnerClick("Cancel") end
     Click("LeftButton", true)
     assert(owner:GetAttribute("open") and display:IsShown(), "Macro Wheel did not open")
-    if page == 1 then SendOwnerClick("PageNext") end
-    assert(owner:GetAttribute("page") == (page or 0), "Macro Wheel opened on the wrong page")
 end
 
 local function ClickAction(frame, buttonName, down)
@@ -120,9 +118,9 @@ local ok, err = pcall(function()
     InCombatLockdown = function() return true end
 
     Click("LeftButton", true)
-    assert(display:IsShown() and owner:GetAttribute("page") == 0)
+    assert(display:IsShown())
     assert(Press("PAD1", false) == nil and display:IsShown(), "Centered stick used an action")
-    stick.x, stick.y, stick.len = 1, 0, 1
+    stick.x, stick.y, stick.len = math.sin(math.pi / 3), math.cos(math.pi / 3), 1
     assert(Press("PAD1", true) == nil and display:IsShown(), "Confirm fired on key down")
     assert(Press("PAD1", false) == 171 and next(bindings) == nil)
     assert(display:IsShown(), "Wheel hid before the right stick centered")
@@ -136,10 +134,7 @@ local ok, err = pcall(function()
     Click("LeftButton", true)
     assert(not bindings.PADDLEFT and not bindings.PADDRIGHT, "Macro Wheel still borrows D-pad paging")
     Press("PADRTRIGGER", true)
-    assert(owner:GetAttribute("page") == 1)
-    stick.x, stick.y, stick.len = 0, -1, 1
-    assert(Press("PADRSTICK", false) == nil and display:IsShown(), "Invalid wedge used a slot beyond Bar 8")
-    stick.x, stick.y = 1, -1
+    stick.x, stick.y, stick.len = math.sin(11 * math.pi / 6), math.cos(11 * math.pi / 6), 1
     assert(Press("PADRSTICK", false) == 180 and display:IsShown() and next(bindings) == nil)
     local connectedState = state
     state = nil
@@ -148,11 +143,10 @@ local ok, err = pcall(function()
     state = connectedState
 
     Click("LeftButton", true)
-    stick.x, stick.y = 1, 1
+    stick.x, stick.y = math.sin(math.pi / 6), math.cos(math.pi / 6)
     assert(Press("PAD1", false) == nil and display:IsShown(), "Empty slot used an action")
     Press("PADRTRIGGER", true)
     Press("PADLTRIGGER", true)
-    assert(owner:GetAttribute("page") == 0)
     Press("PAD2", true)
     assert(not display:IsShown() and next(bindings) == nil, "B did not clear the wheel bindings")
     Click("LeftButton", true)
@@ -162,63 +156,54 @@ local ok, err = pcall(function()
     Click("LeftButton", true)
     assert(not display:IsShown() and next(bindings) == nil, "Opener did not close the wheel")
 
-    -- Keyboard selection and paging use explicit secure owner buttons.
-    OpenWheel(0)
-    for _, name in ipairs({ "KeyPrevious", "KeyNext", "PagePrevious", "PageNext" }) do
+    -- Keyboard navigation uses secure owner buttons; old page keys are suppressed.
+    OpenWheel()
+    for _, name in ipairs({ "KeyPrevious", "KeyNext" }) do
         assert(HasBinding(owner, name), "Macro Wheel did not bind owner button " .. name)
     end
     assert(HasBinding(action, "Keyboard"), "Macro Wheel did not bind keyboard confirmation")
     assert(bindings.UP.button == "KeyPrevious" and bindings.DOWN.button == "KeyNext")
-    assert(bindings.LEFT.button == "PagePrevious" and bindings.RIGHT.button == "PageNext")
+    assert(bindings.LEFT.button == "Noop" and bindings.RIGHT.button == "Noop")
     assert(bindings.ENTER.button == "Keyboard")
-    SendOwnerClick("PageNext")
-    assert(owner:GetAttribute("page") == 1, "PageNext did not move to page 2")
-    AssertNoSelection("PageNext")
+    Press("RIGHT", true)
+    AssertNoSelection("Right")
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 177 and owner:GetAttribute("page") == 1,
-        "KeyNext did not select the first occupied slot on page 2")
-    SendOwnerClick("PagePrevious")
-    assert(owner:GetAttribute("page") == 0, "PagePrevious did not move to page 1")
-    AssertNoSelection("PagePrevious")
-    SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 169 and owner:GetAttribute("page") == 0,
-        "KeyNext did not select from page 1 after paging back")
+    assert(owner:GetAttribute("keyboard-selected") == 169)
 
     -- Navigation skips empty slots across all twelve Bar 8 slots and wraps.
     OpenWheel(0)
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 169 and owner:GetAttribute("page") == 0)
+    assert(owner:GetAttribute("keyboard-selected") == 169)
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 171 and owner:GetAttribute("page") == 0,
+    assert(owner:GetAttribute("keyboard-selected") == 171,
         "KeyNext did not skip an empty slot")
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 177 and owner:GetAttribute("page") == 1,
-        "KeyNext did not skip to the occupied slot on page 2")
+    assert(owner:GetAttribute("keyboard-selected") == 177,
+        "KeyNext did not skip to the next occupied slot")
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 180 and owner:GetAttribute("page") == 1,
-        "KeyNext did not skip empty slots on page 2")
+    assert(owner:GetAttribute("keyboard-selected") == 180,
+        "KeyNext did not skip empty slots")
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 169 and owner:GetAttribute("page") == 0,
+    assert(owner:GetAttribute("keyboard-selected") == 169,
         "KeyNext did not wrap to the first occupied slot")
     SendOwnerClick("KeyPrevious")
-    assert(owner:GetAttribute("keyboard-selected") == 180 and owner:GetAttribute("page") == 1,
+    assert(owner:GetAttribute("keyboard-selected") == 180,
         "KeyPrevious did not wrap to the last occupied slot")
     SendOwnerClick("KeyPrevious")
-    assert(owner:GetAttribute("keyboard-selected") == 177 and owner:GetAttribute("page") == 1)
+    assert(owner:GetAttribute("keyboard-selected") == 177)
     SendOwnerClick("KeyPrevious")
-    assert(owner:GetAttribute("keyboard-selected") == 171 and owner:GetAttribute("page") == 0,
-        "KeyPrevious did not skip to the occupied slot on page 1")
+    assert(owner:GetAttribute("keyboard-selected") == 171,
+        "KeyPrevious did not skip to the occupied slot")
     SendOwnerClick("KeyPrevious")
-    assert(owner:GetAttribute("keyboard-selected") == 169 and owner:GetAttribute("page") == 0)
+    assert(owner:GetAttribute("keyboard-selected") == 169)
     SendOwnerClick("KeyPrevious")
-    assert(owner:GetAttribute("keyboard-selected") == 180 and owner:GetAttribute("page") == 1)
+    assert(owner:GetAttribute("keyboard-selected") == 180)
 
     -- Cancellation clears bindings, selection, and the armed action.
     assert(next(bindings) ~= nil)
     SendOwnerClick("Cancel")
     assert(not owner:GetAttribute("open") and not display:IsShown(), "Cancel did not close the wheel")
-    for i = 1, 8 do assert(not owner:GetFrameRef("mouse" .. i):IsShown()) end
-    assert(not owner:GetFrameRef("page-previous"):IsShown() and not owner:GetFrameRef("page-next"):IsShown())
+    for i = 1, 12 do assert(not owner:GetFrameRef("mouse" .. i):IsShown()) end
     AssertNoSelection("Cancel")
     assert(next(bindings) == nil, "Cancel did not clear bindings")
     assert(action:GetAttribute("type") == nil and action:GetAttribute("action") == nil,
@@ -256,9 +241,11 @@ local ok, err = pcall(function()
     assert(action:GetAttribute("type") == nil and action:GetAttribute("action") == nil,
         "Keyboard confirmation did not clear the action")
 
-    OpenWheel(1)
+    OpenWheel()
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 177 and owner:GetAttribute("page") == 1)
+    SendOwnerClick("KeyNext")
+    SendOwnerClick("KeyNext")
+    assert(owner:GetAttribute("keyboard-selected") == 177)
     stick.x, stick.y, stick.len = 0, 0, 0
     local connected = state
     state = nil
@@ -289,9 +276,9 @@ local ok, err = pcall(function()
     CenterStickAndHide()
     assert(not display:IsShown(), "Centered right stick did not hide the gamepad-confirmed wheel")
 
-    -- Secure mouse targets map to occupied slots on the current page.
+    -- Secure mouse targets map to all occupied slots.
     local mouseButtons = {}
-    for i = 1, 8 do
+    for i = 1, 12 do
         local button = assert(owner:GetFrameRef("mouse" .. i), "Missing mouse frame ref " .. i)
         assert(type(button.template) == "string"
             and button.template:find("SecureActionButtonTemplate", 1, true),
@@ -307,12 +294,7 @@ local ok, err = pcall(function()
         return down or up
     end
     OpenWheel(0)
-    local previousPage, nextPage = owner:GetFrameRef("page-previous"), owner:GetFrameRef("page-next")
-    assert(previousPage:IsShown() and nextPage:IsShown())
-    RunSnippet(nextPage.secureWrap.pre, nextPage, "LeftButton", true)
-    assert(owner:GetAttribute("page") == 1, "Mouse next page did not change page")
-    RunSnippet(previousPage.secureWrap.pre, previousPage, "LeftButton", true)
-    assert(owner:GetAttribute("page") == 0, "Mouse previous page did not change page")
+    assert(not owner:GetFrameRef("page-previous") and not owner:GetFrameRef("page-next"))
     assert(ClickMouse(mouseButtons[1], "RightButton") == nil and owner:GetAttribute("open"),
         "Right-clicking a mouse target used an action")
     SendOwnerClick("Cancel")
@@ -329,30 +311,42 @@ local ok, err = pcall(function()
     AssertMouseTargetsCleared("Mouse confirmation")
     CenterStickAndHide()
 
-    for page = 0, 1 do
-        for i = 1, 8 do
-            OpenWheel(page)
-            local expected = 169 + page * 8 + i - 1
-            local occupied = expected <= 180 and actions[expected] == true
-            local slot = ClickMouse(mouseButtons[i])
-            if occupied then
-                assert(slot == expected, "Mouse target " .. i .. " on page " .. (page + 1)
-                    .. " executed " .. tostring(slot) .. " instead of " .. expected)
-                assert(not owner:GetAttribute("open"), "Mouse action did not close the wheel")
-                AssertNoSelection("Mouse action")
-                assert(next(bindings) == nil, "Mouse action did not clear bindings")
-            else
-                assert(slot == nil, "Empty mouse target " .. i .. " on page " .. (page + 1)
-                    .. " executed slot " .. tostring(slot))
-                assert(owner:GetAttribute("open"), "Empty mouse click closed the wheel")
-                assert(action:GetAttribute("type") ~= "action", "Empty mouse click armed an action")
-                SendOwnerClick("Cancel")
-            end
-            CenterStickAndHide()
+    for i = 1, 12 do
+        OpenWheel()
+        local expected = 169 + i - 1
+        local slot = ClickMouse(mouseButtons[i])
+        if actions[expected] then
+            assert(slot == expected, "Mouse target " .. i
+                .. " executed " .. tostring(slot) .. " instead of " .. expected)
+            assert(not owner:GetAttribute("open"), "Mouse action did not close the wheel")
+            AssertNoSelection("Mouse action")
+            assert(next(bindings) == nil, "Mouse action did not clear bindings")
+        else
+            assert(slot == nil, "Empty mouse target " .. i .. " executed slot " .. tostring(slot))
+            assert(owner:GetAttribute("open"), "Empty mouse click closed the wheel")
+            assert(action:GetAttribute("type") ~= "action", "Empty mouse click armed an action")
+            SendOwnerClick("Cancel")
         end
+        CenterStickAndHide()
     end
     assert(not owner:GetAttribute("open") and next(bindings) == nil and not display:IsShown(),
         "Mouse targets left the wheel open")
+
+    -- All twelve directions resolve to their exact secure action, including in combat.
+    for slot = 169, 180 do actions[slot] = true end
+    for i = 1, 12 do
+        OpenWheel()
+        local angle = (i - 1) * 2 * math.pi / 12
+        stick.x, stick.y, stick.len = math.sin(angle), math.cos(angle), 1
+        assert(Press("PAD1", false) == 168 + i, "Secure stick target " .. i .. " used the wrong action")
+        assert(not owner:GetAttribute("open") and next(bindings) == nil)
+        AssertMouseTargetsCleared("Secure stick confirmation")
+        CenterStickAndHide()
+        OpenWheel()
+        assert(ClickMouse(mouseButtons[i]) == 168 + i, "Secure mouse target " .. i .. " used the wrong action")
+        assert(not owner:GetAttribute("open") and next(bindings) == nil)
+    end
+    actions = { [169] = true, [171] = true, [177] = true, [180] = true }
 
     -- The settings panel edits the live Bar 8 slots, not a separate saved list.
     InCombatLockdown = function() return false end
@@ -411,7 +405,7 @@ local ok, err = pcall(function()
     assert(mod.editorGrid == "messages" and mod.db.macros == legacyMacros,
         "Removed macro editor was accessible or legacy assignments changed")
 
-    for i = 1, 8 do
+    for i = 1, 12 do
         local mouse = owner:GetFrameRef("mouse" .. i)
         mouse:SetAttribute("type", "action")
         mouse:SetAttribute("action", 169)

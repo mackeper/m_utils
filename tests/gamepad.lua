@@ -92,18 +92,14 @@ local function FireStick(stick, x, y, len)
 end
 
 local function SelectSlot(slot)
-    local directions = {
-        { 0, 1 }, { 1, 1 }, { 1, 0 }, { 1, -1 },
-        { 0, -1 }, { -1, -1 }, { -1, 0 }, { -1, 1 },
-    }
-    local direction = directions[slot]
-    assert(direction, "Invalid wheel slot: " .. tostring(slot))
-    local x, y = direction[1], direction[2]
+    assert(slot >= 1 and slot <= 12, "Invalid wheel slot: " .. tostring(slot))
+    local angle = (slot - 1) * 2 * math.pi / 12
+    local x, y = math.sin(angle), math.cos(angle)
     FireStick("Right", x, y, math.sqrt(x * x + y * y))
 end
 
 local function SelectEntry(index)
-    local page = math.floor((index - 1) / 8)
+    local page = math.floor((index - 1) / 12)
     local current = mod.firstRow or 0
     while current < page do
         assert(mod:HandlePadButton("PADRTRIGGER") == false, "RT must be handled")
@@ -113,7 +109,7 @@ local function SelectEntry(index)
         assert(mod:HandlePadButton("PADLTRIGGER") == false, "LT must be handled")
         current = current - 1
     end
-    SelectSlot(((index - 1) % 8) + 1)
+    SelectSlot(((index - 1) % 12) + 1)
 end
 
 local function CycleTarget()
@@ -137,7 +133,7 @@ local function Run()
     mod:ToggleQuickChat()
     assert(mod.display:IsShown(), "ToggleQuickChat did not open Quick Chat")
     assert(mod.selected == nil, "Selection must start cleared when opened")
-    assert(#mod.buttons == 8 and mod.selectedText == nil, "Wheel did not use 8 buttons without a preview")
+    assert(#mod.buttons == 12 and mod.selectedText == nil, "Wheel did not use 12 buttons without a preview")
     for i, button in ipairs(mod.buttons) do
         assert(button:IsShown(), "Wheel button " .. i .. " was hidden")
         local numbers = {}
@@ -336,31 +332,25 @@ local function Run()
     assert(mod.selected == 1)
     mod:MoveSelection(0, -1)
     assert(mod.selected == 1, "Selection moved past the top of the page")
-    mod:MoveSelection(0, 7)
-    assert(mod.selected == 8)
+    mod:MoveSelection(0, 11)
+    assert(mod.selected == 12)
     mod:MoveSelection(0, 1)
-    assert(mod.selected == 8, "Selection moved past the bottom of the page")
+    assert(mod.selected == 12, "Selection moved past the bottom of the page")
     -- Horizontal D-pad input changes wheel pages and clears the old selection.
     mod:MoveSelection(1, 0)
     assert(mod.firstRow == 1 and mod.selected == nil, "Right page change did not clear selection")
-    assert(mod.buttons[1]:GetText() == "I'm on a gamepad and can only use preset messages."
-        and mod.buttons[8]:GetText() == "Can someone resurrect me?")
+    assert(mod.buttons[1]:GetText() == "Please wait a moment."
+        and mod.buttons[9]:GetText() == "One moment")
     mod:MoveSelection(0, 1)
-    assert(mod.selected == 9, "Moving down on page 2 did not select its first wedge")
+    assert(mod.selected == 13, "Moving down on page 2 did not select its first wedge")
     mod:MoveSelection(0, -1)
-    assert(mod.selected == 9, "Selection moved past the top of page 2")
+    assert(mod.selected == 13, "Selection moved past the top of page 2")
     mod:MoveSelection(0, 8)
-    assert(mod.selected == 16, "Selection did not reach the bottom of page 2")
+    assert(mod.selected == 21, "Selection did not reach the bottom of page 2")
     mod:MoveSelection(0, 1)
-    assert(mod.selected == 16, "Selection moved past the bottom of page 2")
+    assert(mod.selected == 21, "Selection moved past the bottom of page 2")
     mod:MoveSelection(1, 0)
-    assert(mod.firstRow == 2 and mod.selected == nil, "Right page change did not clear page 2 selection")
-    assert(mod.buttons[1]:GetText() == "Sorry!" and mod.buttons[5]:GetText() == "One moment"
-        and not mod.buttons[6]:IsShown(), "Last wheel page did not show only remaining entries")
-    mod:MoveSelection(1, 0)
-    assert(mod.firstRow == 2 and mod.selected == nil, "Paging moved past the last page")
-    mod:MoveSelection(-1, 0)
-    assert(mod.firstRow == 1 and mod.selected == nil)
+    assert(mod.firstRow == 1 and mod.selected == 21, "Paging moved past the last page")
     mod:MoveSelection(-1, 0)
     assert(mod.firstRow == 0 and mod.selected == nil)
     mod:MoveSelection(-1, 0)
@@ -387,10 +377,8 @@ local function Run()
         "D-pad right should not page the wheel")
     assert(mod:HandlePadButton("PADRTRIGGER") == false, "RT must be handled")
     assert(mod.firstRow == 1 and mod.selected == nil, "RT did not change page and clear selection")
-    assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 2 and mod.selected == nil)
-    assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 2 and mod.selected == nil,
+    assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1 and mod.selected == nil,
         "RT did not clamp at the last page")
-    assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 1 and mod.selected == nil)
     assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 0 and mod.selected == nil)
     assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 0 and mod.selected == nil,
         "LT did not clamp at the first page")
@@ -757,15 +745,15 @@ local function RunCustomPresets()
         if mod.display:IsShown() then mod:ToggleQuickChat() end
         assert(not mod.display:IsShown())
 
-        -- Eleven messages use two wheel pages; navigation clamps within each page.
-        for i = 1, 11 do
+        -- Fifteen messages use two wheel pages; navigation clamps within each page.
+        for i = 1, 15 do
             assert(mod:AddPreset(string.format("Preset %02d", i)) == true)
         end
-        assert(#mod.db.presets == 11)
+        assert(#mod.db.presets == 15)
         mod:ToggleQuickChat()
-        assert(mod.selected == nil, "Eleven presets did not open with no selection")
+        assert(mod.selected == nil, "Presets did not open with no selection")
         local grid = GridButtons()
-        assert(#grid == 8, "Wheel did not show eight messages on page 1: " .. #grid)
+        assert(#grid == 12, "Wheel did not show twelve messages on page 1: " .. #grid)
         assert(mod.previousPage:IsShown() and mod.nextPage:IsShown())
         local xPositions, yPositions, xs, ys = {}, {}, 0, 0
         for _, button in ipairs(grid) do
@@ -782,10 +770,10 @@ local function RunCustomPresets()
             if not xPositions[x] then xPositions[x] = true; xs = xs + 1 end
             if not yPositions[y] then yPositions[y] = true; ys = ys + 1 end
         end
-        assert(xs == 5, "Wheel must use five distinct horizontal positions, got " .. xs)
-        assert(ys == 5, "Wheel must use five distinct vertical positions, got " .. ys)
-        assert(HasLabel("Preset 01") and HasLabel("Preset 08") and not HasLabel("Preset 09"),
-            "First wheel page did not show the first eight messages")
+        assert(xs == 7, "Wheel must use seven distinct horizontal positions, got " .. xs)
+        assert(ys == 7, "Wheel must use seven distinct vertical positions, got " .. ys)
+        assert(HasLabel("Preset 01") and HasLabel("Preset 12") and not HasLabel("Preset 13"),
+            "First wheel page did not show the first twelve messages")
 
         mod:MoveSelection(0, 1)
         assert(mod.selected == 1, "Down movement from no selection did not select the first preset")
@@ -798,25 +786,25 @@ local function RunCustomPresets()
         mod:MoveSelection(1, 0)
         assert(mod.firstRow == 1 and mod.selected == nil, "Right page movement did not clear selection")
         assert(#GridButtons() == 3, "Second wheel page did not show the remaining three presets")
-        assert(HasLabel("Preset 09") and HasLabel("Preset 11") and not HasLabel("Preset 08"),
+        assert(HasLabel("Preset 13") and HasLabel("Preset 15") and not HasLabel("Preset 12"),
             "Second wheel page did not show the remaining messages")
         mod:MoveSelection(0, 1)
-        assert(mod.selected == 9, "Moving down on page 2 landed on " .. tostring(mod.selected))
+        assert(mod.selected == 13, "Moving down on page 2 landed on " .. tostring(mod.selected))
         mod:MoveSelection(0, 1)
-        assert(mod.selected == 10)
+        assert(mod.selected == 14)
         mod:MoveSelection(0, 1)
-        assert(mod.selected == 11)
+        assert(mod.selected == 15)
         mod:MoveSelection(0, 1)
-        assert(mod.selected == 11, "Moving down past the last message changed selection")
+        assert(mod.selected == 15, "Moving down past the last message changed selection")
         mod:MoveSelection(0, -1)
-        assert(mod.selected == 10)
+        assert(mod.selected == 14)
         mod:MoveSelection(0, -1)
-        assert(mod.selected == 9)
+        assert(mod.selected == 13)
         mod:MoveSelection(0, -1)
-        assert(mod.selected == 9, "Moving up past the first message of page 2 changed selection")
+        assert(mod.selected == 13, "Moving up past the first message of page 2 changed selection")
         mod:MoveSelection(-1, 0)
         assert(mod.firstRow == 0 and mod.selected == nil, "Left page movement did not clear selection")
-        assert(#GridButtons() == 8, "First wheel page did not retain all eight messages")
+        assert(#GridButtons() == 12, "First wheel page did not retain all twelve messages")
 
         mod:ToggleQuickChat()
         assert(not mod.display:IsShown())
@@ -827,22 +815,20 @@ local function RunCustomPresets()
         assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 1)
         assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 2)
         assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1 and mod.selected == nil)
-        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 9,
-            "D-pad down on page 2 did not select preset 9, selected " .. tostring(mod.selected))
-        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 10)
-        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 11,
-            "D-pad down did not reach preset 11, selected " .. tostring(mod.selected))
-        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 11,
-            "D-pad down did not clamp at preset 11")
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 13)
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 14)
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 15)
+        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 15,
+            "D-pad down did not clamp at preset 15")
         assert(mod:HandlePadButton("PAD1") == false, "PAD1 must be handled")
         assert(#sent == 1, "PAD1 did not send the selected custom preset")
-        assert(sent[1].message == "Preset 11", "PAD1 sent " .. tostring(sent[1].message))
+        assert(sent[1].message == "Preset 15", "PAD1 sent " .. tostring(sent[1].message))
         assert(sent[1].channel == "SAY" and sent[1].target == nil and sent[1].language == nil,
             "Custom preset send did not use SAY")
         assert(not mod.display:IsShown())
 
-        -- More than eight messages use page buttons and preserve click mapping.
-        for i = 12, 17 do
+        -- More than twelve messages use page buttons and preserve click mapping.
+        for i = 16, 17 do
             assert(mod:AddPreset(string.format("Preset %02d", i)) == true)
         end
         local function HighlightedLabel()
@@ -863,23 +849,23 @@ local function RunCustomPresets()
         end
         mod:ToggleQuickChat()
         assert(mod.display:IsShown() and mod.selected == nil and mod.firstRow == 0)
-        assert(#GridButtons() == 8 and mod.previousPage:IsShown() and mod.nextPage:IsShown())
+        assert(#GridButtons() == 12 and mod.previousPage:IsShown() and mod.nextPage:IsShown())
         mod.nextPage.scripts.OnClick()
         assert(mod.firstRow == 1 and mod.selected == nil,
             "Next page did not move to page 2 and clear selection")
-        assert(HasLabel("Preset 09") and HasLabel("Preset 16")
-            and not HasLabel("Preset 08") and not HasLabel("Preset 17"),
+        assert(HasLabel("Preset 13") and HasLabel("Preset 17")
+            and not HasLabel("Preset 12"),
             "Next page did not show the second wheel page")
-        SelectSlot(8)
-        assert(mod.selected == 16, "Selecting the last wedge on page 2 did not choose preset 16")
-        assert(HighlightedLabel() == "Preset 16",
+        SelectSlot(5)
+        assert(mod.selected == 17, "Selecting the last wedge on page 2 did not choose preset 17")
+        assert(HighlightedLabel() == "Preset 17",
             "Selecting a wedge did not highlight the selected visible message")
-        local visibleButton = FindVisibleButton("Preset 12")
-        assert(visibleButton, "Preset 12 was not visible after paging")
+        local visibleButton = FindVisibleButton("Preset 13")
+        assert(visibleButton, "Preset 13 was not visible after paging")
         sent = {}
         visibleButton.scripts.OnClick(visibleButton)
         assert(#sent == 1, "Clicking a visible paged button did not send one message")
-        assert(sent[1].message == "Preset 12",
+        assert(sent[1].message == "Preset 13",
             "Paged button click sent " .. tostring(sent[1].message))
         assert(sent[1].channel == "SAY" and sent[1].target == nil and sent[1].language == nil,
             "Paged button click did not use SAY")
@@ -887,13 +873,13 @@ local function RunCustomPresets()
 
         mod:ToggleQuickChat()
         mod.nextPage.scripts.OnClick()
-        SelectSlot(8)
-        assert(mod.selected == 16 and HighlightedLabel() == "Preset 16")
+        SelectSlot(5)
+        assert(mod.selected == 17 and HighlightedLabel() == "Preset 17")
         mod.previousPage.scripts.OnClick()
         assert(mod.firstRow == 0 and mod.selected == nil,
             "Previous page did not move to page 1 and clear selection")
-        assert(HasLabel("Preset 01") and HasLabel("Preset 08")
-            and not HasLabel("Preset 09") and not HasLabel("Preset 16"),
+        assert(HasLabel("Preset 01") and HasLabel("Preset 12")
+            and not HasLabel("Preset 13") and not HasLabel("Preset 17"),
             "Previous page did not show the first wheel page")
         SelectSlot(1)
         assert(mod.selected == 1 and HighlightedLabel() == "Preset 01",
@@ -1147,8 +1133,8 @@ local function RunEmoteGrid()
         assert(mod:HandlePadButton("PADRSHOULDER") == false)
         assert(mod.activeGrid == "emotes" and mod.selected == nil,
             "Switching to the emote wheel did not clear selection")
-        assert(#mod.buttons == 8 and mod.buttons[1]:GetText() == "Wave"
-            and mod.buttons[8]:GetText() == "Salute" and mod.buttons[8]:IsShown())
+        assert(#mod.buttons == 12 and mod.buttons[1]:GetText() == "Wave"
+            and mod.buttons[12]:GetText() == "Apologize" and mod.buttons[12]:IsShown())
         assert(mod.previousPage:IsShown() and mod.nextPage:IsShown(),
             "Default emote wheel paging controls were not shown for 15 emotes")
         assert(mod.channelLabel:GetText() == "Emotes use your current target")
@@ -1178,10 +1164,10 @@ local function RunEmoteGrid()
             mod:ToggleQuickChat()
             assert(mod.activeGrid == "messages", "Opening did not reset the message grid")
             mod:HandlePadButton("PADRSHOULDER")
-            if i > 8 then
+            if i > 12 then
                 assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1)
             end
-            local slot = ((i - 1) % 8) + 1
+            local slot = ((i - 1) % 12) + 1
             SelectSlot(slot)
             local visibleButton = mod.buttons[slot]
             assert(mod.selected == i and visibleButton:GetText() == names[i])
@@ -1204,7 +1190,7 @@ local function RunEmoteGrid()
         mod:HandlePadButton("PAD2")
 
         mod.db.presets = {}
-        for i = 1, 12 do mod.db.presets[i] = "Message " .. i end
+        for i = 1, 16 do mod.db.presets[i] = "Message " .. i end
         mod:ToggleQuickChat()
         assert(mod.selected == nil and mod.firstRow == 0)
         mod:MoveSelection(0, 3)
@@ -1220,11 +1206,11 @@ local function RunEmoteGrid()
         mod:HandlePadButton("PADRTRIGGER")
         assert(mod.firstRow == 1 and mod.selected == nil)
         SelectSlot(4)
-        assert(mod.selected == 12, "Last wedge on page 2 did not select message 12")
+        assert(mod.selected == 16, "Last wedge on page 2 did not select message 16")
         SelectSlot(5)
         assert(mod.selected == nil, "Empty wedge beyond the last message kept a selection")
         SelectSlot(4)
-        assert(mod.selected == 12)
+        assert(mod.selected == 16)
         mod:HandlePadButton("PAD2")
     end)
     if mod.display and mod.display:IsShown() then mod.display:Hide() end
@@ -1292,13 +1278,12 @@ local function RunEditableEmotes()
         mod:HandlePadButton("PADRSHOULDER")
         assert(mod.activeGrid == "emotes" and mod.selected == nil and mod.firstRow == 0)
         assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1)
-        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 2)
-        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 2,
+        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1,
             "Paging moved past the last emote page")
-        assert(mod.buttons[1]:GetText() == "Custom 17" and mod.buttons[1]:IsShown()
-            and not mod.buttons[2]:IsShown(), "Last emote page did not show only Custom 17")
-        SelectSlot(1)
-        assert(mod.selected == 17 and mod.firstRow == 2 and mod.buttons[1]:GetText() == "Custom 17")
+        assert(mod.buttons[5]:GetText() == "Custom 17" and mod.buttons[5]:IsShown()
+            and not mod.buttons[6]:IsShown(), "Last emote page did not show Custom 13–17")
+        SelectSlot(5)
+        assert(mod.selected == 17 and mod.firstRow == 1 and mod.buttons[5]:GetText() == "Custom 17")
         mod:HandlePadButton("PAD1")
         assert(#performed == 1 and performed[1] == "TOKEN_17")
         assert(addon:DisableModule("m_gamepad", true))
@@ -2485,10 +2470,12 @@ local function RunWheel()
         end
         mod:ToggleQuickChat()
         assert(mod.display:IsShown())
-        assert(mod.wheelBackground.atlas == "gamepad-radial-menu-wheelbg"
-            and mod.wheelBackground:IsShown(), "Native wheel background is missing")
-        assert(mod.wheelHighlight.atlas == "gamepad-radial-menu-selected"
-            and not mod.wheelHighlight:IsShown(), "Native selection highlight is incorrect")
+        assert(mod.wheelBackground.textureID == "Interface\\AddOns\\m_utils\\Textures\\WheelBackground"
+            and mod.wheelBackground.width == 440 and mod.wheelBackground:IsShown(),
+            "Wheel background is missing")
+        assert(mod.wheelHighlight.textureID == "Interface\\AddOns\\m_utils\\Textures\\WheelHighlight"
+            and mod.wheelHighlight.width == 440 and mod.wheelHighlight.height == 440
+            and not mod.wheelHighlight:IsShown(), "Selection marker is incorrect")
         for _, font in ipairs({ mod.wheelCenter, mod.wheelDetail, mod.gridLabel, mod.channelLabel,
             mod.hint, mod.emptyLabel, mod.positionLabel, mod.questObjectivesHeading, mod.questObjectivesText }) do
             assert(font.textHeight == 14, "Quick Chat wheel text was not enlarged")
@@ -2505,7 +2492,7 @@ local function RunWheel()
         OnStick("Right", 1, 0, 1)
         assert(not blocker:IsShown(), "Camera blocker intercepted pending movement")
         OnStick("Movement", 0, 1, 1)
-        assert(blocker:IsShown() and mod.selected == 3,
+        assert(blocker:IsShown() and mod.selected == 4,
             "Camera blocker did not wait for movement before blocking the right stick")
         blocker.scripts.OnGamePadStick(blocker, "Camera", 1, 0, 1)
         assert(not blocker:IsShown(), "Camera blocker remained active after the camera event")
@@ -2514,12 +2501,12 @@ local function RunWheel()
         assert(blocker:IsShown(), "Right stick did not block camera movement")
         frame.scripts.OnUpdate(frame)
         assert(not blocker:IsShown(), "Camera blocker remained active after the frame")
-        assert(#mod.buttons == 8, "Wheel must have 8 buttons, got " .. #mod.buttons)
+        assert(#mod.buttons == 12, "Wheel must have 12 buttons, got " .. #mod.buttons)
         for i, button in ipairs(mod.buttons) do
             assert(button:IsShown(), "Wheel button " .. i .. " was hidden on a full page")
         end
 
-        -- Eight distinct wedges arranged clockwise from the top.
+        -- Twelve distinct, non-overlapping buttons arranged clockwise from the top.
         local seenPositions, top, right, bottom, left = {}, nil, nil, nil, nil
         for i, button in ipairs(mod.buttons) do
             local numbers = {}
@@ -2531,6 +2518,12 @@ local function RunWheel()
             local key = string.format("%.1f,%.1f", x, y)
             assert(not seenPositions[key], "Wheel buttons overlap at " .. key)
             seenPositions[key] = true
+            for j = 1, i - 1 do
+                local other = mod.buttons[j]
+                local ox, oy = other.point[4], other.point[5]
+                assert(math.abs(x - ox) >= button.width or math.abs(y - oy) >= button.height,
+                    "Wheel click targets " .. j .. " and " .. i .. " overlap")
+            end
             if not top or y > top.y then top = { slot = i, x = x, y = y } end
             if not bottom or y < bottom.y then bottom = { slot = i, x = x, y = y } end
             if not right or x > right.x then right = { slot = i, x = x, y = y } end
@@ -2538,26 +2531,24 @@ local function RunWheel()
         end
         assert(top.slot == 1 and math.abs(top.x) < 0.001,
             "Wheel slot 1 must be at the top")
-        assert(right.slot == 3 and right.x > 0, "Wheel slot 3 must be on the right")
-        assert(bottom.slot == 5 and math.abs(bottom.x) < 0.001,
-            "Wheel slot 5 must be at the bottom")
-        assert(left.slot == 7 and left.x < 0, "Wheel slot 7 must be on the left")
+        assert(right.slot == 4 and right.x > 0, "Wheel slot 4 must be on the right")
+        assert(bottom.slot == 7 and math.abs(bottom.x) < 0.001,
+            "Wheel slot 7 must be at the bottom")
+        assert(left.slot == 10 and left.x < 0, "Wheel slot 10 must be on the left")
         assert(top.y > right.y and right.y > bottom.y and top.y > left.y
             and left.y > bottom.y, "Wheel wedges are not arranged clockwise from the top")
 
-        local directions = {
-            { 0, 1 }, { 1, 1 }, { 1, 0 }, { 1, -1 },
-            { 0, -1 }, { -1, -1 }, { -1, 0 }, { -1, 1 },
-        }
-        for slot, direction in ipairs(directions) do
-            local x, y = direction[1], direction[2]
+        for slot = 1, 12 do
+            local angle = (slot - 1) * 2 * math.pi / 12
+            local x, y = math.sin(angle), math.cos(angle)
             OnStick("Right", x, y, math.sqrt(x * x + y * y))
             assert(mod.selected == slot,
                 "Right stick wedge " .. slot .. " selected " .. tostring(mod.selected))
             assert(mod.buttons[slot].highlighted and mod.buttons[slot]:GetText() == "Wheel " .. slot,
                 "Right stick wedge " .. slot .. " did not highlight its button")
             assert(mod.wheelHighlight:IsShown()
-                and math.abs(mod.wheelHighlight.rotation - (-math.pi - (slot - 1) * math.pi / 4)) < 1e-6,
+                and mod.wheelHighlight.point[2] == mod.wheelBackground
+                and math.abs(mod.wheelHighlight.rotation + (slot - 1) * math.pi / 6) < 1e-6,
                 "Wheel highlight did not follow wedge " .. slot)
             assert(mod.wheelCenter:GetText() == "Wheel " .. slot
                 and mod.wheelDetail:GetText() == "Wheel " .. slot,
@@ -2582,29 +2573,25 @@ local function RunWheel()
         OnStick("Left", 0, -1, 1)
         assert(mod.selected == nil, "Left stick selected a wedge")
         OnStick("Right", 1, 0, 1)
-        assert(mod.selected == 3)
+        assert(mod.selected == 4)
         OnStick("Left", 0, 1, 1)
-        assert(mod.selected == 3, "Left stick changed the right stick selection")
+        assert(mod.selected == 4, "Left stick changed the right stick selection")
 
         -- Right stick maps to wedges on later pages; triggers change pages.
         assert(mod:HandlePadButton("PADRTRIGGER") == false)
         assert(mod.firstRow == 1 and mod.selected == nil,
             "RT did not move to page 2 and clear selection")
-        assert(mod.buttons[1]:GetText() == "Wheel 9" and mod.buttons[8]:GetText() == "Wheel 16")
-        OnStick("Right", 0, -1, 1)
-        assert(mod.selected == 13 and mod.buttons[5]:GetText() == "Wheel 13",
-            "Right stick bottom wedge on page 2 did not select Wheel 13")
+        assert(mod.buttons[1]:GetText() == "Wheel 13" and mod.buttons[5]:GetText() == "Wheel 17")
+        OnStick("Right", 0, 1, 1)
+        assert(mod.selected == 13 and mod.buttons[1]:GetText() == "Wheel 13")
         assert(mod:HandlePadButton("PADRTRIGGER") == false)
-        assert(mod.firstRow == 2 and mod.selected == nil,
-            "RT did not move to page 3 and clear selection")
-        assert(mod.buttons[1]:GetText() == "Wheel 17" and not mod.buttons[2]:IsShown(),
+        assert(mod.firstRow == 1 and mod.selected == 13, "RT moved past the last page")
+        assert(mod.buttons[5]:GetText() == "Wheel 17" and not mod.buttons[6]:IsShown(),
             "Last page did not hide unused wheel slots")
-        OnStick("Right", 1, 1, 1)
+        OnStick("Right", 0, -1, 1)
         assert(mod.selected == nil, "Wedge beyond the last entry selected an out-of-range item")
-        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 2
+        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1
             and mod.selected == nil, "RT did not clamp at the last page")
-        assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 1
-            and mod.selected == nil, "LT did not return to page 2")
         assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 0
             and mod.selected == nil, "LT did not return to page 1")
         assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 0
@@ -2641,7 +2628,7 @@ local function RunWheel()
         OnStick("Right", 0, 0, 0)
         assert(mod.display:IsShown() and #sent == 0, "Paging did not disarm release")
         mod:HandlePadButton("PADRTRIGGER")
-        OnStick("Right", 1, 1, 1)
+        OnStick("Right", 0, -1, 1)
         OnStick("Right", 0, 0, 0)
         assert(mod.display:IsShown() and #sent == 0, "Empty wedge sent a message")
         mod:HandlePadButton("PADRSHOULDER")
@@ -2888,7 +2875,7 @@ local function RunConsole()
 
     local function ConfirmAction(method)
         if method == "mouse" then
-            local slot = mod.selected - (mod.firstRow or 0) * 8
+            local slot = mod.selected - (mod.firstRow or 0) * 12
             local button = mod.buttons[slot]
             assert(button and button:IsShown(), "Selected console button is not visible")
             button.scripts.OnClick(button)
@@ -2973,7 +2960,7 @@ local function RunConsole()
         assert(mod.selected == nil and mod.firstRow == 0)
         assert(mod.previousPage:IsShown() and mod.nextPage:IsShown(),
             "Console paging controls were not shown for 16 actions")
-        for slot = 1, 8 do
+        for slot = 1, 12 do
             assert(mod.buttons[slot]:IsShown(), "Console page 1 wedge " .. slot .. " was hidden")
             AssertConsoleLabel(slot, slot)
         end
@@ -2985,19 +2972,19 @@ local function RunConsole()
         assert(mod.selected == 1)
         mod:MoveSelection(0, -1)
         assert(mod.selected == 1, "Selection moved past the first console action")
-        mod:MoveSelection(0, 7)
-        assert(mod.selected == 8)
+        mod:MoveSelection(0, 11)
+        assert(mod.selected == 12)
         mod:MoveSelection(0, 1)
-        assert(mod.selected == 8, "Selection moved past the first console page")
+        assert(mod.selected == 12, "Selection moved past the first console page")
         mod:MoveSelection(1, 0)
         assert(mod.firstRow == 1 and mod.selected == nil,
             "Right page change did not clear console selection")
-        for slot = 1, 8 do
+        for slot = 1, 4 do
             assert(mod.buttons[slot]:IsShown(), "Console page 2 action " .. slot .. " was hidden")
-            AssertConsoleLabel(slot, 8 + slot)
+            AssertConsoleLabel(slot, 12 + slot)
         end
         mod:MoveSelection(0, 1)
-        assert(mod.selected == 9)
+        assert(mod.selected == 13)
         mod:MoveSelection(0, 8)
         assert(mod.selected == 16)
         mod:MoveSelection(0, 1)
@@ -3009,17 +2996,9 @@ local function RunConsole()
         mod:MoveSelection(0, -1)
         assert(mod.selected == 13)
         mod:MoveSelection(0, -1)
-        assert(mod.selected == 12)
-        mod:MoveSelection(0, -1)
-        assert(mod.selected == 11)
-        mod:MoveSelection(0, -1)
-        assert(mod.selected == 10)
-        mod:MoveSelection(0, -1)
-        assert(mod.selected == 9)
-        mod:MoveSelection(0, -1)
-        assert(mod.selected == 9, "Selection moved before the second console page")
+        assert(mod.selected == 13, "Selection moved before the second console page")
         mod:MoveSelection(1, 0)
-        assert(mod.firstRow == 1 and mod.selected == 9,
+        assert(mod.firstRow == 1 and mod.selected == 13,
             "Clamped paging past the last console page changed the page or selection")
         mod:MoveSelection(-1, 0)
         assert(mod.firstRow == 0 and mod.selected == nil)
@@ -3040,10 +3019,6 @@ local function RunConsole()
         assert(mod:HandlePadButton("PADRTRIGGER") == false
             and mod.firstRow == 1 and mod.selected == nil,
             "RT did not clamp on the last console page")
-        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 9)
-        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 10)
-        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 11)
-        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 12)
         assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 13)
         assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 14)
         assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 15)
@@ -3059,19 +3034,18 @@ local function RunConsole()
         assert(mod:HandlePadButton("PAD3") == true and mod.selected == 1,
             "Unhandled button was consumed on the console grid")
 
-        -- Stick wedges map to all eight console actions on page 2.
+        -- Stick wedges map to all four console actions on page 2.
         assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1)
-        for slot = 1, 8 do
+        for slot = 1, 4 do
             SelectSlot(slot)
-            assert(mod.selected == 8 + slot,
+            assert(mod.selected == 12 + slot,
                 "Stick slot " .. slot .. " on console page 2 selected "
-                    .. tostring(mod.selected) .. ", expected " .. (8 + slot))
+                    .. tostring(mod.selected) .. ", expected " .. (12 + slot))
         end
-        assert(mod.buttons[4]:GetText():lower() == actions[12].label:lower()
-            and mod.buttons[5]:GetText():lower() == actions[13].label:lower()
-            and mod.buttons[6]:GetText():lower() == actions[14].label:lower()
-            and mod.buttons[7]:GetText():lower() == actions[15].label:lower()
-            and mod.buttons[8]:GetText():lower() == actions[16].label:lower(),
+        assert(mod.buttons[1]:GetText():lower() == actions[13].label:lower()
+            and mod.buttons[2]:GetText():lower() == actions[14].label:lower()
+            and mod.buttons[3]:GetText():lower() == actions[15].label:lower()
+            and mod.buttons[4]:GetText():lower() == actions[16].label:lower(),
             "Console page 2 wedge mapping was wrong")
         assert(#sent == 0 and #performed == 0 and #calls == 0 and #activityCalls == 0,
             "Navigation executed a console action or sent chat")
@@ -4516,30 +4490,26 @@ local function RunVisibility()
         end
         OpenGrid("messages")
         assert(mod.selected == nil and mod.firstRow == 0, "Message wheel did not open unselected")
-        assert(mod.previousPage:IsShown() and mod.nextPage:IsShown()
-            and mod.positionLabel:GetText() == "Page 1 / 2",
+        assert(not mod.previousPage:IsShown() and not mod.nextPage:IsShown()
+            and mod.positionLabel:GetText() == "",
             "Filtered message wheel paging controls were wrong")
         AssertWheelLabels({
             "Message 02", "Message 03", "Message 05", "Message 06",
-            "Message 07", "Message 08", "Message 09", "Message 10",
+            "Message 07", "Message 08", "Message 09", "Message 10", "Message 11",
         }, "Filtered message page 1")
         for _, label in ipairs(WheelLabels()) do
             assert(label ~= "Message 01" and label ~= "Message 04",
                 "Hidden message appeared on the wheel")
         end
         assert(mod:HandlePadButton("PADRTRIGGER") == false
-            and mod.firstRow == 1 and mod.selected == nil,
-            "Filtered message next page did not clear selection")
-        AssertWheelLabels({ "Message 11" }, "Filtered message page 2")
-        assert(mod.positionLabel:GetText() == "Page 2 / 2",
-            "Filtered message second page label was wrong")
+            and mod.firstRow == 0 and mod.selected == nil)
         for i, entry in ipairs(visibleMessages) do
             sent, performed = {}, {}
             OpenGrid("messages")
             SelectEntry(i)
             assert(mod.selected == i, "Filtered message selection " .. i .. " was "
                 .. tostring(mod.selected))
-            local slot = mod.selected - (mod.firstRow or 0) * 8
+            local slot = mod.selected - (mod.firstRow or 0) * 12
             assert(mod.buttons[slot]:GetText() == expectedMessageLabels[i],
                 "Filtered message slot label mismatch at " .. i)
             assert(mod:HandlePadButton("PAD1") == false, "PAD1 was not handled")
@@ -4585,10 +4555,8 @@ local function RunVisibility()
         AssertWheelLabels({
             "Message 01", "Message 02", "Message 03", "Message 04",
             "Message 05", "Message 06", "Message 07", "Message 08",
+            "Message 09", "Message 10", "Message 11",
         }, "Restored message page 1")
-        assert(mod:HandlePadButton("PADRTRIGGER") == false)
-        AssertWheelLabels({ "Message 09", "Message 10", "Message 11" },
-            "Restored message page 2")
         mod:ToggleQuickChat()
 
         -- Emote wheel filters, pages, and dispatches all surviving tokens by filtered index.
@@ -4606,24 +4574,22 @@ local function RunVisibility()
         }
         OpenGrid("emotes")
         assert(mod.selected == nil and mod.firstRow == 0
-            and mod.previousPage:IsShown() and mod.nextPage:IsShown()
-            and mod.positionLabel:GetText() == "Page 1 / 2",
+            and not mod.previousPage:IsShown() and not mod.nextPage:IsShown()
+            and mod.positionLabel:GetText() == "",
             "Filtered emote wheel paging state was wrong")
         AssertWheelLabels({
             "Emote 01", "Emote 03", "Emote 04", "Emote 05",
-            "Emote 06", "Emote 07", "Emote 08", "Emote 09",
+            "Emote 06", "Emote 07", "Emote 08", "Emote 09", "Emote 10",
         }, "Filtered emote page 1")
-        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1
+        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 0
             and mod.selected == nil)
-        AssertWheelLabels({ "Emote 10" }, "Filtered emote page 2")
-        assert(mod.positionLabel:GetText() == "Page 2 / 2")
         for i, emote in ipairs(visibleEmotes) do
             sent, performed = {}, {}
             OpenGrid("emotes")
             SelectEntry(i)
             assert(mod.selected == i, "Filtered emote selection " .. i .. " was "
                 .. tostring(mod.selected))
-            local slot = mod.selected - (mod.firstRow or 0) * 8
+            local slot = mod.selected - (mod.firstRow or 0) * 12
             assert(mod.buttons[slot]:GetText() == emote.name,
                 "Filtered emote slot label mismatch at " .. i)
             assert(mod:HandlePadButton("PAD1") == false)
@@ -4646,12 +4612,13 @@ local function RunVisibility()
         }
         OpenGrid("console")
         assert(mod.selected == nil and mod.firstRow == 0
-            and mod.previousPage:IsShown() and mod.nextPage:IsShown()
-            and mod.positionLabel:GetText() == "Page 1 / 2",
+            and not mod.previousPage:IsShown() and not mod.nextPage:IsShown()
+            and mod.positionLabel:GetText() == "",
             "Filtered console paging state was wrong")
         AssertWheelLabels({
             "View 2", "View 3", "View 4", "View 5",
             "Zoom out", "Save view 3", "Save view 4", "Save view 5",
+            "Minimap max out", "Start activity", "Stop activity", "Pause / resume",
         }, "Filtered console page 1")
         for _, hiddenLabel in ipairs({ "View 1", "Zoom in", "Save view 2", "Camera max out" }) do
             for _, label in ipairs(WheelLabels()) do
@@ -4659,13 +4626,9 @@ local function RunVisibility()
                     .. " appeared on the wheel")
             end
         end
-        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1
+        assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 0
             and mod.selected == nil)
-        AssertWheelLabels({
-            "Minimap max out", "Start activity", "Stop activity", "Pause / resume",
-        }, "Filtered console page 2")
-        assert(mod.positionLabel:GetText() == "Page 2 / 2")
-        assert(#WheelButtons() == 4, "Filtered console page 2 did not hide unused wedges")
+        assert(#WheelButtons() == 12, "Filtered console wheel did not show all actions")
 
         calls = {}
         OpenGrid("console")
@@ -4688,7 +4651,7 @@ local function RunVisibility()
         calls = {}
         OpenGrid("console")
         SelectEntry(9)
-        assert(mod.selected == 9 and mod.buttons[1]:GetText() == "Minimap max out")
+        assert(mod.selected == 9 and mod.buttons[9]:GetText() == "Minimap max out")
         assert(mod:HandlePadButton("PAD1") == false)
         assert(#calls == 1 and calls[1].name == "Minimap:SetZoom" and calls[1].arg == 0
             and calls[1].receiver == Minimap and not mod.display:IsShown(),
@@ -4719,7 +4682,7 @@ local function RunVisibility()
         assert(FireStick("Right", 0, 0, 0) == false and #calls == 0
             and mod.display:IsShown() and mod.selected == 8,
             "Filtered SaveView release acted before confirmation")
-        local saveSlot = mod.selected - mod.firstRow * 8
+        local saveSlot = mod.selected - mod.firstRow * 12
         mod.buttons[saveSlot].scripts.OnClick(mod.buttons[saveSlot])
         assert(#calls == 1 and calls[1].name == "SaveView" and calls[1].arg == 5
             and not mod.display:IsShown(),
@@ -4730,8 +4693,8 @@ local function RunVisibility()
         OpenGrid("console")
         SelectEntry(10)
         assert(mod.selected == 10
-            and mod.buttons[2]:GetText() == "Start activity",
-            "Filtered Start activity did not occupy page 2 slot 2")
+            and mod.buttons[10]:GetText() == "Start activity",
+            "Filtered Start activity did not occupy slot 10")
         assert(FireStick("Right", 0, 0, 0) == false)
         assert(#activityCalls == 1 and activityCalls[1].name == "StartActivitySession"
             and activityCalls[1].receiver == professions and activityCalls[1].extraArgs == 0
@@ -4744,8 +4707,8 @@ local function RunVisibility()
         OpenGrid("console")
         SelectEntry(11)
         assert(mod.selected == 11
-            and mod.buttons[3]:GetText() == "Stop activity",
-            "Filtered Stop activity did not occupy page 2 slot 3")
+            and mod.buttons[11]:GetText() == "Stop activity",
+            "Filtered Stop activity did not occupy slot 11")
         assert(mod:HandlePadButton("PAD1") == false)
         assert(#activityCalls == 1 and activityCalls[1].name == "EndActivitySession"
             and activityCalls[1].receiver == professions and activityCalls[1].extraArgs == 0
@@ -4757,9 +4720,9 @@ local function RunVisibility()
         OpenGrid("console")
         SelectEntry(12)
         assert(mod.selected == 12
-            and mod.buttons[4]:GetText() == "Pause / resume",
-            "Filtered Pause / resume did not occupy page 2 slot 4")
-        mod.buttons[4].scripts.OnClick(mod.buttons[4])
+            and mod.buttons[12]:GetText() == "Pause / resume",
+            "Filtered Pause / resume did not occupy slot 12")
+        mod.buttons[12].scripts.OnClick(mod.buttons[12])
         assert(#activityCalls == 1 and activityCalls[1].name == "ToggleActivityPause"
             and activityCalls[1].receiver == professions and activityCalls[1].extraArgs == 0
             and professions.activitySession.paused == true and not mod.display:IsShown(),
