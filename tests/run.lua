@@ -20,6 +20,14 @@ RegisterStateDriver = function(frame, state, condition)
     end
 end
 
+UnregisterStateDriver = function() end
+C_Timer = { After = function(_, fn) fn() end }
+local cvars = { GamePadStickAxisButtons = "0" }
+C_CVar = {
+    GetCVar = function(name) return cvars[name] end,
+    SetCVar = function(name, value) cvars[name] = value end,
+}
+
 local Frame = {}
 Frame.__index = Frame
 function Frame:RegisterEvent(event) self.events[event] = true end
@@ -193,6 +201,7 @@ function CreateFrame(kind, name, parent, template)
     return frame
 end
 
+SecureStateDriverManager = CreateFrame("Frame", "SecureStateDriverManager")
 Minimap = CreateFrame("Frame", "Minimap", UIParent)
 Minimap:SetSize(140, 140)
 

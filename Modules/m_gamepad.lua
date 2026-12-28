@@ -752,11 +752,15 @@ function mod:HandlePadStick(stick, x, y, len)
     if len and len >= 0.3 then
         local angle = atan2(x, y)
         local slot = math.floor((angle / (2 * math.pi) * wheelSlots) + 0.5) % wheelSlots + 1
+        -- Already pointed at when Quick Chat opened: letting go must not send it.
+        if slot == self.staleWedge then return false end
+        self.staleWedge = nil
         local entries = WheelEntries(self)
         local index = self.firstRow * wheelSlots + slot
         if index <= #entries then selected = index end
         self.stickSelection = selected
     else
+        self.staleWedge = nil
         local armed = self.stickSelection
         self.stickSelection = nil
         if not armed then return false end
@@ -1157,6 +1161,7 @@ function mod:ToggleQuickChat()
         self.display:Hide()
     else
         self.selected, self.firstRow = nil, 0
+        self.staleWedge = self:GetStickWedge()
         self.activeGrid = "messages"
         self.channel, self.recipient, self.channelChosen, self.targetRecipient = GetChannel(), nil, false, false
         self.gridLabel:SetText("[ Messages ] | Emotes | Quests | Console")
@@ -1286,6 +1291,7 @@ function mod:BuildConfigUI(parent, offset)
         self.db.sendOnRelease = check:GetChecked() == true
         self.stickSelection = nil
         self:RefreshSelection()
+        self:ApplyMacroWheel()
     end)
     self.sendOnReleaseCheck = sendOnRelease
 
@@ -1308,7 +1314,7 @@ function mod:BuildConfigUI(parent, offset)
     self.bar8EditorTab = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     self.bar8EditorTab:SetSize(110, 26)
     self.bar8EditorTab:SetPoint("TOPLEFT", 264, offset - 75)
-    self.bar8EditorTab:SetText("Action Bar 8")
+    self.bar8EditorTab:SetText("Macro Wheel")
     self.bar8EditorTab:SetScript("OnClick", function() self:SelectEditorGrid("actions") end)
     self.consoleEditorTab = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     self.consoleEditorTab:SetSize(110, 26)
@@ -1444,12 +1450,12 @@ function mod:BuildConfigUI(parent, offset)
         .. "This creates a character macro when needed; existing same-name macros are picked up unchanged. "
         .. "Macro creation and pickup require being out of combat.\n\n"
         .. "For direct gamepad access, assign Open Quick Chat in WoW's key bindings under m_utils Gamepad. "
-        .. "For Bar 8 actions, drag the Macro Wheel icon to a gamepad action slot or bind Open Macro Wheel. "
+        .. "To open the Macro Wheel, drag its icon to a gamepad action slot or bind Open Macro Wheel. "
         .. "L1 and R1 switch between messages, emotes, quests and local actions. LT and RT change wheel pages. "
-        .. "Tilt the right stick to select. Release it to use messages, emotes and local actions when enabled; "
+        .. "Tilt the right stick to select. Release it to use messages, emotes, local actions and Macro Wheel actions when enabled; "
         .. "saving a view always requires A or R3. A or R3 also uses other selections. "
         .. "B cancels, and Y cycles chat destinations for messages and quest links. You can also click a choice.\n\n"
-        .. "Use Action Bar 8 settings to drag spells, items or macros into the actual bar outside combat.\n\n"
+        .. "Drag spells, items or macros into the Macro Wheel tab outside combat. They use no action bar slots.\n\n"
         .. "Quick Chat defaults to raid, party, or say. Y cycles say, party, raid, the current or last "
         .. "targeted player, and the last three players who whispered you this session while the module was enabled.")
 end

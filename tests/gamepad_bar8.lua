@@ -4,19 +4,32 @@ if not wasEnabled then assert(addon:EnableModule(mod, true)) end
 local owner, display = mod.bar8Owner, mod.bar8Display
 local action = owner:GetFrameRef("action")
 local savedGamePad, savedActionBar = C_GamePad, C_ActionBar
-local savedCursor, savedPickup, savedPlace = GetCursorInfo, PickupAction, PlaceAction
+local savedWheel, savedRelease = mod.db.macroWheel, mod.db.sendOnRelease
+local saved = {}
+for _, name in ipairs({ "GetCursorInfo", "ClearCursor", "PickupMacro", "GetNumMacros", "GetMacroInfo", "GetActionInfo",
+    "C_Spell", "C_Item", "ForeverControllerTweaks" }) do saved[name] = _G[name] or false end
 local savedEditorGrid = mod.editorGrid
 local savedLegacyMacros = mod.db.macros
 local savedStickIndex = owner:GetAttribute("right-stick-index")
 local savedCombat = InCombatLockdown
-local actions = { [169] = true, [171] = true, [177] = true, [180] = true }
+local function SetSlots(list)
+    for i = 1, 12 do owner:SetAttribute("kind" .. i, nil) end
+    for _, i in ipairs(list) do
+        owner:SetAttribute("kind" .. i, "spell")
+        owner:SetAttribute("value" .. i, i)
+    end
+end
+local driven = {}
 local stick = { x = 0, y = 0, len = 0 }
 local state = { sticks = { { len = 1, x = -1, y = 0 }, stick } }
 local testMath = setmetatable({ atan2 = math.atan2 or function(y, x) return math.atan(y, x) end }, { __index = math })
 local env = {
     math = testMath,
     GetGamePadState = function() return state end,
-    HasAction = function(slot) return actions[slot] == true end,
+    newtable = function(...) return { ... } end,
+    ipairs = ipairs,
+    RegisterStateDriver = function(frame, state) driven[frame] = state end,
+    UnregisterStateDriver = function(frame) driven[frame] = nil end,
 }
 
 local function RunSnippet(body, frame, button, down, ...)
@@ -33,7 +46,7 @@ owner.SetBindingClick = function(_, priority, key, target, button)
     assert(priority)
     bindings[key] = { target = target, button = button }
 end
-owner.RunAttribute = function(frame, name, ...) RunSnippet(frame:GetAttribute(name), frame, nil, nil, ...) end
+owner.RunAttribute = function(frame, name, ...) return RunSnippet(frame:GetAttribute(name), frame, nil, nil, ...) end
 owner.CallMethod = function(frame, method, ...) frame[method](frame, ...) end
 
 local function Click(button, down)
@@ -49,8 +62,8 @@ local function Press(key, down)
     assert(binding.target == action and action.secureWrap.header == owner)
     local allow, post = RunSnippet(action.secureWrap.pre, action, binding.button, down)
     if allow == false then return end
-    assert(action:GetAttribute("type") == "action")
-    local slot = action:GetAttribute("action")
+    assert(action:GetAttribute("type") == "spell")
+    local slot = action:GetAttribute("spell")
     if post then RunSnippet(action.secureWrap.post, action, binding.button, down) end
     return slot
 end
@@ -69,7 +82,7 @@ end
 local function AssertMouseTargetsCleared(context)
     for i = 1, 12 do
         local mouse = owner:GetFrameRef("mouse" .. i)
-        assert(mouse:GetAttribute("type") == nil and mouse:GetAttribute("action") == nil,
+        assert(mouse:GetAttribute("type") == nil,
             (context or "Macro Wheel") .. " left mouse target " .. i .. " armed")
     end
 end
@@ -86,7 +99,7 @@ local function ClickAction(frame, buttonName, down)
         "Missing secure click wrapper")
     local allow, post = RunSnippet(wrapper.pre, frame, buttonName, down)
     if allow == false then return nil end
-    local executed = frame:GetAttribute("type") == "action" and frame:GetAttribute("action") or nil
+    local executed = frame:GetAttribute("type") == "spell" and frame:GetAttribute("spell") or nil
     if post then RunSnippet(wrapper.post, frame, buttonName, down) end
     return executed
 end
@@ -96,6 +109,20 @@ local function HasBinding(target, buttonName)
         if binding.target == target and binding.button == buttonName then return true end
     end
     return false
+end
+
+local ticker = owner:GetFrameRef("ticker")
+local function Tick()
+    if driven[ticker] ~= "tick" then return end
+    env.newstate = 1
+    RunSnippet(ticker:GetAttribute("_onstate-tick"), ticker)
+    assert(ticker:GetAttribute("state-tick") == 0, "The ticker did not rearm")
+end
+
+local function Aim(slot, len)
+    local angle = (slot - 1) * 2 * math.pi / 12
+    len = len or 1
+    stick.x, stick.y, stick.len = math.sin(angle) * len, math.cos(angle) * len, len
 end
 
 local function CenterStickAndHide()
@@ -111,7 +138,11 @@ local ok, err = pcall(function()
         StickIndexToConfigName = function(index) return ({ [0] = "Left", "Right", "Camera" })[index] end,
         GetDeviceMappedState = function() return state end,
     }
-    C_ActionBar = { GetActionTexture = function(slot) return actions[slot] and 1000 + slot end }
+    mod.db.macroWheel, mod.db.sendOnRelease = {}, nil
+    C_Spell = { GetSpellTexture = function(id) return 1000 + id end, GetSpellName = function(id) return "Spell " .. id end }
+    GetNumMacros = function() return 0, 0 end
+    mod:ApplyMacroWheel()
+    SetSlots({ 1, 3, 9, 12 })
     InCombatLockdown = function() return false end
     mod._eventFrame.scripts.OnEvent(mod._eventFrame, "GAME_PAD_ACTIVE_CHANGED")
     assert(owner:GetAttribute("right-stick-index") == 2, "Prototype did not map the physical right stick")
@@ -122,12 +153,12 @@ local ok, err = pcall(function()
     assert(Press("PAD1", false) == nil and display:IsShown(), "Centered stick used an action")
     stick.x, stick.y, stick.len = math.sin(math.pi / 3), math.cos(math.pi / 3), 1
     assert(Press("PAD1", true) == nil and display:IsShown(), "Confirm fired on key down")
-    assert(Press("PAD1", false) == 171 and next(bindings) == nil)
+    assert(Press("PAD1", false) == 3 and next(bindings) == nil)
     assert(display:IsShown(), "Wheel hid before the right stick centered")
-    stick.x, stick.len = 0.1, 0.1
+    stick.x, stick.y, stick.len = 0.3, 0, 0.3
     display.scripts.OnUpdate(display)
-    assert(display:IsShown(), "Wheel hid before the stick was fully centered")
-    stick.x, stick.len = 0, 0
+    assert(display:IsShown(), "Wheel hid before the stick was centered")
+    stick.x, stick.len = 0.1, 0.1
     display.scripts.OnUpdate(display)
     assert(not display:IsShown(), "Centered right stick did not hide the confirmed wheel")
 
@@ -135,14 +166,16 @@ local ok, err = pcall(function()
     assert(not bindings.PADDLEFT and not bindings.PADDRIGHT, "Macro Wheel still borrows D-pad paging")
     Press("PADRTRIGGER", true)
     stick.x, stick.y, stick.len = math.sin(11 * math.pi / 6), math.cos(11 * math.pi / 6), 1
-    assert(Press("PADRSTICK", false) == 180 and display:IsShown() and next(bindings) == nil)
+    assert(Press("PADRSTICK", false) == 12 and display:IsShown() and next(bindings) == nil)
     local connectedState = state
     state = nil
     display.scripts.OnUpdate(display)
     assert(not display:IsShown(), "Wheel lingered after controller disconnect")
     state = connectedState
 
+    stick.x, stick.y, stick.len = 0, 0, 0
     Click("LeftButton", true)
+    stick.len = 1
     stick.x, stick.y = math.sin(math.pi / 6), math.cos(math.pi / 6)
     assert(Press("PAD1", false) == nil and display:IsShown(), "Empty slot used an action")
     Press("PADRTRIGGER", true)
@@ -168,36 +201,36 @@ local ok, err = pcall(function()
     Press("RIGHT", true)
     AssertNoSelection("Right")
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 169)
+    assert(owner:GetAttribute("keyboard-selected") == 1)
 
     -- Navigation skips empty slots across all twelve Bar 8 slots and wraps.
     OpenWheel(0)
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 169)
+    assert(owner:GetAttribute("keyboard-selected") == 1)
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 171,
+    assert(owner:GetAttribute("keyboard-selected") == 3,
         "KeyNext did not skip an empty slot")
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 177,
+    assert(owner:GetAttribute("keyboard-selected") == 9,
         "KeyNext did not skip to the next occupied slot")
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 180,
+    assert(owner:GetAttribute("keyboard-selected") == 12,
         "KeyNext did not skip empty slots")
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 169,
+    assert(owner:GetAttribute("keyboard-selected") == 1,
         "KeyNext did not wrap to the first occupied slot")
     SendOwnerClick("KeyPrevious")
-    assert(owner:GetAttribute("keyboard-selected") == 180,
+    assert(owner:GetAttribute("keyboard-selected") == 12,
         "KeyPrevious did not wrap to the last occupied slot")
     SendOwnerClick("KeyPrevious")
-    assert(owner:GetAttribute("keyboard-selected") == 177)
+    assert(owner:GetAttribute("keyboard-selected") == 9)
     SendOwnerClick("KeyPrevious")
-    assert(owner:GetAttribute("keyboard-selected") == 171,
+    assert(owner:GetAttribute("keyboard-selected") == 3,
         "KeyPrevious did not skip to the occupied slot")
     SendOwnerClick("KeyPrevious")
-    assert(owner:GetAttribute("keyboard-selected") == 169)
+    assert(owner:GetAttribute("keyboard-selected") == 1)
     SendOwnerClick("KeyPrevious")
-    assert(owner:GetAttribute("keyboard-selected") == 180)
+    assert(owner:GetAttribute("keyboard-selected") == 12)
 
     -- Cancellation clears bindings, selection, and the armed action.
     assert(next(bindings) ~= nil)
@@ -206,7 +239,7 @@ local ok, err = pcall(function()
     for i = 1, 12 do assert(not owner:GetFrameRef("mouse" .. i):IsShown()) end
     AssertNoSelection("Cancel")
     assert(next(bindings) == nil, "Cancel did not clear bindings")
-    assert(action:GetAttribute("type") == nil and action:GetAttribute("action") == nil,
+    assert(action:GetAttribute("type") == nil,
         "Cancel did not clear the action")
     AssertMouseTargetsCleared("Cancel")
     SendOwnerClick("KeyNext")
@@ -215,42 +248,42 @@ local ok, err = pcall(function()
         "Closed wheel handled a navigation click")
 
     OpenWheel(0)
-    actions[169], actions[171], actions[177], actions[180] = nil, nil, nil, nil
+    SetSlots({})
     SendOwnerClick("KeyNext")
     AssertNoSelection("Empty action bar")
     assert(Press("ENTER", false) == nil and owner:GetAttribute("open"),
         "An empty action bar executed an action")
-    actions[169], actions[171], actions[177], actions[180] = true, true, true, true
+    SetSlots({ 1, 3, 9, 12 })
     SendOwnerClick("Cancel")
 
     -- Keyboard confirmation executes the selected slot on key-up, ignoring the stick.
     OpenWheel(0)
     SendOwnerClick("KeyNext")
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 171)
+    assert(owner:GetAttribute("keyboard-selected") == 3)
     stick.x, stick.y, stick.len = 0, 1, 1
     assert(ClickAction(action, "Keyboard", true) == nil and owner:GetAttribute("open"),
         "Keyboard confirmation fired on key-down")
-    assert(ClickAction(action, "Keyboard", false) == 171,
+    assert(ClickAction(action, "Keyboard", false) == 3,
         "Keyboard confirmation did not use the keyboard selection instead of the stick")
     assert(not display:IsShown(),
         "Keyboard confirmation did not hide the wheel immediately with a deflected stick")
     assert(not owner:GetAttribute("open"), "Keyboard confirmation did not close the wheel")
     AssertNoSelection("Keyboard confirmation")
     assert(next(bindings) == nil, "Keyboard confirmation did not clear bindings")
-    assert(action:GetAttribute("type") == nil and action:GetAttribute("action") == nil,
+    assert(action:GetAttribute("type") == nil,
         "Keyboard confirmation did not clear the action")
 
     OpenWheel()
     SendOwnerClick("KeyNext")
     SendOwnerClick("KeyNext")
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 177)
+    assert(owner:GetAttribute("keyboard-selected") == 9)
     stick.x, stick.y, stick.len = 0, 0, 0
     local connected = state
     state = nil
     assert(ClickAction(action, "Keyboard", true) == nil)
-    assert(ClickAction(action, "Keyboard", false) == 177,
+    assert(ClickAction(action, "Keyboard", false) == 9,
         "Keyboard confirmation required a connected controller")
     state = connected
     CenterStickAndHide()
@@ -262,13 +295,14 @@ local ok, err = pcall(function()
     SendOwnerClick("Cancel")
 
     -- Gamepad LeftButton confirmation still resolves the stick wedge.
+    stick.x, stick.y, stick.len = 0, 0, 0
     OpenWheel(0)
     SendOwnerClick("KeyNext")
     SendOwnerClick("KeyNext")
-    assert(owner:GetAttribute("keyboard-selected") == 171)
+    assert(owner:GetAttribute("keyboard-selected") == 3)
     stick.x, stick.y, stick.len = 0, 1, 1
     assert(ClickAction(action, "LeftButton", true) == nil)
-    assert(ClickAction(action, "LeftButton", false) == 169,
+    assert(ClickAction(action, "LeftButton", false) == 1,
         "Gamepad confirmation used the keyboard selection instead of the stick")
     assert(not owner:GetAttribute("open"))
     assert(display:IsShown(), "Gamepad confirmation hid before the right stick centered")
@@ -301,7 +335,7 @@ local ok, err = pcall(function()
 
     OpenWheel(0)
     stick.x, stick.y, stick.len = 1, 0, 1
-    assert(ClickMouse(mouseButtons[1]) == 169,
+    assert(ClickMouse(mouseButtons[1]) == 1,
         "Mouse confirmation did not use the clicked target with a deflected stick")
     assert(not display:IsShown(),
         "Mouse confirmation did not hide the wheel immediately with a deflected stick")
@@ -313,9 +347,9 @@ local ok, err = pcall(function()
 
     for i = 1, 12 do
         OpenWheel()
-        local expected = 169 + i - 1
+        local expected = i
         local slot = ClickMouse(mouseButtons[i])
-        if actions[expected] then
+        if owner:GetAttribute("kind" .. expected) then
             assert(slot == expected, "Mouse target " .. i
                 .. " executed " .. tostring(slot) .. " instead of " .. expected)
             assert(not owner:GetAttribute("open"), "Mouse action did not close the wheel")
@@ -324,7 +358,7 @@ local ok, err = pcall(function()
         else
             assert(slot == nil, "Empty mouse target " .. i .. " executed slot " .. tostring(slot))
             assert(owner:GetAttribute("open"), "Empty mouse click closed the wheel")
-            assert(action:GetAttribute("type") ~= "action", "Empty mouse click armed an action")
+            assert(action:GetAttribute("type") == nil, "Empty mouse click armed an action")
             SendOwnerClick("Cancel")
         end
         CenterStickAndHide()
@@ -333,72 +367,226 @@ local ok, err = pcall(function()
         "Mouse targets left the wheel open")
 
     -- All twelve directions resolve to their exact secure action, including in combat.
-    for slot = 169, 180 do actions[slot] = true end
+    SetSlots({ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 })
     for i = 1, 12 do
         OpenWheel()
         local angle = (i - 1) * 2 * math.pi / 12
         stick.x, stick.y, stick.len = math.sin(angle), math.cos(angle), 1
-        assert(Press("PAD1", false) == 168 + i, "Secure stick target " .. i .. " used the wrong action")
+        assert(Press("PAD1", false) == i, "Secure stick target " .. i .. " used the wrong action")
         assert(not owner:GetAttribute("open") and next(bindings) == nil)
         AssertMouseTargetsCleared("Secure stick confirmation")
         CenterStickAndHide()
         OpenWheel()
-        assert(ClickMouse(mouseButtons[i]) == 168 + i, "Secure mouse target " .. i .. " used the wrong action")
+        assert(ClickMouse(mouseButtons[i]) == i, "Secure mouse target " .. i .. " used the wrong action")
         assert(not owner:GetAttribute("open") and next(bindings) == nil)
     end
-    actions = { [169] = true, [171] = true, [177] = true, [180] = true }
+    -- Letting the stick go uses the slot, in combat too, without a press.
+    for i = 1, 12 do
+        OpenWheel()
+        Aim(i)
+        local x, y = stick.x, stick.y
+        local keys = {}
+        if y > 0.5 then keys[#keys + 1] = "PADRSTICKUP" elseif y < -0.5 then keys[#keys + 1] = "PADRSTICKDOWN" end
+        if x > 0.5 then keys[#keys + 1] = "PADRSTICKRIGHT" elseif x < -0.5 then keys[#keys + 1] = "PADRSTICKLEFT" end
+        for _, key in ipairs(keys) do assert(Press(key, true) == nil, "A stick push used an action") end
+        stick.x, stick.y, stick.len = 0, 0, 0
+        assert(Press(keys[1], false) == i, "Releasing the stick did not use slot " .. i)
+        assert(not owner:GetAttribute("open") and next(bindings) == nil and not driven[ticker]
+            and SecureStateDriverManager:GetAttribute("updatetime") == 0.2, "Release did not clean up")
+        assert(not display:IsShown())
+    end
 
-    -- The settings panel edits the live Bar 8 slots, not a separate saved list.
+    -- Moving to the next slot without a key event: the ticker follows, and the way back does not change it.
+    OpenWheel()
+    assert(SecureStateDriverManager:GetAttribute("updatetime") == 0.05)
+    Aim(1)
+    Press("PADRSTICKUP", true)
+    Aim(2)
+    Tick()
+    Aim(4, 0.35)
+    Tick()
+    assert(Press("PADRSTICKUP", false) == 2, "Release used the slot from the first push")
+    CenterStickAndHide()
+
+    -- The state driver's timer is shared: a faster rate set by another addon must survive the wheel.
+    SecureStateDriverManager:SetAttribute("updatetime", 0.02)
+    OpenWheel()
+    assert(SecureStateDriverManager:GetAttribute("updatetime") == 0.02, "The wheel slowed the shared timer")
+    SendOwnerClick("Cancel")
+    assert(SecureStateDriverManager:GetAttribute("updatetime") == 0.02, "The wheel reset the shared timer")
+    SecureStateDriverManager:SetAttribute("updatetime", 0.1)
+    OpenWheel()
+    SendOwnerClick("Cancel")
+    assert(SecureStateDriverManager:GetAttribute("updatetime") == 0.1, "The shared timer was not restored")
+    SecureStateDriverManager:SetAttribute("updatetime", nil)
+
+    -- Rolling around the rim releases keys without letting go.
+    OpenWheel()
+    Aim(1)
+    Press("PADRSTICKUP", true)
+    Aim(3)
+    Press("PADRSTICKRIGHT", true)
+    Aim(4)
+    assert(Press("PADRSTICKUP", false) == nil and owner:GetAttribute("open"), "Rolling the stick used an action")
+    Aim(4, 0.4)
+    assert(Press("PADRSTICKRIGHT", false) == 4)
+    CenterStickAndHide()
+
+    -- A diagonal let go slowly releases its last key well away from the center.
+    OpenWheel()
+    Aim(2)
+    Press("PADRSTICKUP", true)
+    Press("PADRSTICKRIGHT", true)
+    Aim(2, 0.7)
+    assert(Press("PADRSTICKRIGHT", false) == nil and owner:GetAttribute("open"))
+    assert(Press("PADRSTICKUP", false) == 2)
+    CenterStickAndHide()
+
+    -- A stick already pushed as the wheel opens does nothing until it centers or points elsewhere.
+    Aim(1)
+    OpenWheel()
+    Tick()
+    stick.x, stick.y, stick.len = 0, 0, 0
+    assert(Press("PADRSTICKUP", false) == nil and owner:GetAttribute("open"), "The starting direction used an action")
+    Aim(1)
+    Press("PADRSTICKUP", true)
+    stick.x, stick.y, stick.len = 0, 0, 0
+    assert(Press("PADRSTICKUP", false) == 1)
+    CenterStickAndHide()
+
+    -- Empty slots keep the wheel open, and a selection whose release never came is dropped.
+    SetSlots({ 1 })
+    OpenWheel()
+    Aim(4)
+    Press("PADRSTICKRIGHT", true)
+    CenterStickAndHide()
+    assert(Press("PADRSTICKRIGHT", false) == nil and owner:GetAttribute("open"), "An empty slot closed the wheel")
+    Aim(1)
+    Tick()
+    stick.x, stick.y, stick.len = 0, 0, 0
+    Tick()
+    assert(owner:GetAttribute("aimed") == 1)
+    Tick()
+    assert(owner:GetAttribute("aimed") == nil, "A lost release left a selection")
+    SendOwnerClick("Cancel")
+
+    -- The stick-key CVar is on only while the wheel is up, and the player's value comes back.
+    local AXIS = "GamePadStickAxisButtons"
+    assert(C_CVar.GetCVar(AXIS) == "0" and mod.db.stickAxisSaved == nil)
+    OpenWheel()
+    assert(C_CVar.GetCVar(AXIS) == "1" and mod.db.stickAxisSaved == "0", "Stick keys were not enabled")
+    SendOwnerClick("Cancel")
+    assert(C_CVar.GetCVar(AXIS) == "0" and mod.db.stickAxisSaved == nil, "Stick keys were not restored")
+    C_CVar.SetCVar(AXIS, "1")
+    OpenWheel()
+    SendOwnerClick("Cancel")
+    assert(C_CVar.GetCVar(AXIS) == "1", "Another owner's stick keys were turned off")
+    C_CVar.SetCVar(AXIS, "0")
+    -- In combat, never drop a layout that Forever Controller Tweaks cannot apply again.
+    ForeverControllerTweaks = { Remap = { Outputs = function() return {} end } }
+    OpenWheel()
+    assert(C_CVar.GetCVar(AXIS) == "0", "Changing the CVar in combat would drop the controller layout")
+    SendOwnerClick("Cancel")
+    ForeverControllerTweaks = nil
+
+    -- With the setting off, the stick only selects.
     InCombatLockdown = function() return false end
-    local cursor, picked, placed = "new spell", {}, {}
-    local slotContents = { [169] = "old spell", [180] = "macro" }
-    C_ActionBar.GetActionTexture = function(slot) return slotContents[slot] end
-    GetCursorInfo = function() return cursor end
-    PickupAction = function(slot)
-        picked[#picked + 1] = slot
-        cursor, slotContents[slot] = slotContents[slot], nil
+    mod.db.sendOnRelease = false
+    mod:ApplyMacroWheel()
+    OpenWheel()
+    assert(not bindings.PADRSTICKUP and not driven[ticker] and C_CVar.GetCVar(AXIS) == "0")
+    SendOwnerClick("Cancel")
+    mod.db.sendOnRelease = nil
+
+    -- Action Bar 8 is imported once; the wheel then has its own list.
+    local macros = { [1] = { "Burst", 77, "/cast A" }, [2] = { "Other", 78, "/cast B" } }
+    GetNumMacros = function() return #macros, 0 end
+    GetMacroInfo = function(i) if macros[i] then return macros[i][1], macros[i][2], macros[i][3] end end
+    C_Item = { GetItemIconByID = function(id) return 2000 + id end, GetItemNameByID = function(id) return "Item " .. id end }
+    C_ActionBar = { GetActionText = function(slot) return slot == 171 and "Burst" or nil end }
+    local bar = {}
+    GetActionInfo = function(slot) if bar[slot] then return bar[slot][1], bar[slot][2] end end
+    mod.db.macroWheel = nil
+    mod:ImportBar8(false)
+    assert(mod.db.macroWheel == nil, "Unloaded action slots were imported as an empty wheel")
+    bar = { [169] = { "spell", 5 }, [170] = { "item", 6 }, [171] = { "macro", 999 } }
+    mod._eventFrame.scripts.OnEvent(mod._eventFrame, "PLAYER_ENTERING_WORLD")
+    local function AssertSlot(i, kind, value)
+        assert(owner:GetAttribute("kind" .. i) == kind and owner:GetAttribute("value" .. i) == value,
+            "Wrong secure action in slot " .. i .. ": " .. tostring(owner:GetAttribute("value" .. i)))
     end
-    PlaceAction = function(slot)
-        placed[#placed + 1] = slot
-        cursor, slotContents[slot] = slotContents[slot], cursor
-    end
+    AssertSlot(1, "spell", 5)
+    AssertSlot(2, "item", "item:6")
+    AssertSlot(3, "macro", 1)
+    bar = { [172] = { "spell", 7 } }
+    mod:ImportBar8(true)
+    assert(mod.db.macroWheel[4] == nil, "Action Bar 8 was imported again")
+
+    -- Macros are followed when they move, are edited or are renamed.
+    table.insert(macros, 1, { "Added", 79, "/dance" })
+    local function MacrosChanged() mod._eventFrame.scripts.OnEvent(mod._eventFrame, "UPDATE_MACROS") end
+    MacrosChanged()
+    AssertSlot(3, "macro", 2)
+    macros[2][3] = "/cast C"
+    MacrosChanged()
+    macros[2][1] = "Renamed"
+    MacrosChanged()
+    AssertSlot(3, "macro", 2)
+    assert(mod.db.macroWheel[3].name == "Renamed")
+    local removed = table.remove(macros, 2)
+    MacrosChanged()
+    AssertSlot(3, nil, nil)
+    macros[3] = removed
+    MacrosChanged()
+    AssertSlot(3, "macro", 3)
+
+    -- The settings panel drags actions in, out and between slots without touching action bars.
+    local cursor
+    GetCursorInfo = function() if cursor then return table.unpack(cursor, 1, 4) end end
+    ClearCursor = function() cursor = nil end
+    PickupMacro = function(i) cursor = { "macro", i } end
+    C_Spell.PickupSpell = function(id) cursor = { "spell", 1, "spell", id } end
+    C_Item.PickupItem = function(id) cursor = { "item", id } end
     local legacyMacros = { { name = "Previously saved" } }
     mod.db.macros = legacyMacros
     mod:SelectEditorGrid("actions")
     assert(mod.bar8Settings:IsShown() and not mod.editorScroll:IsShown())
-    assert(#mod.bar8Settings.buttons == 12, "Settings must expose all twelve action slots")
-    for i, button in ipairs(mod.bar8Settings.buttons) do
-        assert(button.actionSlot == 168 + i, "Wrong action slot " .. i)
-    end
-    local first, last = mod.bar8Settings.buttons[1], mod.bar8Settings.buttons[12]
-    assert(first.icon.textureID == "old spell" and last.icon.textureID == "macro",
-        "Settings did not display live action icons")
-    first.scripts.OnReceiveDrag(first)
-    assert(placed[1] == 169 and slotContents[169] == "new spell" and cursor == "old spell",
-        "Drop did not preserve the displaced action on the cursor")
-    cursor = nil
-    first.scripts.OnClick(first)
-    assert(#placed == 1, "Click with empty cursor unexpectedly modified the bar")
-    last.scripts.OnDragStart(last)
-    assert(picked[1] == 180 and cursor == "macro" and slotContents[180] == nil,
-        "Drag did not pick up the live action")
-    first.scripts.OnClick(first)
-    assert(placed[2] == 169 and slotContents[169] == "macro" and cursor == "new spell",
-        "Click did not swap the picked-up action")
-    slotContents[180] = "external update"
-    mod.bar8Settings.scripts.OnEvent(mod.bar8Settings, "ACTIONBAR_SLOT_CHANGED", 180)
-    assert(last.icon.textureID == "external update", "Settings did not refresh after a bar change")
-    cursor = "item"
+    assert(#mod.bar8Settings.buttons == 12, "Settings must expose all twelve slots")
+    local buttons = mod.bar8Settings.buttons
+    assert(buttons[1].icon.textureID == 1005 and buttons[2].icon.textureID == 2006
+        and buttons[3].icon.textureID == 77 and buttons[4].icon.textureID == nil, "Settings icons are wrong")
+    buttons[1].scripts.OnClick(buttons[1])
+    AssertSlot(1, "spell", 5)
+    cursor = { "spell", 3, "spell", 8 }
+    buttons[1].scripts.OnReceiveDrag(buttons[1])
+    AssertSlot(1, "spell", 8)
+    assert(cursor and cursor[4] == 5, "Drop did not hand back the replaced action")
+    buttons[12].scripts.OnClick(buttons[12])
+    AssertSlot(12, "spell", 5)
+    assert(cursor == nil)
+    buttons[2].scripts.OnDragStart(buttons[2])
+    AssertSlot(2, nil, nil)
+    assert(cursor[1] == "item" and cursor[2] == 6)
+    buttons[3].scripts.OnClick(buttons[3])
+    AssertSlot(3, "item", "item:6")
+    assert(cursor[1] == "macro" and cursor[2] == 3)
+    buttons[2].scripts.OnClick(buttons[2])
+    AssertSlot(2, "macro", 3)
+    cursor = { "money", 5 }
+    buttons[2].scripts.OnClick(buttons[2])
+    AssertSlot(2, "macro", 3)
+    assert(cursor, "An unsupported cursor was cleared")
+    cursor = { "item", 9 }
     InCombatLockdown = function() return true end
-    first.scripts.OnReceiveDrag(first)
-    last.scripts.OnDragStart(last)
-    first.scripts.OnClick(first)
-    assert(#placed == 2 and #picked == 1 and cursor == "item", "Combat allowed editing Bar 8")
+    buttons[1].scripts.OnReceiveDrag(buttons[1])
+    buttons[12].scripts.OnDragStart(buttons[12])
+    AssertSlot(1, "spell", 8)
+    AssertSlot(12, "spell", 5)
     mod.bar8Settings.scripts.OnEvent(mod.bar8Settings, "PLAYER_REGEN_DISABLED")
-    assert(first.icon.desaturated and mod.bar8Settings.status:GetText():find("combat", 1, true))
+    assert(buttons[1].icon.desaturated and mod.bar8Settings.status:GetText():find("combat", 1, true))
     InCombatLockdown = function() return false end
     mod.bar8Settings.scripts.OnEvent(mod.bar8Settings, "PLAYER_REGEN_ENABLED")
-    assert(not first.icon.desaturated, "Settings stayed locked after combat")
+    assert(not buttons[1].icon.desaturated, "Settings stayed locked after combat")
     mod:SelectEditorGrid("messages")
     assert(not mod.bar8Settings:IsShown() and mod.editorScroll:IsShown(), "Editor did not restore messages")
     mod:SelectEditorGrid("macros")
@@ -407,8 +595,7 @@ local ok, err = pcall(function()
 
     for i = 1, 12 do
         local mouse = owner:GetFrameRef("mouse" .. i)
-        mouse:SetAttribute("type", "action")
-        mouse:SetAttribute("action", 169)
+        mouse:SetAttribute("type", "spell")
     end
     mod:DisableBar8Prototype()
     AssertMouseTargetsCleared("Disable")
@@ -420,7 +607,9 @@ end)
 RunSnippet(owner:GetAttribute("close"), owner)
 owner.ClearBindings, owner.ClearBinding, owner.SetBindingClick, owner.RunAttribute, owner.CallMethod = nil, nil, nil, nil, nil
 C_GamePad, C_ActionBar, InCombatLockdown = savedGamePad, savedActionBar, savedCombat
-GetCursorInfo, PickupAction, PlaceAction = savedCursor, savedPickup, savedPlace
+for name, value in pairs(saved) do _G[name] = value or nil end
+mod.db.macroWheel, mod.db.sendOnRelease = savedWheel, savedRelease
+mod:ApplyMacroWheel()
 mod.db.macros = savedLegacyMacros
 if mod.editorGrid ~= savedEditorGrid then mod:SelectEditorGrid(savedEditorGrid or "messages") end
 owner:SetAttribute("right-stick-index", savedStickIndex)

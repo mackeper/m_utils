@@ -2621,6 +2621,24 @@ local function RunWheel()
             "Default setting did not send the selected message on release")
         OnStick("Right", 0, 0, 0)
         assert(#sent == 1, "Repeated release sent a duplicate message")
+        -- A stick already pushed as the wheel opens is ignored until it centers or moves to another wedge.
+        sent = {}
+        local getWedge = mod.GetStickWedge
+        mod.GetStickWedge = function() return 1 end
+        mod:ToggleQuickChat()
+        OnStick("Right", 0, 1, 1)
+        OnStick("Right", 0, 0, 0)
+        assert(mod.display:IsShown() and #sent == 0, "Opening with a pushed stick sent a message")
+        OnStick("Right", 0, 1, 1)
+        OnStick("Right", 0, 0, 0)
+        assert(not mod.display:IsShown() and #sent == 1, "Recentering did not arm the starting wedge")
+        sent = {}
+        mod:ToggleQuickChat()
+        OnStick("Right", 0, 1, 1)
+        OnStick("Right", 1, 0, 1)
+        OnStick("Right", 0, 0, 0)
+        assert(#sent == 1 and sent[1].message == "Wheel 4", "Moving off the starting wedge did not arm")
+        mod.GetStickWedge = getWedge
         sent = {}
         mod:ToggleQuickChat()
         OnStick("Right", 0, 1, 1)
@@ -3894,7 +3912,7 @@ local function RunVisibility()
         local tabs = {
             mod.messageEditorTab, mod.emoteEditorTab, mod.bar8EditorTab, mod.consoleEditorTab,
         }
-        local tabLabels = { "Messages", "Emotes", "Action Bar 8", "Console" }
+        local tabLabels = { "Messages", "Emotes", "Macro Wheel", "Console" }
         local configPage = mod.consoleEditorTab.parent
         assert(configPage and configPage:GetWidth() > 0, "Quick Chat config page is missing")
         for i, tab in ipairs(tabs) do
@@ -3936,13 +3954,13 @@ local function RunVisibility()
         mod.bar8EditorTab.scripts.OnClick(mod.bar8EditorTab)
         assert(mod.editorGrid == "actions" and mod.bar8EditorTab.highlighted
             and not mod.consoleEditorTab.highlighted and not mod.emoteEditorTab.highlighted,
-            "Selecting Action Bar 8 did not switch editor tabs")
-        assert(mod.bar8Settings:IsShown(), "Action Bar 8 settings were not shown")
+            "Selecting Macro Wheel did not switch editor tabs")
+        assert(mod.bar8Settings:IsShown(), "Macro Wheel settings were not shown")
         for _, widget in ipairs({ mod.showOnWheelCheck, mod.editorScroll,
             mod.presetPosition, mod.presetEdit, mod.emoteTokenLabel, mod.emotePrivacy,
             mod.emoteTokenDropdown, mod.emoteTokenEdit, mod.savePresetButton,
             mod.addPresetButton, mod.removePresetButton, mod.resetQuickChatButton }) do
-            assert(not widget:IsShown(), "Action Bar 8 grid left a Quick Chat editor widget shown")
+            assert(not widget:IsShown(), "Macro Wheel grid left a Quick Chat editor widget shown")
         end
         mod.consoleEditorTab.scripts.OnClick(mod.consoleEditorTab)
         assert(mod.editorGrid == "console" and mod.consoleEditorTab.highlighted

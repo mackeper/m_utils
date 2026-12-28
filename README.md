@@ -25,7 +25,7 @@ m_utils/
     m_navigate.lua         <- saved map/minimap waypoints and removal list
     m_addon_extender.lua   <- opt-in extensions for installed addons
     m_gamepad.lua          <- Quick Chat and gamepad, mouse, and keyboard wheels
-    QuickChatBar8.lua      <- secure Action Bar 8 Macro Wheel
+    QuickChatBar8.lua      <- secure Macro Wheel with its own actions
     m_macro.lua            <- account/character macro creation
     MacroBuilder.lua       <- gameplay command/condition building blocks
     MacroConsumables.lua   <- managed food/drink/potion selection and updates
@@ -63,12 +63,14 @@ This does not resize floating gameplay displays or change their saved positions.
 
 ### m_gamepad
 
-The Macro Wheel replaces `m_action_ring` and uses only Action Bar 8
-(slots 169–180). Move actions from other bars to Bar 8 to use them here.
+The Macro Wheel replaces `m_action_ring` and keeps its own 12 actions per character,
+without using action bar slots. Drag spells, items, mounts or macros into its settings tab.
+Actions on Action Bar 8 are copied once; the bar itself is not changed.
 Bind **Open Macro Wheel** in WoW's key bindings or drag its macro from settings.
 All 12 slots appear on one wheel. Up/Down select occupied slots, Enter uses the selection,
-and Escape cancels. Click an icon with the mouse. Right stick, A/R3, and B
-retain their gamepad controls. Wheel bindings temporarily
+and Escape cancels. Click an icon with the mouse. Tilt the right stick and let it go to use
+an action, or press A/R3; B cancels. **Use on stick release** turns the release off.
+Release needs the game's `GamePadStickAxisButtons` setting, which is on only while the wheel is open. Wheel bindings temporarily
 override their normal bindings. Action use is designed to work in combat.
 
 Quick Chat opens with `/quickchat`, its binding, or its draggable macro. Use

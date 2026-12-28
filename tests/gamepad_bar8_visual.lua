@@ -7,7 +7,8 @@ local saved = {
     optIn = mod.db and mod.db.enabled,
     combat = InCombatLockdown,
     gamePad = C_GamePad,
-    actionBar = C_ActionBar,
+    getNumMacros = GetNumMacros,
+    wheel = mod.db and mod.db.macroWheel,
 }
 local owner, display
 local savedAttributes, savedShown
@@ -62,14 +63,18 @@ local ok, err = pcall(function()
     }
     savedShown = display:IsShown()
 
-    local actions = { [169] = true, [171] = true, [172] = true, [174] = true,
-        [177] = true, [180] = true }
+    GetNumMacros = function() return 0, 0 end
+    local entries = {}
+    mod.db.macroWheel = entries
+    local function SetActions(list)
+        for i = 1, 12 do entries[i] = nil end
+        for _, i in ipairs(list) do entries[i] = { type = "macro", name = "Slot " .. i } end
+        for i = 1, 12 do owner:SetAttribute("kind" .. i, entries[i] and "macro" or nil) end
+    end
+    SetActions({ 1, 3, 4, 6, 9, 12 })
     local stick = { x = 0, y = 0, len = 0 }
     local state = { sticks = { { len = 1, x = -1, y = 0 }, stick } }
     C_GamePad = { GetDeviceMappedState = function() return state end }
-    C_ActionBar = { GetActionTexture = function(slot)
-        return actions[slot] and 1000 + slot or nil
-    end }
 
     owner:SetAttribute("right-stick-index", 2)
     owner:SetAttribute("open", true)
@@ -82,7 +87,7 @@ local ok, err = pcall(function()
             context .. " visibility was " .. tostring(texture:IsShown())
                 .. ", expected " .. tostring(visible))
         if not visible or not slot then return end
-        local wedge = slot - 169 + 1
+        local wedge = slot
         local point = assert(texture.point, context .. " has no position")
         assert(point[1] == "CENTER" and point[2] == parts.wheel and point[3] == "CENTER",
             context .. " is not anchored to the Macro Wheel")
@@ -92,84 +97,105 @@ local ok, err = pcall(function()
 
     -- A stick direction and an independent keyboard selection preview together.
     stick.x, stick.y, stick.len = 1, 0, 1
-    owner:SetAttribute("keyboard-selected", 174)
+    owner:SetAttribute("keyboard-selected", 6)
     display:Refresh()
     assert(display:IsShown(), "Macro Wheel was not shown for preview")
     assert(parts.details:GetText() == "Stick: Slot 4\nKeyboard: Slot 6",
         "Mixed preview text was: " .. tostring(parts.details:GetText()))
     assert(parts.hint:GetText():find("blue = keyboard", 1, true),
         "Macro Wheel hint did not identify the keyboard highlight color")
-    AssertHighlight(parts.stick, true, 172, 0, "Mixed stick highlight")
-    AssertHighlight(parts.keyboard, true, 174, 0, "Mixed keyboard highlight")
+    AssertHighlight(parts.stick, true, 4, 0, "Mixed stick highlight")
+    AssertHighlight(parts.keyboard, true, 6, 0, "Mixed keyboard highlight")
 
     -- The same slot can be shown by both input methods and produces both labels.
-    owner:SetAttribute("keyboard-selected", 172)
+    owner:SetAttribute("keyboard-selected", 4)
     display.scripts.OnUpdate(display)
     assert(parts.details:GetText() == "Stick: Slot 4\nKeyboard: Slot 4",
         "Overlapping preview text was: " .. tostring(parts.details:GetText()))
-    AssertHighlight(parts.stick, true, 172, 0, "Overlapping stick highlight")
-    AssertHighlight(parts.keyboard, true, 172, 0, "Overlapping keyboard highlight")
+    AssertHighlight(parts.stick, true, 4, 0, "Overlapping stick highlight")
+    AssertHighlight(parts.keyboard, true, 4, 0, "Overlapping keyboard highlight")
 
     -- Clearing keyboard selection leaves only the stick preview.
     owner:SetAttribute("keyboard-selected", 0)
     display.scripts.OnUpdate(display)
     assert(parts.details:GetText() == "Stick: Slot 4",
         "Stick-only preview text was: " .. tostring(parts.details:GetText()))
-    AssertHighlight(parts.stick, true, 172, 0, "Stick-only highlight")
+    AssertHighlight(parts.stick, true, 4, 0, "Stick-only highlight")
     AssertHighlight(parts.keyboard, false, nil, 0, "Cleared keyboard highlight")
 
     -- Centering the stick leaves only the keyboard preview.
     stick.x, stick.y, stick.len = 0, 0, 0
-    owner:SetAttribute("keyboard-selected", 169)
+    owner:SetAttribute("keyboard-selected", 1)
     display.scripts.OnUpdate(display)
     assert(parts.details:GetText() == "Keyboard: Slot 1",
         "Keyboard-only preview text was: " .. tostring(parts.details:GetText()))
     AssertHighlight(parts.stick, false, nil, 0, "Centered stick highlight")
-    AssertHighlight(parts.keyboard, true, 169, 0, "Keyboard-only highlight")
+    AssertHighlight(parts.keyboard, true, 1, 0, "Keyboard-only highlight")
 
     -- The ninth slot previews on the same wheel; empty slots do not.
-    owner:SetAttribute("keyboard-selected", 177)
+    owner:SetAttribute("keyboard-selected", 9)
     display.scripts.OnUpdate(display)
     assert(parts.details:GetText() == "Keyboard: Slot 9")
-    AssertHighlight(parts.keyboard, true, 177, 0, "Ninth-slot keyboard highlight")
-    owner:SetAttribute("keyboard-selected", 173)
+    AssertHighlight(parts.keyboard, true, 9, 0, "Ninth-slot keyboard highlight")
+    owner:SetAttribute("keyboard-selected", 5)
     display.scripts.OnUpdate(display)
     assert(parts.details:GetText() == "",
         "Empty-slot keyboard preview text was: " .. tostring(parts.details:GetText()))
     AssertHighlight(parts.keyboard, false, nil, 0, "Empty-slot keyboard highlight")
 
     -- The last slot previews alongside an independent keyboard selection.
-    owner:SetAttribute("keyboard-selected", 177)
+    owner:SetAttribute("keyboard-selected", 9)
     stick.x, stick.y, stick.len = math.sin(11 * math.pi / 6), math.cos(11 * math.pi / 6), 1
     display.scripts.OnUpdate(display)
     assert(parts.details:GetText() == "Stick: Slot 12\nKeyboard: Slot 9",
         "Mixed preview text was: " .. tostring(parts.details:GetText()))
-    AssertHighlight(parts.stick, true, 180, 0, "Last-slot stick highlight")
-    AssertHighlight(parts.keyboard, true, 177, 0, "Ninth-slot keyboard highlight")
+    AssertHighlight(parts.stick, true, 12, 0, "Last-slot stick highlight")
+    AssertHighlight(parts.keyboard, true, 9, 0, "Ninth-slot keyboard highlight")
 
     -- An empty stick slot is ignored while the keyboard preview remains.
-    owner:SetAttribute("keyboard-selected", 177)
+    owner:SetAttribute("keyboard-selected", 9)
     stick.x, stick.y, stick.len = 0, -1, 1
     display.scripts.OnUpdate(display)
     assert(parts.details:GetText() == "Keyboard: Slot 9",
         "Empty stick preview text was: " .. tostring(parts.details:GetText()))
     AssertHighlight(parts.stick, false, nil, 0, "Empty stick highlight")
-    AssertHighlight(parts.keyboard, true, 177, 0, "Keyboard highlight beside empty stick")
+    AssertHighlight(parts.keyboard, true, 9, 0, "Keyboard highlight beside empty stick")
 
     -- Every direction previews the same slot used by secure confirmation.
-    for slot = 169, 180 do actions[slot] = true end
+    SetActions({ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 })
     owner:SetAttribute("keyboard-selected", 0)
     for i = 1, 12 do
         local angle = (i - 1) * 2 * math.pi / 12
         stick.x, stick.y, stick.len = math.sin(angle), math.cos(angle), 1
         display.scripts.OnUpdate(display)
         assert(parts.details:GetText() == "Stick: Slot " .. i)
-        AssertHighlight(parts.stick, true, 168 + i, 0, "Stick slot " .. i)
+        AssertHighlight(parts.stick, true, i, 0, "Stick slot " .. i)
     end
 
-    -- After the action completes, centering hides the visible wheel.
+    -- The highlight follows what the secure side would use, and skips the wedge ignored since opening.
+    owner:SetAttribute("aimed", 3)
+    display.scripts.OnUpdate(display)
+    assert(parts.details:GetText() == "Stick: Slot 3", "Preview differs from the secure selection")
+    owner:SetAttribute("aimed", nil)
+    owner:SetAttribute("stale", 12)
+    display.scripts.OnUpdate(display)
+    assert(parts.details:GetText() == "", "The ignored starting wedge was highlighted")
+    owner:SetAttribute("stale", nil)
+
+    -- After use, a stick that never centers stops holding the wheel after a second.
     owner:SetAttribute("open", false)
-    stick.x, stick.y, stick.len = 0, 0, 0
+    stick.len = 1
+    display.scripts.OnUpdate(display, 0.5)
+    assert(display:IsShown(), "Wheel hid before the stick centered")
+    display.scripts.OnUpdate(display, 0.6)
+    assert(not display:IsShown(), "Wheel stayed up with a deflected stick")
+    owner:SetAttribute("open", true)
+    display:Show()
+    display.scripts.OnUpdate(display, 0)
+
+    -- After the action completes, centering hides the visible wheel, stick drift included.
+    owner:SetAttribute("open", false)
+    stick.x, stick.y, stick.len = 0.1, 0, 0.1
     display.scripts.OnUpdate(display)
     assert(not display:IsShown(), "Centered closed Macro Wheel remained visible")
 end)
@@ -182,7 +208,8 @@ end
 if display then
     if savedShown then display:Show() else display:Hide() end
 end
-C_GamePad, C_ActionBar = saved.gamePad, saved.actionBar
+C_GamePad, GetNumMacros = saved.gamePad, saved.getNumMacros
+if mod.db then mod.db.macroWheel = saved.wheel end
 InCombatLockdown = function() return false end
 if not saved.enabled and mod.enabled then
     assert(addon:DisableModule(mod, true))
