@@ -16,6 +16,9 @@ local defaultPresets = {
     "Please wait a moment.", "Pulling now!", "Watch out!",
     "Can someone resurrect me?", "Sorry!", "Well played :)",
     "Could I get an invite, please?", "Need help!", "One moment",
+    "No problem", "Haha :D", "My kid is waking up",
+    "Follow me", "Incoming!", "Alliance!",
+    "Horde!",
 }
 local defaultEmotes = {
     { name = "Wave", token = "WAVE" },

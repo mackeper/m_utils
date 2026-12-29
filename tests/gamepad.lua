@@ -145,9 +145,9 @@ local function Run()
             and math.abs(numbers[2]) + button.height / 2 <= mod.display.height / 2,
             "Wheel button " .. i .. " did not fit inside Quick Chat")
     end
-    assert(#mod.db.presets == 21, "Expected 21 default messages, got " .. tostring(#mod.db.presets))
+    assert(#mod.db.presets == 28, "Expected 28 default messages, got " .. tostring(#mod.db.presets))
     assert(mod.previousPage:IsShown() and mod.nextPage:IsShown(),
-        "Default message paging controls were not shown for 21 messages")
+        "Default message paging controls were not shown for 28 messages")
     assert(mod.channelLabel and mod.channelLabel.text == "SAY", "Solo Quick Chat must open on SAY")
     assert(CycleTarget() == "PARTY", "First Y did not select PARTY")
     assert(CycleTarget() == "RAID", "Second Y did not select RAID")
@@ -340,17 +340,23 @@ local function Run()
     mod:MoveSelection(1, 0)
     assert(mod.firstRow == 1 and mod.selected == nil, "Right page change did not clear selection")
     assert(mod.buttons[1]:GetText() == "Please wait a moment."
-        and mod.buttons[9]:GetText() == "One moment")
+        and mod.buttons[12]:GetText() == "My kid is waking up")
     mod:MoveSelection(0, 1)
     assert(mod.selected == 13, "Moving down on page 2 did not select its first wedge")
     mod:MoveSelection(0, -1)
     assert(mod.selected == 13, "Selection moved past the top of page 2")
-    mod:MoveSelection(0, 8)
-    assert(mod.selected == 21, "Selection did not reach the bottom of page 2")
+    mod:MoveSelection(0, 11)
+    assert(mod.selected == 24, "Selection did not reach the bottom of page 2")
     mod:MoveSelection(0, 1)
-    assert(mod.selected == 21, "Selection moved past the bottom of page 2")
+    assert(mod.selected == 24, "Selection moved past the bottom of page 2")
     mod:MoveSelection(1, 0)
-    assert(mod.firstRow == 1 and mod.selected == 21, "Paging moved past the last page")
+    assert(mod.firstRow == 2 and mod.selected == nil and mod.buttons[4]:GetText() == "Horde!",
+        "Page 3 did not show the last default message")
+    mod:MoveSelection(0, 1)
+    mod:MoveSelection(1, 0)
+    assert(mod.firstRow == 2 and mod.selected == 25, "Paging moved past the last page")
+    mod:MoveSelection(-1, 0)
+    assert(mod.firstRow == 1 and mod.selected == nil)
     mod:MoveSelection(-1, 0)
     assert(mod.firstRow == 0 and mod.selected == nil)
     mod:MoveSelection(-1, 0)
@@ -377,8 +383,10 @@ local function Run()
         "D-pad right should not page the wheel")
     assert(mod:HandlePadButton("PADRTRIGGER") == false, "RT must be handled")
     assert(mod.firstRow == 1 and mod.selected == nil, "RT did not change page and clear selection")
-    assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 1 and mod.selected == nil,
+    assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 2 and mod.selected == nil)
+    assert(mod:HandlePadButton("PADRTRIGGER") == false and mod.firstRow == 2 and mod.selected == nil,
         "RT did not clamp at the last page")
+    assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 1 and mod.selected == nil)
     assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 0 and mod.selected == nil)
     assert(mod:HandlePadButton("PADLTRIGGER") == false and mod.firstRow == 0 and mod.selected == nil,
         "LT did not clamp at the first page")
@@ -597,6 +605,9 @@ local function RunCustomPresets()
             "Please wait a moment.", "Pulling now!", "Watch out!",
             "Can someone resurrect me?", "Sorry!", "Well played :)",
             "Could I get an invite, please?", "Need help!", "One moment",
+            "No problem", "Haha :D", "My kid is waking up",
+            "Follow me", "Incoming!", "Alliance!",
+            "Horde!",
         }
         local function Snapshot()
             local copy = {}
@@ -1824,6 +1835,9 @@ local function RunResetQuickChat()
         "Please wait a moment.", "Pulling now!", "Watch out!",
         "Can someone resurrect me?", "Sorry!", "Well played :)",
         "Could I get an invite, please?", "Need help!", "One moment",
+        "No problem", "Haha :D", "My kid is waking up",
+        "Follow me", "Incoming!", "Alliance!",
+        "Horde!",
     }
     local expectedEmotes = {
         { name = "Wave", token = "WAVE" },
@@ -4836,7 +4850,7 @@ local function RunVisibility()
         local preservedConsole = mod.db.hiddenConsole
         mod:ResetQuickChat()
         assert(type(mod.db.presets) == "table" and type(mod.db.emotes) == "table"
-            and #mod.db.presets == 21 and #mod.db.emotes == 15,
+            and #mod.db.presets == 28 and #mod.db.emotes == 15,
             "ResetQuickChat did not restore default grid sizes")
         assert(mod.db.presets[1] == "Hello :)"
             and mod.db.presets[11].text == "Out of mana!"
@@ -4897,7 +4911,7 @@ local function RunVisibility()
         resetButton.scripts.OnClick(resetButton)
         assert(mod.resetQuickChatPending == false
             and resetButton:GetText() == "Reset both grids"
-            and #mod.db.presets == 21 and #mod.db.emotes == 15
+            and #mod.db.presets == 28 and #mod.db.emotes == 15
             and mod.db.hiddenMessages == nil and mod.db.hiddenEmotes == nil
             and mod.db.hiddenConsole == preservedConsole
             and SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 2,
