@@ -9,6 +9,7 @@ Features are **modules**: separate files that can be enabled/disabled independen
 m_utils/
   m_utils.toc              <- load order (add new module files here)
   Core.lua                 <- registry, saved state, lifecycle, slash commands
+  ConfigStyle.lua          <- tabs, dropdowns and list rows for settings pages
   ConfigPad.lua            <- controller navigation for the options window
   Config.lua               <- options window: group tabs and a list of features
   Lib/

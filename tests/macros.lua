@@ -122,7 +122,16 @@ m_utilsMacroOpenWoW.scripts.OnClick()
 assert(opened == 1 and writes == 0 and pickups == 0, "Opening WoW macros changed addon macros")
 ShowMacroFrame = oldShowMacroFrame
 SelectPreset("Sit")
-assert(not m_utilsMacroPresetList1:IsShown(), "Selecting a preset did not close its list")
+assert(not m_utilsMacroPresetCategory1List:IsShown(), "Selecting a preset did not close its list")
+assert(m_utilsMacroPresetCategory1.choice:GetText() == "Sit" and m_utilsMacroPresetCategory2.choice:GetText() == "",
+    "The dropdowns do not show the chosen macro")
+m_utilsMacroPresetCategory1.scripts.OnClick()
+m_utilsMacroPresetCategory1.mouseOver = true
+m_utilsMacroPresetCategory1.list.scripts.OnEvent()
+assert(m_utilsMacroPresetCategory1.list:IsShown(), "Clicking the dropdown itself counted as a click elsewhere")
+m_utilsMacroPresetCategory1.mouseOver = nil
+m_utilsMacroPresetCategory1.list.scripts.OnEvent()
+assert(not m_utilsMacroPresetCategory1.list:IsShown(), "A click elsewhere did not close the list")
 assert(m_utilsMacroName:GetText() == "Sit")
 assert(m_utilsMacroBody:GetText() == "/sit")
 assert(writes == 0, "Preview created a macro")
@@ -354,9 +363,9 @@ secondCategory.scripts.OnClick()
 assert(not secondMenu.entries[1].button.parent:IsShown(), "Clicking an open category did not close it")
 for index, group in ipairs(expectedGroups) do
     local menu, dropdown = test.presetMenu(index)
-    assert(dropdown.parent == categories and dropdown.template == "UIPanelButtonTemplate",
+    assert(dropdown.parent == categories and dropdown.template == "BackdropTemplate",
         "Category uses Blizzard's menu system")
-    assert(dropdown:GetText() == group[1] .. "  v" and #menu.entries == #group[2])
+    assert(dropdown:GetText() == group[1] and #menu.entries == #group[2])
     assert(dropdown.width == (categories.width - 12) / 2)
     assert(dropdown.point[2] + dropdown.width <= categories.width)
     assert(dropdown.point[3] - dropdown.height >= -categories.height)

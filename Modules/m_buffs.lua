@@ -1201,18 +1201,20 @@ function mod:BuildConfigUI(parent, offset)
     self.conditionEditor = self:BuildConditionEditor(addon.configDialogs)
 
     -- The two scopes share the controls below but never share saved rules.
-    local selfTab = CreateFrame("Button", "m_utilsBuffScopeSelf", parent, "UIPanelButtonTemplate")
+    local selfTab = addon:CreateTab("m_utilsBuffScopeSelf", parent)
     selfTab:SetPoint("TOPLEFT", 24, offset)
     selfTab:SetSize(154, 28)
     selfTab:SetText("On me")
-    local partyTab = CreateFrame("Button", "m_utilsBuffScopeParty", parent, "UIPanelButtonTemplate")
+    local partyTab = addon:CreateTab("m_utilsBuffScopeParty", parent)
     partyTab:SetPoint("TOPLEFT", 186, offset)
     partyTab:SetSize(154, 28)
     partyTab:SetText("On party")
-    local procTab = CreateFrame("Button", "m_utilsBuffScopeProcs", parent, "UIPanelButtonTemplate")
+    local procTab = addon:CreateTab("m_utilsBuffScopeProcs", parent)
     procTab:SetPoint("TOPLEFT", 348, offset)
     procTab:SetSize(154, 28)
     procTab:SetText("Procs")
+
+    addon:PlaceTabLine(parent, offset - 28)
 
     local sizeLabel = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     sizeLabel:SetPoint("TOPLEFT", 24, offset - 36)

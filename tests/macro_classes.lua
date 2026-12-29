@@ -48,10 +48,10 @@ for _, class in ipairs(cases) do
     character, writes, picked = {}, 0, nil
     test.reload(nil)
     local category = m_utilsMacroPresetCategory8
-    assert(category.parent == m_utilsMacroPresetCategories and category:GetText() == className .. "  v")
+    assert(category.parent == m_utilsMacroPresetCategories and category:GetText() == className)
     assert(writes == 0 and picked == nil, "Loading created a class macro")
-    local list = m_utilsMacroPresetList8
-    assert(list.height == #class[3] * 24 + 8)
+    local list = m_utilsMacroPresetCategory8List
+    assert(list.height == #class[3] * 26 + 10)
     for position, preset in ipairs(class[3]) do
         local entry = _G["m_utilsMacroPreset8_" .. position]
         assert(entry.parent == list and entry:GetText() == preset[1])

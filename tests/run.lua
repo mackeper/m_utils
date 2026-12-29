@@ -139,6 +139,7 @@ function Frame:SetVertexColor(...) self.vertexColor = { ... } end
 function Frame:SetTexCoord(...) self.texCoord = { ... } end
 function Frame:SetPoint(...) self.point = { ... } end
 function Frame:SetSize(w, h) self.width, self.height = w, h end
+function Frame:SetHeight(h) self.height = h end
 function Frame:SetWidth(w) self.width = w end
 function Frame:GetWidth() return self.width or 0 end
 function Frame:GetHeight() return self.height or 0 end
@@ -175,7 +176,7 @@ for _, name in ipairs({ "RegisterForDrag", "SetBackdropColor",
     "SetBackdropBorderColor", "SetAllPoints", "ClearAllPoints",
     "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetFrameStrata", "SetWordWrap",
     "RegisterForClicks", "SetHighlightTexture", "SetHitRectInsets", "SetMaxBytes",
-    "HighlightText" }) do
+    "HighlightText", "SetBackdrop" }) do
     Frame[name] = noop
 end
 
@@ -320,6 +321,7 @@ local function commandKey(command)
 end
 
 load("Core.lua")
+load("ConfigStyle.lua")
 load("Lib/SpellSearch.lua")
 load("ConfigPad.lua")
 load("ConfigShortcut.lua")
@@ -911,6 +913,7 @@ assert(loadfile("tests/buff_procs.lua"))({
 -- Simulate a reload while preserving the SavedVariables table.
 frames = {}
 load("Core.lua")
+load("ConfigStyle.lua")
 load("Lib/SpellSearch.lua")
 load("Modules/ExampleFeature.lua")
 load("Modules/BuffConditions.lua")
@@ -957,6 +960,7 @@ assert(not reloadedBuffs.dragging and not reloadedBuffs.display.moving)
 assert(m_utils:DisableModule("Example"))
 frames = {}
 load("Core.lua")
+load("ConfigStyle.lua")
 load("Modules/ExampleFeature.lua")
 fire("ADDON_LOADED", "m_utils")
 fire("PLAYER_LOGIN")
@@ -1021,6 +1025,7 @@ assert(loadfile("tests/addon_extender.lua"))({
 })
 assert(loadfile("tests/config_pad.lua"))()
 assert(loadfile("tests/config_shortcut.lua"))(m_utils)
+assert(loadfile("tests/config_style.lua"))(m_utils)
 assert(loadfile("tests/config_layout.lua"))({ addon = m_utils, frames = frames })
 assert(loadfile("tests/frames.lua"))({
     mod = m_utils:GetModule("m_userinterface"), addon = m_utils, fire = fire,
@@ -1063,6 +1068,7 @@ m_utilsDB.modules["Map icon"] = m_utilsDB.modules.m_map_icon
 m_utilsDB.modules.m_map_icon = nil
 frames = {}
 load("Core.lua")
+load("ConfigStyle.lua")
 load("Config.lua")
 load("Modules/m_map_icon.lua")
 load("Modules/m_aggro.lua")
@@ -1098,6 +1104,7 @@ do
     local firstAngle = firstCharacterDB.modules.m_map_icon.angle
     frames, m_utilsDB = {}, nil
     load("Core.lua")
+    load("ConfigStyle.lua")
     load("Config.lua")
     load("Modules/m_map_icon.lua")
     load("Modules/m_aggro.lua")
@@ -1126,6 +1133,7 @@ do
     assert(firstCharacterDB.modules.m_aggro.includeSelf == true)
     frames, m_utilsDB = {}, firstCharacterDB
     load("Core.lua")
+    load("ConfigStyle.lua")
     load("Config.lua")
     load("Modules/m_map_icon.lua")
     load("Modules/m_aggro.lua")
@@ -1145,6 +1153,7 @@ assert(loadfile("tests/flight.lua"))({
     reload = function(db)
         frames, m_utilsDB = {}, db
         load("Core.lua")
+        load("ConfigStyle.lua")
         load("Config.lua")
         load("Modules/FlightTimes.lua")
         load("Modules/m_flight.lua")
@@ -1190,6 +1199,7 @@ end
 local function reloadMacros(db)
     frames, m_utilsDB = {}, db
     load("Core.lua")
+    load("ConfigStyle.lua")
     load("Lib/SpellSearch.lua")
     load("Config.lua")
     load("Modules/m_macro.lua")
@@ -1220,6 +1230,7 @@ assert(loadfile("tests/macro_equipment.lua"))({
 local function reloadProfessions(db)
     frames, m_utilsDB = {}, db or { version = 1, modules = { m_professions = { enabled = false } } }
     load("Core.lua")
+    load("ConfigStyle.lua")
     load("Config.lua")
     load("Modules/m_professions.lua")
     load("Modules/FishingRod.lua")
@@ -1238,6 +1249,7 @@ assert(loadfile("tests/activity_prices.lua"))({ fire = fire, reload = reloadProf
 local function reloadNavigate(db)
     frames, m_utilsDB = {}, db or { version = 1, modules = {} }
     load("Core.lua")
+    load("ConfigStyle.lua")
     load("Config.lua")
     load("Modules/m_navigate.lua")
     fire("ADDON_LOADED", "m_utils")

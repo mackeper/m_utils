@@ -151,14 +151,22 @@ local presets = {
         body = "#showtooltip Cozy Sleeping Bag\n/use [@player] Cozy Sleeping Bag" },
 }
 
+-- Icons in the lists, for presets that have none of their own. Others show their group's icon.
+local listIcons = {
+    BestFood = "INV_Misc_Food_15", BestDrink = "INV_Drink_07", BestHpPotion = "INV_Potion_54",
+    BestManaPotion = "INV_Potion_76", BestHealthstone = "INV_Stone_04",
+    Best1HandShield = "INV_Shield_04", Best2Hand = "INV_Axe_09", Best1HandOffhand = "INV_Misc_Orb_01",
+    BestStaff = "INV_Staff_13", Campfire = "Spell_Fire_Fire", ["Sleeping Bag"] = "INV_Misc_Bag_10",
+}
+
 local presetGroups = {
-    { name = "Util", presets = { 12, 40, 41, 42, 43, 44, 45, 46, 1, 2, 61, 62 } },
-    { name = "Spell", presets = { 3, 37, 4, 35, 36, 5, 6, 8, 9, 38, 39 } },
-    { name = "Consumables", presets = { 7, 10, 11, 17, 18, 19 } },
-    { name = "Equipment", presets = { 13, 14, 15, 16 } },
-    { name = "Pet", presets = { 20, 21, 22, 23, 24, 25, 26, 27, 38, 39 } },
-    { name = "Camera", presets = { 28, 29, 30, 31, 32, 33, 34 } },
-    { name = "AddOns", presets = { 47, 48, 49, 50, 60 } },
+    { name = "Util", icon = "INV_Misc_Wrench_01", presets = { 12, 40, 41, 42, 43, 44, 45, 46, 1, 2, 61, 62 } },
+    { name = "Spell", icon = "INV_Misc_Book_09", presets = { 3, 37, 4, 35, 36, 5, 6, 8, 9, 38, 39 } },
+    { name = "Consumables", icon = "INV_Potion_54", presets = { 7, 10, 11, 17, 18, 19 } },
+    { name = "Equipment", icon = "INV_Sword_04", presets = { 13, 14, 15, 16 } },
+    { name = "Pet", icon = "Ability_Hunter_BeastCall", presets = { 20, 21, 22, 23, 24, 25, 26, 27, 38, 39 } },
+    { name = "Camera", icon = "INV_Misc_Spyglass_01", presets = { 28, 29, 30, 31, 32, 33, 34 } },
+    { name = "AddOns", icon = "INV_Misc_Gear_01", presets = { 47, 48, 49, 50, 60 } },
 }
 
 local classPresets = {
@@ -333,29 +341,30 @@ function mod:BuildConfigUI(parent, offset)
     local page = parent
     local openMacros = CreateFrame("Button", "m_utilsMacroOpenWoW", page, "UIPanelButtonTemplate")
     openMacros:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, offset)
-    openMacros:SetSize(160, 28)
+    openMacros:SetSize(160, 24)
     openMacros:SetText("Open WoW macros")
     openMacros:SetScript("OnClick", function() ShowMacroFrame() end)
 
-    local predefinedTab = CreateFrame("Button", "m_utilsMacroPredefinedTab", page, "UIPanelButtonTemplate")
+    local predefinedTab = addon:CreateTab("m_utilsMacroPredefinedTab", page)
     predefinedTab:SetPoint("TOPLEFT", 24, offset)
     predefinedTab:SetSize(166, 28)
     predefinedTab:SetText("Predefined macros")
-    local builderTab = CreateFrame("Button", "m_utilsMacroBuilderTab", page, "UIPanelButtonTemplate")
+    local builderTab = addon:CreateTab("m_utilsMacroBuilderTab", page)
     builderTab:SetPoint("TOPLEFT", 196, offset)
     builderTab:SetSize(166, 28)
     builderTab:SetText("Macro builder")
-    local transferTab = CreateFrame("Button", "m_utilsMacroTransferTab", page, "UIPanelButtonTemplate")
+    local transferTab = addon:CreateTab("m_utilsMacroTransferTab", page)
     transferTab:SetPoint("TOPLEFT", 368, offset)
     transferTab:SetSize(166, 28)
     transferTab:SetText("Import / Export")
+    addon:PlaceTabLine(page, offset - 28)
     local contentOffset = offset - 38
     offset = contentOffset
 
     local groups = {}
     for _, group in ipairs(presetGroups) do groups[#groups + 1] = group end
     local className, class = UnitClass("player")
-    if classPresets[class] then groups[#groups + 1] = { name = className, presets = classPresets[class] } end
+    if classPresets[class] then groups[#groups + 1] = { name = className, icon = "INV_Misc_Book_11", presets = classPresets[class] } end
     local categoryHeight = math.ceil(#groups / 2) * 40
     local presetHeight = 28 + categoryHeight
     local width = page:GetWidth() - 30
@@ -386,7 +395,7 @@ function mod:BuildConfigUI(parent, offset)
         return button
     end
 
-    Label("Choose a preset from a category to preview. Spell or item name is optional.", offset)
+    Label("Open a list and choose a macro to preview it. Spell or item name is optional.", offset)
     Label("Spell or item name", fieldOffset - 24)
     local spell = CreateFrame("EditBox", "m_utilsMacroSpell", parent, "InputBoxTemplate")
     spell:SetPoint("TOPLEFT", 28, fieldOffset - 40)
@@ -470,44 +479,39 @@ function mod:BuildConfigUI(parent, offset)
     categories:SetPoint("TOPLEFT", 24, -28)
     categories:SetSize(width - 48, categoryHeight)
     local buttonWidth = (categories:GetWidth() - 12) / 2
-    local presetLists = {}
+    local presetLists, presetRows = {}, {}
     local function HidePresetLists()
         for _, list in ipairs(presetLists) do list:Hide() end
     end
     settingsScroll:HookScript("OnHide", HidePresetLists)
+    local function ChoosePreset(group, preset)
+        HidePresetLists()
+        selectedPreset = preset
+        for _, row in ipairs(presetRows) do row:SetPicked(row.group == group and row.preset == preset) end
+        for _, list in ipairs(presetLists) do
+            list.dropdown.choice:SetText(list.group == group and preset.name or "")
+        end
+        UpdatePreview()
+    end
     for groupIndex, group in ipairs(groups) do
-        local category = CreateFrame("Button", "m_utilsMacroPresetCategory" .. groupIndex,
-            categories, "UIPanelButtonTemplate")
-        category:SetPoint("TOPLEFT", (groupIndex - 1) % 2 * (buttonWidth + 12),
+        local dropdown = addon:CreateDropdown("m_utilsMacroPresetCategory" .. groupIndex, categories, presetLists)
+        dropdown:SetPoint("TOPLEFT", (groupIndex - 1) % 2 * (buttonWidth + 12),
             -math.floor((groupIndex - 1) / 2) * 40)
-        category:SetSize(buttonWidth, 28)
-        category:SetText(group.name .. "  v")
-        local list = CreateFrame("Frame", "m_utilsMacroPresetList" .. groupIndex, addon.configDialogs, "BackdropTemplate")
-        list:SetPoint("TOPLEFT", category, "BOTTOMLEFT", 0, 0)
-        list:SetSize(buttonWidth, #group.presets * 24 + 8)
-        addon:RegisterConfigDialog(list)
-        list:SetBackdrop({
-            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-            tile = true, tileSize = 16, edgeSize = 12,
-            insets = { left = 3, right = 3, top = 3, bottom = 3 },
-        })
-        list:SetBackdropColor(0.06, 0.06, 0.10, 1)
-        list:EnableMouse(true)
-        list:Hide()
-        presetLists[groupIndex] = list
+        dropdown:SetSize(buttonWidth, 30)
+        dropdown:SetText(group.name)
+        dropdown.icon:SetTexture("Interface\\Icons\\" .. group.icon)
+        local list = dropdown.list
+        list.dropdown, list.group = dropdown, group
+        list:SetSize(buttonWidth, #group.presets * 26 + 10)
         for position, index in ipairs(group.presets) do
             local preset = presets[index]
-            local entry = CreateFrame("Button", "m_utilsMacroPreset" .. groupIndex .. "_" .. position,
-                list, "UIPanelButtonTemplate")
-            entry:SetPoint("TOPLEFT", 4, -4 - (position - 1) * 24)
-            entry:SetSize(buttonWidth - 8, 24)
+            local entry = addon:CreateListRow("m_utilsMacroPreset" .. groupIndex .. "_" .. position, list)
+            entry.group, entry.preset = group, preset
+            entry:SetPoint("TOPLEFT", 5, -5 - (position - 1) * 26)
+            entry:SetSize(buttonWidth - 10, 26)
             entry:SetText(preset.name)
-            entry:SetScript("OnClick", function()
-                HidePresetLists()
-                selectedPreset = preset
-                UpdatePreview()
-            end)
+            entry.icon:SetTexture(preset.icon or "Interface\\Icons\\" .. (listIcons[preset.name] or group.icon))
+            entry:SetScript("OnClick", function() ChoosePreset(group, preset) end)
             entry:SetScript("OnEnter", function(button)
                 GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
                 GameTooltip:SetText(preset.name)
@@ -517,12 +521,8 @@ function mod:BuildConfigUI(parent, offset)
                 GameTooltip:Show()
             end)
             entry:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            presetRows[#presetRows + 1] = entry
         end
-        category:SetScript("OnClick", function()
-            local wasShown = list:IsShown()
-            HidePresetLists()
-            if not wasShown then list:Show() end
-        end)
     end
     local function Add(scope)
         local text = body:GetText()

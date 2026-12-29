@@ -71,8 +71,14 @@ function mod:BuildMacroTransferUI(page, offset)
         return button
     end
 
-    local export = Button("Export", "Export", 0, 0, 110)
-    local import = Button("Import", "Import", 118, 0, 110)
+    local function SubTab(suffix, x)
+        local tab = addon:CreateSubTab("m_utilsMacroTransfer" .. suffix, panel)
+        tab:SetPoint("TOPLEFT", x, 0)
+        tab:SetSize(110, 24)
+        tab:SetText(suffix)
+        return tab
+    end
+    local export, import = SubTab("Export", 0), SubTab("Import", 118)
     local prepare = Button("Prepare", "Generate export text", textLeft, -height + 62, 180)
     local apply = Button("Apply", "Import checked macros", textLeft + 188, -height + 62, 180)
 

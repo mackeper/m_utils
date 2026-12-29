@@ -436,7 +436,7 @@ function mod:CreateBar8Settings(parent, offset)
 
     frame.wheelTabs = {}
     for i = 1, #wheels do
-        local tab = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+        local tab = addon:CreateSubTab(nil, frame)
         tab:SetSize(168, 26)
         tab:SetPoint("TOPLEFT", (i - 1) * 176, 0)
         tab:SetScript("OnClick", function() self:SelectMacroWheel(i) end)
@@ -472,7 +472,7 @@ function mod:CreateBar8Settings(parent, offset)
     frame.status:SetJustifyH("LEFT")
     frame.sourceTabs = {}
     for i, source in ipairs(sources) do
-        local tab = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+        local tab = addon:CreateSubTab(nil, frame)
         tab:SetSize(100, 26)
         tab:SetPoint("TOPLEFT", 360 + (i - 1) * 106, -114)
         tab:SetText(source.name)

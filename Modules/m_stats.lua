@@ -406,7 +406,7 @@ function mod:BuildConfigUI(parent, offset)
 
     local windowButtons = {}
     for i, window in ipairs(WINDOWS) do
-        local button = CreateFrame("Button", "m_utilsStatsWindow" .. i, parent, "UIPanelButtonTemplate")
+        local button = addon:CreateSubTab("m_utilsStatsWindow" .. i, parent)
         button:SetSize(windowWidth, 28)
         button:SetPoint("TOPLEFT", 18 + (i - 1) * (windowWidth + 10), offset)
         button:SetText(window.label)

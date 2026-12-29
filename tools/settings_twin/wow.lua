@@ -294,8 +294,8 @@ function Region:SetFrameRef(name, frame) self.attributes["ref-" .. name] = frame
 for _, name in ipairs({ "SetMovable", "SetClampedToScreen", "SetHighlightTexture", "SetTexCoord",
     "SetBlendMode", "SetDrawLayer", "AddMaskTexture", "RemoveMaskTexture", "WrapScript", "EnableKeyboard", "EnableGamePadButton",
     "EnableGamePadStick", "SetPropagateKeyboardInput", "SetPassThroughButtons", "SetNonSpaceWrap", "SetShadowOffset",
-    "SetShadowColor", "SetSpacing", "SetTextInsets", "SetToplevel", "SetUserPlaced", "SetIgnoreParentAlpha",
-    "SetStatusBarDesaturated", "SetStatusBarTexture", "SetType" }) do Region[name] = function() end end
+    "SetSpacing", "SetTextInsets", "SetToplevel", "SetUserPlaced", "SetIgnoreParentAlpha",
+    "SetShadowColor", "SetStatusBarDesaturated", "SetStatusBarTexture", "SetType" }) do Region[name] = function() end end
 
 function CreateFrame(kind, name, parent, template)
     local frame = New(kind, name, parent, template)
@@ -591,6 +591,7 @@ Bridge("openMenu", function(_, id)
     function root:CreateButton(label, fn) W:menuItem(label, function() SafeCall(fn) end) end
     if frame.menu then SafeCall(frame.menu, frame, root) end
 end)
+Bridge("mouseDown", function() FireEvent("GLOBAL_MOUSE_DOWN") end)
 Bridge("setCombat", function(_, on)
     inCombat = on
     FireEvent(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED")

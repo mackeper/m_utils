@@ -363,7 +363,7 @@ function mod:BuildConfigUI(parent, offset)
         addon:ShowConfigHelp()
     end
     for i, definition in ipairs(definitions) do
-        local tab = CreateFrame("Button", "m_utilsProfessions" .. definition.id .. "Tab", parent, "UIPanelButtonTemplate")
+        local tab = addon:CreateTab("m_utilsProfessions" .. definition.id .. "Tab", parent)
         tab:SetPoint("TOPLEFT", 24 + (i - 1) * 188, offset)
         tab:SetSize(180, 28)
         tab:SetText(definition.name)
@@ -374,5 +374,6 @@ function mod:BuildConfigUI(parent, offset)
         definition.build(self, page, 0)
         tabs[i], pages[i] = tab, page
     end
+    addon:PlaceTabLine(parent, offset - 28)
     SelectPage(1)
 end

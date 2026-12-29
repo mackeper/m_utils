@@ -152,6 +152,7 @@ function texture(path) {
   if (art[name]) return `url(${art[name]})`;
   const mark = name.match(/RaidTargetingIcon_(\d)/);
   if (mark) return svg(`<path d="${shapes.star[1]}" fill="${raid[mark[1] - 1]}" stroke="#000"/>`);
+  if (/ExpandArrow/.test(name)) return svg('<path d="M10 5l14 11-14 11Z" fill="#ffd100" stroke="#000"/>');
   if (/PlusButton|MinusButton/.test(name)) return svg(`<rect x="3" y="3" width="26" height="26" rx="5" fill="#7c0f06" stroke="#c9a96a" stroke-width="2"/><path stroke="#ffd100" stroke-width="4" d="M9 16h14${/Plus/.test(name) ? 'M16 9v14' : ''}"/>`);
   if (/TrackingBorder/.test(name)) return svg('<circle cx="9.6" cy="9.2" r="7.6" fill="none" stroke="#b08c4a" stroke-width="2.2"/><circle cx="9.6" cy="9.2" r="8.9" fill="none" stroke="#2a1c10"/>');
   if (/Minimap-Background/.test(name)) return 'radial-gradient(#111,#000)';
@@ -397,6 +398,7 @@ document.addEventListener('pointermove', e => {
 document.addEventListener('pointerdown', e => {
   track(e);
   if (!e.target.closest('#menu')) closeMenu();
+  W.mouseDown?.();
   const r = regionAt(e.target);
   if (!r || r.p.disabled) return;
   if (e.pointerType !== 'mouse') e.target.releasePointerCapture?.(e.pointerId);
