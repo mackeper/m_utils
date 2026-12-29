@@ -29,6 +29,7 @@ function Control:GetMinMaxValues() return 1, 10 end
 function Control:GetValueStep() return 1 end
 function Control:GetValue() return self.value end
 function Control:SetValue(value) self.value = value end
+function Control:GetWidth() return self.width or 0 end
 function Control:SetText(text) self.text = text end
 function Control:GetText() return self.text or "" end
 function Control:SetPropagateKeyboardInput(propagate) self.propagate = propagate end
@@ -61,6 +62,7 @@ local action = New("Button", list, 400, 370, 40, 40)
 local capturing = false
 local toggled, steps, scrolled, selected = {}, 0, 0, header
 local addon = {
+    FillMenu = m_utils.FillMenu,
     CreateButton = function(_, _, _, parent) return CreateFrame("Button", nil, parent) end,
     ConfigShortcut = { Capture = function() return capturing end },
     ToggleConfigFeature = function(_, name) toggled[#toggled + 1] = name end,
@@ -202,9 +204,8 @@ local ok, err = pcall(function()
 
     -- A dropdown opens as a list.
     local chosen
-    local dropdown = New("DropdownButton", list, 10, 240, 100, 30)
+    local dropdown = New("Button", list, 10, 240, 100, 30)
     dropdown.configMenu = function(_, root)
-        root:SetScrollMode(100)
         root:CreateButton("First", function() chosen = 1 end):SetTooltip(function() end)
         root:CreateButton("Second", function() chosen = 2 end)
     end

@@ -140,7 +140,8 @@ function addon:CreateDropdown(name, parent, group)
     SetBox(dropdown)
     dropdown:SetBackdropColor(0.09, 0.12, 0.13, 1)
     dropdown.icon = CreateIcon(dropdown, 18)
-    CreateLabel(dropdown):SetPoint("LEFT", 34, 0)
+    dropdown.label = CreateLabel(dropdown)
+    dropdown.label:SetPoint("LEFT", 34, 0)
     dropdown.choice = dropdown:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     dropdown.choice:SetPoint("RIGHT", -30, 0)
     local arrow = dropdown:CreateTexture(nil, "ARTWORK")
@@ -180,6 +181,72 @@ function addon:CreateDropdown(name, parent, group)
         for _, other in ipairs(group) do other:Hide() end
         if open then list:Show() end
     end)
+    return dropdown
+end
+
+-- Fills a list's scrolling content from a menu generator, which calls root:CreateButton(text, callback) for each entry and
+-- may give the entry a tooltip with SetTooltip.
+function addon:FillMenu(menu, dropdown, rowStep)
+    local owner, width, count = self, menu.content:GetWidth(), 0
+    local root = {}
+    function root:CreateButton(text, callback)
+        count = count + 1
+        local button = menu.buttons[count]
+        if not button then
+            button = owner:CreateButton("row", nil, menu.content)
+            button:SetPoint("TOPLEFT", 3, -3 - (count - 1) * rowStep)
+            menu.buttons[count] = button
+        end
+        button:SetSize(width - 6, 26)
+        button:SetText(text)
+        button:SetScript("OnClick", function() menu:Hide(); callback() end)
+        button:SetScript("OnEnter", nil)
+        button:SetScript("OnLeave", nil)
+        button:Show()
+        local entry = {}
+        function entry:SetTooltip(fill)
+            button:SetScript("OnEnter", function()
+                GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+                fill(GameTooltip)
+                GameTooltip:Show()
+            end)
+            button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        end
+        return entry
+    end
+    dropdown.configMenu(dropdown, root)
+    for i = count + 1, #menu.buttons do menu.buttons[i]:Hide() end
+    menu.content:SetSize(width, math.max(1, count * rowStep + 6))
+    menu.scroll:SetVerticalScroll(0)
+end
+
+-- A dropdown whose entries come from a menu generator each time it opens. Blizzard's own dropdowns must not be used:
+-- opening one from an addon taints the Gamepad UI, which then blocks targeting and the action bars until a reload.
+function addon:CreateMenuDropdown(name, parent, group, generator)
+    local dropdown = self:CreateDropdown(name, parent, group)
+    dropdown.icon:Hide()
+    dropdown.label:ClearAllPoints()
+    dropdown.label:SetPoint("LEFT", 10, 0)
+    dropdown.label:SetPoint("RIGHT", -28, 0)
+    dropdown.label:SetJustifyH("LEFT")
+    dropdown.label:SetWordWrap(false)
+    dropdown.configMenu = generator
+    local list = dropdown.list
+    list:SetClampedToScreen(true)
+    list.buttons = {}
+    list.scroll = CreateFrame("ScrollFrame", nil, list, "UIPanelScrollFrameTemplate")
+    list.scroll:SetPoint("TOPLEFT", 6, -6)
+    list.content = CreateFrame("Frame", nil, list.scroll)
+    list.scroll:SetScrollChild(list.content)
+    list:HookScript("OnShow", function()
+        local width = math.max(dropdown:GetWidth(), 270)
+        list.content:SetSize(width - 36, 1)
+        self:FillMenu(list, dropdown, 26)
+        local height = math.min(list.content:GetHeight(), 260)
+        list.scroll:SetSize(width - 36, height)
+        list:SetSize(width, height + 12)
+    end)
+    dropdown:HookScript("OnHide", function() list:Hide() end)
     return dropdown
 end
 

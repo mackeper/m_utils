@@ -18,19 +18,17 @@ end
 local initialWrites, initialPickups = test.writes(), test.pickups()
 for _, frame in ipairs(test.frames()) do
     if frame.parent == m_utilsMacroBuilderCategories then
-        assert(frame.template == "WowStyle1DropdownTemplate", "Category still uses a button grid")
+        assert(frame.configMenu, "Category still uses a button grid")
         dropdowns[#dropdowns + 1] = frame
         local root = { entries = {} }
-        function root:SetScrollMode(extent) self.scrollExtent = extent end
         function root:CreateButton(text, callback)
             local entry = { text = text, callback = callback }
             function entry:SetTooltip(tooltip) self.tooltip = tooltip end
             self.entries[#self.entries + 1] = entry
             return entry
         end
-        frame.menuGenerator(frame, root)
-        assert(root.scrollExtent == 260, "Long dropdown menus are not scrollable")
-        assert(#root.entries > 0 and frame.defaultText, "Empty category dropdown")
+        frame.configMenu(frame, root)
+        assert(#root.entries > 0 and frame.text, "Empty category dropdown")
         for _, entry in ipairs(root.entries) do
             assert(not blocks[entry.text], "Duplicate building block")
             blocks[entry.text] = entry
@@ -95,13 +93,12 @@ assert(status, "Builder status line is missing")
 local function Status() return status.text or "" end
 local function PickerEntries()
     local root = { entries = {} }
-    function root:SetScrollMode(extent) self.scrollExtent = extent end
     function root:CreateButton(text, callback)
         local entry = { text = text, callback = callback }
         self.entries[#self.entries + 1] = entry
         return entry
     end
-    picker.menuGenerator(picker, root)
+    picker.configMenu(picker, root)
     return root
 end
 local function RowLabel(icon, label)
@@ -121,7 +118,7 @@ local function Slots(accountSlots, characterSlots)
     test.slots(accountSlots or {}, characterSlots or {})
 end
 
--- Every menu entry retains its explanatory hover text. Blizzard's menu owns
+-- Every menu entry retains its explanatory hover text. The dropdown list owns
 -- showing/hiding the tooltip; our callback only supplies its contents.
 local tooltip = {}
 local tooltipFrame = {
@@ -277,7 +274,6 @@ Slots({
     { name = "Beta", body = "/beta" },
 })
 local root = PickerEntries()
-assert(root.scrollExtent == 260, "Existing-macro menu is not scrollable")
 assert(#root.entries == 4, "Existing-macro list included a hole or lost a row")
 assert(root.entries[1].text == RowLabel(134400, "Account 1: Alpha"))
 assert(root.entries[2].text == RowLabel(134400, "Account 3: Dup"))
@@ -887,7 +883,6 @@ gridToggle.scripts.OnClick(gridToggle)
 -- limit still refuses rather than truncating.
 local function MenuRoot()
     local root = { entries = {} }
-    function root:SetScrollMode(extent) self.scrollExtent = extent end
     function root:CreateButton(text, callback)
         local entry = { text = text, callback = callback }
         function entry:SetTooltip(tooltip) self.tooltip = tooltip end
@@ -900,7 +895,7 @@ local categoryOf = {}
 body:ClearFocus()
 for index, dropdown in ipairs(dropdowns) do
     local entries = MenuRoot()
-    dropdown.menuGenerator(dropdown, entries)
+    dropdown.configMenu(dropdown, entries)
     for _, entry in ipairs(entries.entries) do categoryOf[entry.text] = index end
 end
 local function OpenCategory(block, loseFocus)
@@ -911,7 +906,7 @@ local function OpenCategory(block, loseFocus)
         body:ClearFocus()
     end
     local root = MenuRoot()
-    dropdown.menuGenerator(dropdown, root)
+    dropdown.configMenu(dropdown, root)
     dropdown.mouseOver = false
     for _, entry in ipairs(root.entries) do
         if entry.text == block then return entry.callback end
@@ -936,7 +931,7 @@ local savedDropdown = assert(dropdowns[assert(categoryOf["[help]"], "Missing con
 savedDropdown.mouseOver = true
 body:ClearFocus()
 local savedMenu = MenuRoot()
-savedDropdown.menuGenerator(savedDropdown, savedMenu)
+savedDropdown.configMenu(savedDropdown, savedMenu)
 savedDropdown.mouseOver = false
 assert(not body.focused, "The simulated menu did not take focus away before generation")
 assert(body:GetText() == "/cast Holy Light", "Generating the menu edited the body")
@@ -1028,7 +1023,7 @@ local function OpenCategoryInClientOrder(block, hovered, loseFocus)
     for _, other in ipairs(dropdowns) do other.mouseOver = (other == dropdown) and hovered == true end
     if loseFocus then body:ClearFocus() end -- ClearFocus fires OnEditFocusLost.
     local root = MenuRoot()
-    dropdown.menuGenerator(dropdown, root)
+    dropdown.configMenu(dropdown, root)
     for _, other in ipairs(dropdowns) do other.mouseOver = false end
     for _, entry in ipairs(root.entries) do
         if entry.text == block then return entry.callback end

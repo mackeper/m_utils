@@ -17,14 +17,18 @@ Invites outside the window remain manual.
 Acceptance is deferred until the next frame and requires a visible invite popup
 and an unexpired window. Cancelling or replacing an invite invalidates its pending
 callback. Disabling the option or module also clears the window. A successful
-group join closes the window and marks the invite popup accepted before hiding it.
-The extension does not leave the group. An API error or unconfirmed accept leaves
-the popup available for manual use.
+group join closes the window. The extension does not leave the group.
+
+The extension never changes or hides Blizzard's invite popup, because that taints the
+Gamepad UI and makes the client block targeting and the action bars. The popup may
+therefore stay open after you join, until you close it or it times out. After an API
+error it is still there for manual use.
 
 ## In-game verification
 
 1. Enable the option and use LayerSwap's swap key or panel button.
-2. Verify an invite within 10 seconds joins automatically.
+2. Verify an invite within 10 seconds joins automatically, and that you stay in the
+   group when the leftover popup is closed or times out.
 3. Verify an invite after 10 seconds remains manual.
 4. Verify disabling the option/module restores manual acceptance.
 5. If Forever blocks the API call, accept manually. No repeated attempts or

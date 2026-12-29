@@ -247,10 +247,6 @@ function mod:BuildMacroBuilderUI(page, offset)
         revision = revision + 1
         if mode == "editing" then MarkStale() end
     end)
-    picker = CreateFrame("DropdownButton", "m_utilsMacroBuilderExisting", builder, "WowStyle1DropdownTemplate")
-    picker:SetPoint("TOPLEFT", 24, -22)
-    picker:SetSize(width - 152, 28)
-    picker:SetDefaultText("Edit Existing")
     local function IsCurrent(snapshot, capturedRevision)
         if revision ~= capturedRevision then
             SetStatus("Macro list changed. Reopen Edit Existing.")
@@ -275,8 +271,8 @@ function mod:BuildMacroBuilderUI(page, offset)
         SetMode("editing")
         SetStatus("Slot " .. slot .. ".")
     end
-    addon:SetConfigMenu(picker, function(_, root)
-        root:SetScrollMode(260)
+    local menuLists = {}
+    picker = addon:CreateMenuDropdown("m_utilsMacroBuilderExisting", builder, menuLists, function(_, root)
         local capturedRevision = revision
         local macros = self:GetExistingMacros()
         for _, snapshot in ipairs(macros) do
@@ -285,6 +281,9 @@ function mod:BuildMacroBuilderUI(page, offset)
         end
         if #macros == 0 then root:CreateButton("No existing macros.", function() end) end
     end)
+    picker:SetPoint("TOPLEFT", 24, -22)
+    picker:SetSize(width - 152, 28)
+    picker:SetText("Edit Existing")
     gridToggle = addon:CreateButton("action", "m_utilsMacroBuilderGridToggle", builder)
     gridToggle:SetPoint("TOPRIGHT", -24, -24)
     gridToggle:SetSize(96, 24)
@@ -396,17 +395,8 @@ function mod:BuildMacroBuilderUI(page, offset)
         lastCursor = nil
     end)
     for index, group in ipairs(groups) do
-        local dropdown = CreateFrame("DropdownButton", "m_utilsMacroBuilderCategory" .. index,
-            categories, "WowStyle1DropdownTemplate")
-        categoryDropdowns[index] = dropdown
-        dropdown:SetPoint("TOPLEFT", (index - 1) % 2 * (dropdownWidth + 12), -math.floor((index - 1) / 2) * 40)
-        dropdown:SetSize(dropdownWidth, 28)
-        dropdown:SetDefaultText(group.name)
-        dropdown:HookScript("OnLeave", function()
-            if pendingDropdown == dropdown then pendingDropdown, pendingCursor = nil, nil end
-        end)
-        addon:SetConfigMenu(dropdown, function(_, root)
-            root:SetScrollMode(260)
+        local dropdown
+        dropdown = addon:CreateMenuDropdown("m_utilsMacroBuilderCategory" .. index, categories, menuLists, function(_, root)
             local cursor = pendingDropdown == dropdown and pendingCursor or nil
             pendingDropdown, pendingCursor = nil, nil
             if cursor == nil and body:HasFocus() then cursor = body:GetCursorPosition() end
@@ -443,6 +433,13 @@ function mod:BuildMacroBuilderUI(page, offset)
                         or "Select to insert inline. Edit arguments in the macro body.", 0.7, 0.7, 0.7, true)
                 end)
             end
+        end)
+        categoryDropdowns[index] = dropdown
+        dropdown:SetPoint("TOPLEFT", (index - 1) % 2 * (dropdownWidth + 12), -math.floor((index - 1) / 2) * 40)
+        dropdown:SetSize(dropdownWidth, 28)
+        dropdown:SetText(group.name)
+        dropdown:HookScript("OnLeave", function()
+            if pendingDropdown == dropdown then pendingDropdown, pendingCursor = nil, nil end
         end)
     end
     local addWidth = (width - 64) / 2

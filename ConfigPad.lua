@@ -20,7 +20,7 @@ addon.ConfigPad = pad
 
 local REPEAT_AFTER, REPEAT_EVERY = 0.35, 0.09
 local FOOTER = "Changes save right away.  Controller: press the D-pad to start."
-local kinds = { Button = true, CheckButton = true, Slider = true, EditBox = true, DropdownButton = true }
+local kinds = { Button = true, CheckButton = true, Slider = true, EditBox = true }
 local directions = { PADDUP = "up", PADDDOWN = "down", PADDLEFT = "left", PADDRIGHT = "right" }
 local frame, nav, pane, glow, menu
 
@@ -213,26 +213,8 @@ function pad:OpenMenu(dropdown)
         menu.scroll:SetScrollChild(menu.content)
         menu.buttons = {}
     end
-    local count = 0
-    local root = { SetScrollMode = function() end }
-    function root:CreateButton(text, callback)
-        count = count + 1
-        local button = menu.buttons[count]
-        if not button then
-            button = addon:CreateButton("row", nil, menu.content)
-            button:SetSize(300, 26)
-            button:SetPoint("TOPLEFT", 3, -3 - (count - 1) * 30)
-            menu.buttons[count] = button
-        end
-        button:SetText(text)
-        button:SetScript("OnClick", function() menu:Hide(); callback() end)
-        button:Show()
-        return { SetTooltip = function() end }
-    end
-    dropdown.configMenu(dropdown, root)
-    for i = count + 1, #menu.buttons do menu.buttons[i]:Hide() end
-    menu.content:SetSize(306, math.max(1, count * 30 + 6))
-    menu.scroll:SetVerticalScroll(0)
+    menu.content:SetSize(306, 1)
+    addon:FillMenu(menu, dropdown, 30)
     menu:Show()
 end
 

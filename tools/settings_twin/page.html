@@ -43,7 +43,7 @@ body{margin:0;display:flex;flex-direction:column;background:#2b1a24;color:#f3e6d
 .HIGHLIGHT{opacity:0!important}.hover>.HIGHLIGHT{opacity:1!important}
 .backdrop{border:1px solid #8a8a8a;border-radius:5px;background:#0f0f1af2;box-shadow:inset 0 0 0 1px #0008,inset 0 0 0 2px #ffffff14,0 0 0 1px #000}
 .txt{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--gold);padding:0 5px;text-align:center}
-.Button,.CheckButton,.DropdownButton{cursor:pointer}
+.Button,.CheckButton{cursor:pointer}
 .UIPanelButtonTemplate{border:1px solid #1a0402;border-radius:4px;background:linear-gradient(#a3200f,#7c0f06 48%,#5a0803 52%,#6f0d05);box-shadow:inset 0 0 0 1px #c9764a66,0 0 0 1px #6b625a}
 .UIPanelButtonTemplate.hover{background:linear-gradient(#c93a20,#9a1a0b 48%,#760d05 52%,#92170a)}
 .UIPanelButtonTemplate.hover>.txt{color:#fff}
@@ -57,9 +57,6 @@ body{margin:0;display:flex;flex-direction:column;background:#2b1a24;color:#f3e6d
 .UICheckButtonTemplate.hover::before{border-color:#ffe08a}
 .UICheckButtonTemplate.checked::after{content:"";position:absolute;left:38%;top:12%;width:28%;height:54%;border:solid #ffd100;border-width:0 .22em .22em 0;font-size:16px;transform:rotate(42deg);filter:drop-shadow(1px 1px 0 #000)}
 .locked.icon{box-shadow:0 0 0 2px #ffd100}
-.WowStyle1DropdownTemplate{border:1px solid #7d7365;border-radius:4px;background:linear-gradient(#2c2824,#12100f)}
-.WowStyle1DropdownTemplate>.txt{justify-content:flex-start;color:#fff;padding:0 26px 0 9px}
-.WowStyle1DropdownTemplate::after{content:"";position:absolute;right:8px;top:calc(50% - 3px);border:6px solid transparent;border-top-color:#ffd100;border-bottom:0}
 .BasicFrameTemplateWithInset{border:1px solid #8b8175;border-radius:4px;background:linear-gradient(#4a2a17,#2a1a12 24px,#15110f 25px);box-shadow:0 4px 18px #000a}
 .field{position:absolute;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;background:none;color:inherit;font:inherit;font-size:inherit;resize:none;outline:0;overflow:hidden;user-select:text;-webkit-user-select:text}
 .EditBox{color:#fff;cursor:text}
@@ -77,9 +74,6 @@ body{margin:0;display:flex;flex-direction:column;background:#2b1a24;color:#f3e6d
 .Slider input{appearance:none;-webkit-appearance:none;position:absolute;inset:0;width:100%;height:100%;margin:0;background:linear-gradient(#0b0a0a,#2b2724) center/100% 8px no-repeat;border-radius:4px;outline-offset:3px;cursor:pointer}
 .Slider input::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:20px;border:1px solid #1c1916;border-radius:4px;background:linear-gradient(90deg,#d8cdb6,#776d5d)}
 .Slider input::-moz-range-thumb{width:13px;height:20px;border:1px solid #1c1916;border-radius:4px;background:linear-gradient(90deg,#d8cdb6,#776d5d)}
-#menu{position:absolute;z-index:9000000;max-height:260px;overflow:auto;padding:5px;background:#12100ff7;border:1px solid #8a8a8a;border-radius:5px}
-#menu button{display:block;width:100%;min-height:24px;padding:3px 10px;border:0;background:none;color:#fff;font:13px var(--font);text-align:left;white-space:nowrap;cursor:pointer}
-#menu button:hover,#menu button:focus{background:#7c5a16;outline:0}
 #tip{position:fixed;z-index:20;max-width:330px;padding:8px 10px;background:#0b0b1df2;border:1px solid #9a9aa8;border-radius:5px;font-size:13px;line-height:1.3;white-space:pre-wrap;pointer-events:none}
 #held{position:fixed;z-index:21;width:36px;height:36px;margin:4px;border-radius:4px;background-size:cover;pointer-events:none;box-shadow:0 2px 8px #000}
 #probe{position:absolute;left:0;top:0;visibility:hidden;pointer-events:none}
@@ -107,7 +101,7 @@ body{margin:0;display:flex;flex-direction:column;background:#2b1a24;color:#f3e6d
 const $ = id => document.getElementById(id), stage = $('stage'), world = $('world');
 const KEY = 'm_utils-settings-twin', R = new Map(), art = window.TWIN.art;
 const root = { id: 0, el: stage, kids: [], shown: true, eff: 1, p: {} };
-let screenW = 1240, screenH = 780, zoom = 1, dirty = false, pass = 0, menuFns = [], moving = null, held = false, saveTimer;
+let screenW = 1240, screenH = 780, zoom = 1, dirty = false, pass = 0, moving = null, held = false, saveTimer;
 
 // Text -------------------------------------------------------------------------------------------------------------
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -228,7 +222,7 @@ const fresh = r => { if (dirty) { pass++; dirty = false; rect(root); requestAnim
 // Regions ----------------------------------------------------------------------------------------------------------
 const strata = { BACKGROUND: -2, LOW: -1, MEDIUM: 0, HIGH: 1, DIALOG: 2, FULLSCREEN: 3, FULLSCREEN_DIALOG: 4, TOOLTIP: 5 };
 const layers = { BACKGROUND: -5, BORDER: -4, ARTWORK: -3, OVERLAY: -2, HIGHLIGHT: -1 };
-const clickable = { Button: 1, CheckButton: 1, DropdownButton: 1 };
+const clickable = { Button: 1, CheckButton: 1 };
 const text = r => { if (!r.txt) { r.txt = document.createElement('span'); r.txt.className = 'txt'; r.el.append(r.txt); } return r.txt; };
 function attach(r, id) {
   if (r.parent) r.parent.kids.splice(r.parent.kids.indexOf(r), 1);
@@ -357,7 +351,6 @@ const W = window.W = {
   tooltip(id, s) { const t = $('tip'); t.hidden = !id || !s; if (!t.hidden) { t.innerHTML = markup(s); nearPointer(t, 16); } },
   after(delay, fn) { setTimeout(() => { fn(); save(); }, Math.max(0, delay) * 1000); },
   carry(texturePath, on) { held = on; const h = $('held'); h.hidden = !on; if (on) { h.style.backgroundImage = texture(texturePath); nearPointer(h, 0); } $('hint').textContent = on ? 'Now click a slot, or press Escape' : 'Drag these, or click to carry one'; },
-  menuItem(label, fn) { menuFns.push([label, fn]); },
   file(id, path) { files[id] = path; },
   sample(kind, id, label, path) {
     const b = document.createElement('button'); b.type = 'button'; b.title = `${label} (${kind})`; b.setAttribute('aria-label', b.title);
@@ -398,7 +391,6 @@ document.addEventListener('pointermove', e => {
 });
 document.addEventListener('pointerdown', e => {
   track(e);
-  if (!e.target.closest('#menu')) closeMenu();
   W.mouseDown?.();
   const r = regionAt(e.target);
   if (!r || r.p.disabled) return;
@@ -420,30 +412,15 @@ document.addEventListener('pointerup', release);
 document.addEventListener('pointercancel', () => { press = null; moving = null; });
 function click(r, button) {
   if (!r || !clickable[r.kind] || r.p.disabled) return;
-  if (r.kind === 'DropdownButton') return openMenu(r);
   fire(r, 'OnClick', button);
 }
 stage.addEventListener('click', e => { if (!swallow) click(regionAt(e.target), 'LeftButton'); });
 stage.addEventListener('contextmenu', e => { const r = regionAt(e.target); if (!r || r.kind === 'EditBox') return; e.preventDefault(); if (/Right|Any/.test(r.p.clicks || '')) click(r, 'RightButton'); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if (!$('menu') && held) W.drop(); else if ($('menu')) closeMenu(); else { W.closeTop(); save(); } }
+  if (e.key === 'Escape') { if (held) W.drop(); else { W.closeTop(); save(); } }
   const r = e.target._r;
   if (r && clickable[r.kind] && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); click(r, 'LeftButton'); }
 });
-const closeMenu = () => $('menu')?.remove();
-function openMenu(r) {
-  if ($('menu')) return closeMenu();
-  menuFns = []; W.openMenu(r.id);
-  const m = document.createElement('div'), b = fresh(r); m.id = 'menu';
-  m.style.left = b.x + 'px'; m.style.minWidth = b.w + 'px';
-  for (const [label, fn] of menuFns) {
-    const i = document.createElement('button'); i.type = 'button'; i.innerHTML = markup(label);
-    i.onclick = () => { closeMenu(); fn(); save(); r.el.focus(); }; m.append(i);
-  }
-  stage.append(m);
-  m.style.top = Math.min(b.y + b.h + 2, screenH - m.offsetHeight - 4) + 'px';
-  m.firstChild?.focus();
-}
 
 // A controller, with the button names the client uses.
 const pads = { 0: 'PAD1', 1: 'PAD2', 2: 'PAD3', 3: 'PAD4', 4: 'PADLSHOULDER', 5: 'PADRSHOULDER', 6: 'PADLTRIGGER', 7: 'PADRTRIGGER', 12: 'PADDUP', 13: 'PADDDOWN', 14: 'PADDLEFT', 15: 'PADDRIGHT' }, down = {};

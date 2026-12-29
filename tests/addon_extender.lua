@@ -5,18 +5,15 @@ local globals = { "C_Timer", "AcceptGroup", "StaticPopup_FindVisible", "StaticPo
     "LayerSwap_SwapKey", "LayerSwapPanelSwapButton", "GetTime", "IsInGroup", "C_PartyInfo" }
 for _, key in ipairs(globals) do saved[key] = _G[key] end
 
-local now, timers, attempts, hidden, dialog, inGroup, leaveCalls = 100, {}, 0, 0, nil, false, 0
+local now, timers, attempts, dialog, inGroup, leaveCalls = 100, {}, 0, nil, false, 0
 GetTime = function() return now end
 C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
 StaticPopup_FindVisible = function(which)
     assert(which == "PARTY_INVITE")
     return dialog
 end
-StaticPopup_Hide = function()
-    assert(dialog.inviteAccepted == 1, "Popup would decline on hide")
-    hidden = hidden + 1
-    dialog = nil
-end
+-- Blizzard's popup must stay untouched: hiding or changing it taints the Gamepad UI.
+StaticPopup_Hide = function() error("The invite popup was hidden") end
 AcceptGroup = function() attempts = attempts + 1 end
 IsInGroup = function() return inGroup end
 C_PartyInfo = {
@@ -36,7 +33,7 @@ local function SetOption(value)
     check.scripts.OnClick(check)
 end
 local function Invite(name)
-    dialog = {}
+    dialog = setmetatable({}, { __newindex = function() error("The invite popup was changed") end })
     fire("PARTY_INVITE_REQUEST", name or "Host")
 end
 assert(mod.enabled and mod.db.layerSwapAutoAccept == false and not check:GetChecked())
@@ -93,9 +90,9 @@ fire("PARTY_INVITE_REQUEST", "Stranger")
 dialog = {}
 assert(attempts == 0)
 Flush()
-assert(attempts == 1 and hidden == 0 and dialog, "Popup hidden before a confirmed join")
+assert(attempts == 1)
 fire("GROUP_JOINED")
-assert(hidden == 1 and not dialog and not mod.layerSwapAcceptUntil)
+assert(dialog and not mod.layerSwapAcceptUntil)
 Invite(); Flush()
 assert(attempts == 1, "Joined group left the window open")
 
@@ -105,7 +102,6 @@ fire("PARTY_INVITE_REQUEST", "Replacement")
 Flush()
 assert(attempts == 2, "Replacement invite did not supersede the stale callback")
 fire("GROUP_JOINED")
-assert(hidden == 2)
 Click()
 Invite()
 fire("PARTY_INVITE_CANCEL")
@@ -133,17 +129,12 @@ assert(#buttonHooks == 1, "Re-enable duplicated the button hook")
 AcceptGroup = function() error("blocked by client") end
 Click()
 Invite(); Flush()
-assert(dialog and not dialog.inviteAccepted and not mod.layerSwapAccepting,
-    "API error removed the manual invite")
+assert(dialog, "API error removed the manual invite")
 AcceptGroup = function() attempts = attempts + 1 end
 Invite(); Flush()
-assert(attempts == 3 and dialog and not dialog.inviteAccepted,
-    "Unconfirmed API call hid the popup")
-local replacement = {}
-dialog = replacement
+assert(attempts == 3 and dialog)
 fire("PARTY_INVITE_CANCEL")
 fire("GROUP_JOINED")
-assert(dialog == replacement and hidden == 2, "Unrelated popup was hidden")
 
 -- Existing hooks survive re-enable without another ADDON_LOADED event.
 assert(addon:DisableModule(mod, true))
@@ -152,10 +143,7 @@ LayerSwap_SwapKey()
 assert(mod.layerSwapAcceptUntil == now + 10)
 Invite(); Flush()
 assert(attempts == 4, "Key hook stopped working after re-enable")
-replacement = {}
-dialog = replacement
 fire("GROUP_JOINED")
-assert(dialog == replacement and hidden == 2, "Replaced popup was hidden on join")
 
 -- Leave-party automation is gone: swaps never call LeaveParty, grouped or not.
 leaveCalls = 0
@@ -183,8 +171,7 @@ assert(leaveCalls == 0, "GROUP_LEFT triggered LeaveParty")
 -- Auto-accept still works and joining never schedules a leave.
 mod.layerSwapAcceptUntil = now + 10
 Invite(); Flush()
-assert(dialog and not dialog.inviteAccepted and mod.layerSwapAccepting,
-    "Invite did not open the accept popup")
+assert(attempts == 5, "Invite was not accepted")
 fire("GROUP_JOINED")
 assert(not mod.layerSwapAcceptUntil, "Successful join did not close the accept window")
 assert(not mod.layerSwapLeaveToken, "Successful join scheduled a leave")

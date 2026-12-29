@@ -285,9 +285,6 @@ function Region:GetValue() return self.value or self.min or 0 end
 function Region:SetStatusBarColor() end
 function Region:GetStatusBarColor() return 0, 1, 0, 1 end
 
-function Region:SetDefaultText(text) self.defaultText = text; if not self.text then self:SetText(text) end end
-function Region:OverrideText(text) self:SetText(text) end
-function Region:SetupMenu(generator) self.menu = generator end
 
 function Region:SetAttribute(name, value) self.attributes[name] = value end
 function Region:GetAttribute(name) return self.attributes[name] end
@@ -600,12 +597,6 @@ Bridge("tick", function(_, elapsed)
         local frame = byID[id]
         if frame.updating and frame:IsVisible() then Run(frame, "OnUpdate", elapsed) end
     end
-end)
-Bridge("openMenu", function(_, id)
-    local frame, root = byID[Number(id)], {}
-    function root:SetScrollMode() end
-    function root:CreateButton(label, fn) W:menuItem(label, function() SafeCall(fn) end) end
-    if frame.menu then SafeCall(frame.menu, frame, root) end
 end)
 Bridge("mouseDown", function() FireEvent("GLOBAL_MOUSE_DOWN") end)
 Bridge("setCombat", function(_, on)

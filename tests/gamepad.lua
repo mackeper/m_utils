@@ -1661,10 +1661,9 @@ local function RunMessageEmotes()
     local function Menu()
         local items = {}
         local root = {
-            SetScrollMode = function(_, height) assert(height == 260) end,
             CreateButton = function(_, label, callback) items[#items + 1] = { label = label, click = callback } end,
         }
-        mod.emoteTokenDropdown.menuGenerator(mod.emoteTokenDropdown, root)
+        mod.emoteTokenDropdown.configMenu(mod.emoteTokenDropdown, root)
         return items
     end
     local function Choose(label)
@@ -1696,21 +1695,19 @@ local function RunMessageEmotes()
         mod.editIndex = 1
         mod:RefreshPresetEditor()
         assert(mod.emoteTokenDropdown:IsShown() and mod.emoteTokenEdit:GetText() == ""
-            and mod.emoteTokenDropdown.defaultText == "No emote")
-        mod.emoteTokenDropdown.OverrideText = function(dropdown, text) dropdown.overrideText = text end
+            and mod.emoteTokenDropdown.text == "No emote")
         mod:SetEmoteToken("OOM")
-        assert(mod.emoteTokenDropdown.overrideText == "OOM", "Dropdown selection text was not updated")
-        mod.emoteTokenDropdown.OverrideText = nil
+        assert(mod.emoteTokenDropdown.text == "OOM", "Dropdown selection text was not updated")
         mod:SetEmoteToken(nil)
         Choose("OOM")
-        assert(mod.emoteTokenEdit:GetText() == "OOM" and mod.emoteTokenDropdown.defaultText == "OOM")
+        assert(mod.emoteTokenEdit:GetText() == "OOM" and mod.emoteTokenDropdown.text == "OOM")
         mod.presetEdit:SetText("Out of mana!")
         mod.savePresetButton.scripts.OnClick()
         assert(type(mod.db.presets[1]) == "table" and mod.db.presets[1].text == "Out of mana!"
             and mod.db.presets[1].emote == "OOM", "Message emote was not saved")
         assert(mod.editorButtons[1]:GetText() == "Out of mana!", "Message grid did not show saved text")
         mod.editorButtons[2].scripts.OnClick(mod.editorButtons[2])
-        assert(mod.emoteTokenEdit:GetText() == "" and mod.emoteTokenDropdown.defaultText == "No emote",
+        assert(mod.emoteTokenEdit:GetText() == "" and mod.emoteTokenDropdown.text == "No emote",
             "Message selection leaked the previous emote")
         Choose("/boop (BOOP)")
         mod.presetEdit:SetText("Boop!")
@@ -3711,8 +3708,7 @@ local function RunVisibility()
     local savedEmoteTokenEditText = mod.emoteTokenEdit and mod.emoteTokenEdit:GetText() or nil
     local savedEmoteTokenEditShown = mod.emoteTokenEdit and mod.emoteTokenEdit:IsShown() or false
     local savedEmoteTokenEditFocused = mod.emoteTokenEdit and mod.emoteTokenEdit.focused == true
-    local savedDropdownDefault = mod.emoteTokenDropdown and mod.emoteTokenDropdown.defaultText
-    local savedDropdownOverride = mod.emoteTokenDropdown and mod.emoteTokenDropdown.overrideText
+    local savedDropdownDefault = mod.emoteTokenDropdown and mod.emoteTokenDropdown.text
     local savedShowOnWheelChecked = mod.showOnWheelCheck and mod.showOnWheelCheck:GetChecked()
     local savedResetButtonText = mod.resetQuickChatButton and mod.resetQuickChatButton:GetText()
 
@@ -3886,7 +3882,7 @@ local function RunVisibility()
                 items[#items + 1] = { label = text, click = callback }
             end,
         }
-        mod.emoteTokenDropdown.menuGenerator(mod.emoteTokenDropdown, root)
+        mod.emoteTokenDropdown.configMenu(mod.emoteTokenDropdown, root)
         for _, item in ipairs(items) do
             if item.label == label then item.click(); return end
         end
@@ -4129,39 +4125,39 @@ local function RunVisibility()
         mod.presetEdit:SetText("Draft no emote")
         mod:SetEmoteToken(nil)
         assert(not mod.emoteTokenEdit:IsShown()
-            and mod.emoteTokenDropdown.defaultText == "No emote",
+            and mod.emoteTokenDropdown.text == "No emote",
             "Clearing the message emote did not hide the custom field")
         SetVisibilityCheckbox(false, "Message draft hide")
         assert(mod.db.hiddenMessages[1] == true, "Message draft was not hidden")
         assert(mod.presetEdit:GetText() == "Draft no emote",
             "Hiding a message discarded its unsaved text")
         assert(not mod.emoteTokenEdit:IsShown()
-            and mod.emoteTokenDropdown.defaultText == "No emote",
+            and mod.emoteTokenDropdown.text == "No emote",
             "Hiding a message changed its no-emote selection")
         SetVisibilityCheckbox(true, "Message draft show")
         assert(mod.db.hiddenMessages[1] == nil
             and mod.presetEdit:GetText() == "Draft no emote"
             and not mod.emoteTokenEdit:IsShown()
-            and mod.emoteTokenDropdown.defaultText == "No emote",
+            and mod.emoteTokenDropdown.text == "No emote",
             "Showing a message discarded its unsaved no-emote draft")
         assert(mod.db.presets[1] == "Message 01", "Visibility toggle saved a message draft")
 
         mod.presetEdit:SetText("Draft standard emote")
         mod:SetEmoteToken("DANCE")
         assert(not mod.emoteTokenEdit:IsShown() and mod.emoteTokenEdit:GetText() == "DANCE"
-            and mod.emoteTokenDropdown.defaultText == "DANCE",
+            and mod.emoteTokenDropdown.text == "DANCE",
             "Standard emote choice was not loaded")
         SetVisibilityCheckbox(false, "Standard emote hide")
         assert(mod.presetEdit:GetText() == "Draft standard emote"
             and not mod.emoteTokenEdit:IsShown()
             and mod.emoteTokenEdit:GetText() == "DANCE"
-            and mod.emoteTokenDropdown.defaultText == "DANCE",
+            and mod.emoteTokenDropdown.text == "DANCE",
             "Hiding a message discarded its unsaved standard emote")
         SetVisibilityCheckbox(true, "Standard emote show")
         assert(mod.presetEdit:GetText() == "Draft standard emote"
             and not mod.emoteTokenEdit:IsShown()
             and mod.emoteTokenEdit:GetText() == "DANCE"
-            and mod.emoteTokenDropdown.defaultText == "DANCE",
+            and mod.emoteTokenDropdown.text == "DANCE",
             "Showing a message discarded its unsaved standard emote")
         assert(mod.db.presets[1] == "Message 01", "Standard emote draft was saved unexpectedly")
 
@@ -4171,21 +4167,21 @@ local function RunVisibility()
         mod.presetEdit:SetText("Draft custom emote")
         mod.emoteTokenEdit:SetText("/dance")
         mod.emoteTokenEdit.scripts.OnTextChanged(mod.emoteTokenEdit)
-        assert(mod.emoteTokenDropdown.defaultText == "/dance",
+        assert(mod.emoteTokenDropdown.text == "/dance",
             "Custom emote text did not update the dropdown")
         SetVisibilityCheckbox(false, "Custom emote hide")
         assert(mod.db.hiddenMessages[1] == true
             and mod.presetEdit:GetText() == "Draft custom emote"
             and mod.emoteTokenEdit:IsShown()
             and mod.emoteTokenEdit:GetText() == "/dance"
-            and mod.emoteTokenDropdown.defaultText == "/dance",
+            and mod.emoteTokenDropdown.text == "/dance",
             "Hiding a message discarded its unsaved custom emote draft")
         SetVisibilityCheckbox(true, "Custom emote show")
         assert(mod.db.hiddenMessages[1] == nil
             and mod.presetEdit:GetText() == "Draft custom emote"
             and mod.emoteTokenEdit:IsShown()
             and mod.emoteTokenEdit:GetText() == "/dance"
-            and mod.emoteTokenDropdown.defaultText == "/dance",
+            and mod.emoteTokenDropdown.text == "/dance",
             "Showing a message discarded its unsaved custom emote draft")
         assert(mod.db.presets[1] == "Message 01", "Custom emote draft was saved unexpectedly")
         mod.savePresetButton.scripts.OnClick(mod.savePresetButton)
@@ -4227,14 +4223,14 @@ local function RunVisibility()
             and mod.presetEdit:GetText() == "Unsaved emote name"
             and mod.emoteTokenEdit:IsShown()
             and mod.emoteTokenEdit:GetText() == "/dance"
-            and mod.emoteTokenDropdown.defaultText == "/dance",
+            and mod.emoteTokenDropdown.text == "/dance",
             "Hiding an emote discarded its unsaved custom draft")
         SetVisibilityCheckbox(true, "Emote draft show")
         assert(mod.db.hiddenEmotes[1] == nil
             and mod.presetEdit:GetText() == "Unsaved emote name"
             and mod.emoteTokenEdit:IsShown()
             and mod.emoteTokenEdit:GetText() == "/dance"
-            and mod.emoteTokenDropdown.defaultText == "/dance",
+            and mod.emoteTokenDropdown.text == "/dance",
             "Showing an emote discarded its unsaved custom draft")
         assert(mod.db.emotes[1].name == "Emote 01" and mod.db.emotes[1].token == "TOKEN01",
             "Visibility toggle saved an emote draft")
@@ -5011,8 +5007,7 @@ local function RunVisibility()
         mod.emoteTokenEdit.focused = savedEmoteTokenEditFocused
     end
     if mod.emoteTokenDropdown then
-        mod.emoteTokenDropdown.defaultText = savedDropdownDefault
-        mod.emoteTokenDropdown.overrideText = savedDropdownOverride
+        mod.emoteTokenDropdown.text = savedDropdownDefault
     end
     if mod.showOnWheelCheck then
         mod.showOnWheelCheck:SetChecked(savedShowOnWheelChecked)

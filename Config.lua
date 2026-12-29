@@ -251,12 +251,6 @@ function addon:RegisterConfigDialog(dialog)
     dialogs[#dialogs + 1] = dialog
 end
 
--- Dropdowns keep their menu here too, because the controller shows it as a list.
-function addon:SetConfigMenu(dropdown, generator)
-    dropdown.configMenu = generator
-    dropdown:SetupMenu(generator)
-end
-
 local function SetEnabled(mod, enabled)
     local ok, err = addon:SetModuleEnabled(mod.name, enabled)
     if not ok then addon.Print(err) end

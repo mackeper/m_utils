@@ -57,7 +57,6 @@ end
 
 function mod:CancelLayerSwapAccept()
     self.layerSwapToken = nil
-    self.layerSwapAccepting = nil
 end
 
 function mod:OnLayerSwapInvite()
@@ -71,28 +70,17 @@ function mod:OnLayerSwapInvite()
     C_Timer.After(0, function()
         if self.layerSwapToken ~= token or not self.enabled or not self.db.layerSwapAutoAccept then return end
         if not self.layerSwapAcceptUntil or GetTime() >= self.layerSwapAcceptUntil then return end
-        local dialog = StaticPopup_FindVisible("PARTY_INVITE")
-        if not dialog then return end
-        self.layerSwapAccepting = dialog
+        if not StaticPopup_FindVisible("PARTY_INVITE") then return end
         local ok, err = pcall(AcceptGroup)
-        if not ok then
-            self.layerSwapAccepting = nil
-            self:Print("LayerSwap auto-accept failed; accept manually: " .. tostring(err))
-        end
-        -- Do not hide on an API call alone: a blocked/failed accept must leave
-        -- the manual invite available. GROUP_JOINED confirms success.
+        if not ok then self:Print("LayerSwap auto-accept failed; accept manually: " .. tostring(err)) end
+        -- Never change or hide the popup, even after joining: its close handler runs the Gamepad UI's focus code, which
+        -- would taint it. The popup stays until the player closes it or it times out.
     end)
 end
 
 function mod:OnLayerSwapJoined()
-    local dialog = self.layerSwapAccepting
     self:CancelLayerSwapAccept()
     self.layerSwapAcceptUntil = nil
-    if dialog and StaticPopup_FindVisible("PARTY_INVITE") == dialog then
-        -- Forever's popup declines on hide unless marked accepted.
-        dialog.inviteAccepted = 1
-        StaticPopup_Hide("PARTY_INVITE")
-    end
 end
 
 function mod:OnEnable()
@@ -126,7 +114,7 @@ function mod:BuildConfigUI(parent, offset)
     self.layerSwapCheck = check
     offset = addon:PlaceConfigCheck(parent, offset, check, label,
         "For the LayerSwap addon. Swap actions accept any invite within 10 seconds, including unrelated invites. "
-        .. "LayerSwap's own controls may also stop a search or leave a group. Off by default.")
+        .. "LayerSwap's own controls may also stop a search or leave a group. The invite window may stay open after you join; you can close it. Off by default.")
     local status = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     status:SetPoint("TOPLEFT", 16, offset - 10)
     status:SetWidth(parent:GetWidth() - 32)

@@ -112,7 +112,7 @@ Enabled by default. Optionally enable
 **Accept invites while swapping layers** (off by default).
 A swap action opens a 10-second invite window.
 Any group invite in that window may be accepted, including unrelated invites.
-The extension does not leave the accepted group.
+The extension does not leave the accepted group. The invite popup may stay open after joining.
 No LayerSwap patch is required. See [setup and verification](docs/layerswap-autoaccept.md).
 
 ### m_navigate
