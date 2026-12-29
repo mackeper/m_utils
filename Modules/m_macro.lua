@@ -145,10 +145,14 @@ local presets = {
         body = "#showtooltip\n/cast [mod:shift] Seal of the Crusader; [mod:ctrl] Seal of Fury; Seal of Righteousness" },
     { name = "Enable m_utils", description = "Enables the m_utils addon and reloads the UI.",
         body = '/run C_AddOns.EnableAddOn("m_utils")\n/reload' },
+    { name = "Campfire", description = "Places a Basic Campfire Kit at the cursor without a separate targeting click.",
+        body = "#showtooltip Basic Campfire Kit\n/use [@cursor] Basic Campfire Kit" },
+    { name = "Sleeping Bag", description = "Places a Cozy Sleeping Bag at your own position.",
+        body = "#showtooltip Cozy Sleeping Bag\n/use [@player] Cozy Sleeping Bag" },
 }
 
 local presetGroups = {
-    { name = "Util", presets = { 12, 40, 41, 42, 43, 44, 45, 46, 1, 2 } },
+    { name = "Util", presets = { 12, 40, 41, 42, 43, 44, 45, 46, 1, 2, 61, 62 } },
     { name = "Spell", presets = { 3, 37, 4, 35, 36, 5, 6, 8, 9, 38, 39 } },
     { name = "Consumables", presets = { 7, 10, 11, 17, 18, 19 } },
     { name = "Equipment", presets = { 13, 14, 15, 16 } },

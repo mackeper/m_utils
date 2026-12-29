@@ -325,7 +325,8 @@ assert(m_utilsMacroAddCharacter.point[2] + m_utilsMacroAddCharacter.width == set
 assert(m_utilsMacroAddAccount.point[3] <= m_utilsMacroBody.parent.point[3] - m_utilsMacroBody.height - 8,
     "Macro add buttons overlap the editor")
 local expectedGroups = {
-    { "Util", { "Sit", "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull", "Ping" } },
+    { "Util", { "Sit", "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull", "Ping",
+        "Campfire", "Sleeping Bag" } },
     { "Spell", { "Spell", "Spell (no toggle)", "Mouseover (friendly)", "Mouseover (hostile)", "Mouseover (any)",
         "Interrupt spell", "Cancel aura", "Pet attack spell", "Cursor spell", "Spell (pet attack)",
         "Spell (pet attack, mouseover)" } },
@@ -595,6 +596,16 @@ for _, case in ipairs({
     assert(account[1].name == case.name and account[1].body == case.body)
     assert(account[1].icon == case.icon, "Pet macro did not receive its default pet-action icon")
     assert(picked == 1 and pickups == priorPickups + 1)
+end
+
+-- Camping presets store fixed item macros and keep the automatic item icon.
+for _, case in ipairs({
+    { "Campfire", "#showtooltip Basic Campfire Kit\n/use [@cursor] Basic Campfire Kit" },
+    { "Sleeping Bag", "#showtooltip Cozy Sleeping Bag\n/use [@player] Cozy Sleeping Bag" },
+}) do
+    SelectPreset(case[1])
+    assert(m_utilsMacroName:GetText() == case[1] and m_utilsMacroBody:GetText() == case[2],
+        case[1] .. " preset preview is wrong")
 end
 
 -- Camera presets only store commands; previewing and creating do not execute them.
