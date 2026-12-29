@@ -160,6 +160,8 @@ end
 function Frame:SetJustifyH(value) self.justify = value end
 function Frame:SetTextHeight(value) self.textHeight = value end
 GetRealZoneText = function() return "Elwynn Forest" end
+function Frame:GetLeft() end
+function Frame:GetBottom() end
 function Frame:GetFont() return self.fontFile or "Fonts\\FRIZQT__.TTF", self.textHeight or 12, self.fontFlags or "" end
 function Frame:SetFont(file, size, flags) self.fontFile, self.textHeight, self.fontFlags = file, size, flags end
 function Frame:SetTextColor(r, g, b, a) self.textColor = { r, g, b, a } end
@@ -174,7 +176,7 @@ for _, name in ipairs({ "RegisterForDrag", "SetBackdropColor",
     "SetBackdropBorderColor", "SetAllPoints", "ClearAllPoints",
     "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetFrameStrata", "SetWordWrap",
     "RegisterForClicks", "SetHighlightTexture", "SetHitRectInsets", "SetMaxBytes",
-    "HighlightText", "SetBackdrop", "SetPushedTextOffset", "SetShadowColor" }) do
+    "HighlightText", "SetBackdrop", "SetPushedTextOffset", "SetShadowColor", "EnableMouseWheel" }) do
     Frame[name] = noop
 end
 

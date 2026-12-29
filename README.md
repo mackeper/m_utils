@@ -28,6 +28,8 @@ m_utils/
     m_addon_extender.lua   <- opt-in extensions for installed addons
     m_gamepad.lua          <- Quick Chat and gamepad, mouse, and keyboard wheels
     QuickChatBar8.lua      <- secure Macro Wheel with its own actions
+    QuickChatQuests.lua    <- the Quests tab of Quick Chat
+    QuickChatQuestMap.lua  <- its Show on map button
     m_macro.lua            <- account/character macro creation
     MacroBuilder.lua       <- gameplay command/condition building blocks
     MacroConsumables.lua   <- managed food/drink/potion selection and updates
@@ -101,10 +103,22 @@ Release needs the game's `GamePadStickAxisButtons` setting, which is on only whi
 override their normal bindings. Action use is designed to work in combat.
 
 Quick Chat opens with `/quickchat`, its binding, or its draggable macro. Use
-Q/E to change tabs, Up/Down to select, Left/Right to page or scroll, Enter to
+Q/E to change tabs, Up/Down to select, Left/Right to page, Enter to
 use, C to change channel, and Escape to close. Mouse buttons and gamepad
 controls also work. **Slots** in settings sets how many entries (4 to 12) are on the wheel
 at a time; the rest go on further pages. Quick Chat consumes keyboard input while open.
+
+The **Quests** tab lists your quest log beside the selected quest's objectives and full text.
+Left/Right on the D-pad or keyboard sorts by zone (your current zone first), progress or level;
+the choice is saved per character. LT/RT or Page Up/Page Down jump between groups, and the right
+stick or mouse wheel scrolls the text. A, R3 or Enter sends the quest link. X sends the link with
+your progress, leaving out objectives that do not fit in one chat message. A mouse click selects
+a quest, and the two buttons send it.
+
+**Show on map** (View on a controller, or M) opens the quest in the game's own quest log, which
+moves the map to it, and selects it there: its marker and area are highlighted, replacing any
+other quest or waypoint you were following. It works only outside combat. The first time the log opens, a quest that is
+not tracked can need a second press; a chat line says so.
 
 ### m_addon_extender
 

@@ -358,56 +358,10 @@ function mod:SetEmoteToken(token, custom)
     end
 end
 
-function mod:RefreshQuestObjectives(quest)
-    local text
-    if not quest then
-        text = self.questNeedsSelection and "Quest changed. Select a quest." or "Select a quest."
-    elseif not C_QuestLog or type(C_QuestLog.GetQuestObjectives) ~= "function" then
-        text = "Objectives unavailable."
-    else
-        local objectives = C_QuestLog.GetQuestObjectives(quest.id)
-        if type(objectives) ~= "table" then
-            self.questDataRequests = self.questDataRequests or {}
-            local state = self.questDataRequests[quest.id]
-            if not state and type(C_QuestLog.RequestLoadQuestByID) == "function" then
-                self.questDataRequests[quest.id] = "pending"
-                C_QuestLog.RequestLoadQuestByID(quest.id)
-                state = "pending"
-            end
-            text = state == "pending" and "Loading objectives..." or "Objectives unavailable."
-        elseif #objectives == 0 then
-            text = "No objectives listed."
-        else
-            local lines = {}
-            for _, objective in ipairs(objectives) do
-                if type(objective) == "table" then
-                    local label = type(objective.text) == "string" and objective.text ~= "" and objective.text
-                        or "Objective"
-                    lines[#lines + 1] = (objective.finished and "[x] " or "[ ] ") .. label
-                end
-            end
-            text = #lines > 0 and table.concat(lines, "\n") or "Objectives unavailable."
-        end
-    end
-    self.questObjectivesText:SetText(text)
-    local textHeight = self.questObjectivesText.GetStringHeight and self.questObjectivesText:GetStringHeight()
-    if type(textHeight) ~= "number" or textHeight <= 0 then
-        textHeight = math.max(select(2, text:gsub("\n", "")) + 1, math.ceil(#text / 60)) * 16
-    end
-    local viewport = self.questObjectivesScroll:GetHeight()
-    self.questObjectivesContent:SetSize(self.questObjectivesContent:GetWidth(), math.max(viewport, textHeight))
-    local questID = quest and quest.id
-    local scroll = self.questObjectivesScroll:GetVerticalScroll()
-    if questID ~= self.objectiveQuestID then scroll = 0 end
-    self.objectiveQuestID = questID
-    self.questObjectivesScroll:SetVerticalScroll(math.max(0,
-        math.min(scroll, self.questObjectivesContent:GetHeight() - viewport)))
-end
-
 function mod:RefreshSelection()
     if not self.buttons then return end
     if self.activeGrid == "quests" then
-        self.display:SetSize(450, 410)
+        self.display:SetSize(820, 570)
         self.display:SetBackdropColor(0.06, 0.05, 0.04, 0.97)
         self.display:SetBackdropBorderColor(0.68, 0.53, 0.30)
         self.wheelBackground:Hide()
@@ -416,47 +370,14 @@ function mod:RefreshSelection()
         self.wheelHighlight:Hide()
         self.wheelCenter:Hide()
         self.wheelDetail:Hide()
-        self.hint:SetText("L1/R1 or Q/E: tab   Y/C: chat\n"
-            .. "D-pad / arrows: select / scroll\nA/R3/Enter: use   B/Esc: close")
-        self.questObjectivesHeading:Show()
-        self.questObjectivesScroll:Show()
-        local count = #self.quests
+        self.hint:SetWidth(780)
+        self.hint:SetText("L1/R1 or Q/E: tab   Y/C: chat   Left/Right: sort   Up/Down: quest   LT/RT or PgUp/PgDn: group\n"
+            .. "Right stick: scroll text   A/R3/Enter: send link   X: send link and progress   View/M: map   B/Esc: close")
         for _, button in ipairs(self.buttons) do button:Hide(); button:UnlockHighlight() end
-        if count == 0 then
-            self.selected, self.questOffset = nil, 0
-        elseif not self.questNeedsSelection then
-            self.selected = math.max(1, math.min(count, self.selected or 1))
-            self.questOffset = math.max(0, math.min(self.questOffset or 0, math.max(0, count - 3)))
-            if self.selected <= self.questOffset then self.questOffset = self.selected - 1 end
-            if self.selected > self.questOffset + 3 then self.questOffset = self.selected - 3 end
-        else
-            self.questOffset = math.max(0, math.min(self.questOffset or 0, math.max(0, count - 3)))
-        end
-        for i, button in ipairs(self.questButtons) do
-            local index = self.questOffset + i
-            button.questIndex = index <= count and index or nil
-            if button.questIndex then
-                local quest = self.quests[index]
-                local text = quest.level and ("[" .. quest.level .. "] " .. quest.title) or quest.title
-                local color = quest.level and GetQuestDifficultyColor and GetQuestDifficultyColor(quest.level)
-                if color then
-                    text = string.format("|cff%02x%02x%02x%s|r",
-                        math.floor(color.r * 255), math.floor(color.g * 255), math.floor(color.b * 255), text)
-                end
-                button:SetText(text)
-                button:Show()
-            else
-                button:Hide()
-            end
-            if index == self.selected then button:LockHighlight() else button:UnlockHighlight() end
-        end
-        self.emptyLabel:SetText(self.questUnavailable and "Quest log unavailable." or "No current quests.")
-        if count == 0 then self.emptyLabel:Show() else self.emptyLabel:Hide() end
-        local quest = self.selected and self.quests[self.selected]
-        self:RefreshQuestObjectives(quest)
-        self.positionLabel:SetText(count > 3 and ((self.selected or 0) .. " / " .. count) or "")
-        if count > 3 then self.previousPage:Show(); self.nextPage:Show()
-        else self.previousPage:Hide(); self.nextPage:Hide() end
+        self.positionLabel:SetText("")
+        self.previousPage:Hide()
+        self.nextPage:Hide()
+        self:RefreshQuestPane()
         return
     end
     self.display:SetSize(560, 650)
@@ -467,13 +388,12 @@ function mod:RefreshSelection()
     self.wheelFooter:Show()
     self.wheelCenter:Show()
     self.wheelDetail:Show()
+    self.questPane:Hide()
+    self.hint:SetWidth(310)
     self.hint:SetText("L1/R1 or Q/E: tab"
         .. (self.activeGrid ~= "console" and self.activeGrid ~= "emotes" and "   Y/C: chat" or "")
         .. "\n" .. (self.db.sendOnRelease ~= false and "Stick: select/release" or "Stick: select")
         .. "   LT/RT: page\nArrows: navigate A/R3/Enter: use B/Esc: close")
-    self.questObjectivesHeading:Hide()
-    self.questObjectivesScroll:Hide()
-    for _, button in ipairs(self.questButtons) do button:Hide(); button:UnlockHighlight() end
     local entries = WheelEntries(self)
     local count, wheelSlots = #entries, self:GetChatWheelSlots()
     if self.shownSlots ~= wheelSlots then
@@ -542,42 +462,6 @@ function mod:RefreshSelection()
         if count > wheelSlots then self.previousPage:Show(); self.nextPage:Show()
         else self.previousPage:Hide(); self.nextPage:Hide() end
     end
-end
-
-function mod:RefreshQuests(preserveSelection)
-    local oldQuest = preserveSelection and self.selected and self.quests and self.quests[self.selected]
-    local needsSelection = preserveSelection and self.questNeedsSelection
-    local quests, seen = {}, {}
-    self.questUnavailable = not (C_QuestLog and type(C_QuestLog.GetNumQuestLogEntries) == "function"
-        and type(C_QuestLog.GetInfo) == "function")
-    if not self.questUnavailable then
-        local count = C_QuestLog.GetNumQuestLogEntries() or 0
-        for i = 1, count do
-            local info = C_QuestLog.GetInfo(i)
-            if info and not info.isHeader and type(info.questID) == "number"
-                and info.questID > 0 and not seen[info.questID] then
-                seen[info.questID] = true
-                quests[#quests + 1] = {
-                    id = info.questID,
-                    title = type(info.title) == "string" and info.title ~= "" and info.title
-                        or ("Quest " .. info.questID),
-                    level = type(info.level) == "number" and info.level > 0 and math.floor(info.level) or nil,
-                }
-            end
-        end
-    end
-    self.quests = quests
-    self.questNeedsSelection = needsSelection or false
-    if oldQuest then
-        self.selected = nil
-        for i, quest in ipairs(quests) do
-            if quest.id == oldQuest.id then self.selected = i; break end
-        end
-        if not self.selected then self.questNeedsSelection = true end
-    elseif not preserveSelection then
-        self.selected, self.questOffset = 1, 0
-    end
-    self:RefreshSelection()
 end
 
 function mod:RefreshPresetEditor(preserveEdit)
@@ -771,20 +655,7 @@ function mod:MoveSelection(dx, dy)
     if not self.enabled or not self.display:IsShown() then return end
     self.stickSelection = nil
     if self.activeGrid == "quests" then
-        if dx ~= 0 and self.selected then
-            local scroll = self.questObjectivesScroll:GetVerticalScroll() + dx * 40
-            local maximum = math.max(0, self.questObjectivesContent:GetHeight() - self.questObjectivesScroll:GetHeight())
-            self.questObjectivesScroll:SetVerticalScroll(math.max(0, math.min(scroll, maximum)))
-            return
-        end
-        if #self.quests == 0 or dy == 0 then return end
-        if self.selected then
-            self.selected = math.max(1, math.min(#self.quests, self.selected + dy))
-        else
-            self.selected = dy > 0 and 1 or #self.quests
-        end
-        self.questNeedsSelection = false
-        self:RefreshSelection()
+        if dy ~= 0 then self:MoveQuestSelection(dy) end
         return
     end
     local count, wheelSlots = #WheelEntries(self), self:GetChatWheelSlots()
@@ -802,9 +673,13 @@ function mod:MoveSelection(dx, dy)
 end
 
 function mod:HandlePadStick(stick, x, y, len)
-    if not self.enabled or not self.display:IsShown() or self.activeGrid == "quests" then return true end
+    if not self.enabled or not self.display:IsShown() then return true end
     if stick == "Camera" then return false end
     if stick ~= "Right" and stick ~= "RightStick" then return true end
+    if self.activeGrid == "quests" then
+        self.questStick = len and len >= 0.3 and y or nil
+        return false
+    end
     local selected
     if len and len >= 0.3 then
         local angle, wheelSlots = atan2(x, y), self:GetChatWheelSlots()
@@ -866,7 +741,7 @@ local function RunActivityAction(self, method)
     return true
 end
 
-function mod:SendSelected()
+function mod:SendSelected(withProgress)
     if not self.enabled or not self.display:IsShown() or not self.selected then return end
     if self.activeGrid == "emotes" then
         local entry = WheelEntries(self)[self.selected]
@@ -900,10 +775,10 @@ function mod:SendSelected()
         local channel = self.channelChosen and self.channel or GetChannel()
         local message, emote
         if self.activeGrid == "quests" then
-            local quest = self.quests[self.selected]
-            message = quest and type(GetQuestLink) == "function" and GetQuestLink(quest.id)
-            if not message or message == "" then
-                self:Print("Quest link is unavailable. Select a current quest and try again.")
+            local problem
+            message, problem = self:GetQuestMessage(self.quests[self.selected], withProgress)
+            if not message then
+                self:Print(problem)
                 self:RefreshQuests(true)
                 return
             end
@@ -927,6 +802,8 @@ function mod:SwitchGrid(direction)
     local grids = { "messages", "emotes", "quests", "console" }
     local index = self.activeGrid == "emotes" and 2 or self.activeGrid == "quests" and 3
         or self.activeGrid == "console" and 4 or 1
+    -- A stick held to scroll quest text must not choose and send an entry on the next wheel.
+    if index == 3 then self.staleWedge = self:GetStickWedge(self:GetChatWheelSlots()) end
     self.activeGrid = grids[((index - 1 + (direction or 1)) % #grids) + 1]
     self.firstRow, self.selected = 0, nil
     self.gridLabel:SetText(self.activeGrid == "emotes" and "Messages | [ Emotes ] | Quests | Console"
@@ -944,12 +821,11 @@ end
 
 function mod:HandlePadButton(button)
     if not self.enabled or not self.display:IsShown() then return true end
+    if self.activeGrid == "quests" and self:HandleQuestPadButton(button) then return false end
     if button == "PADDUP" then self:MoveSelection(0, -1)
     elseif button == "PADDDOWN" then self:MoveSelection(0, 1)
-    elseif button == "PADDLEFT" and self.activeGrid == "quests" then self:MoveSelection(-1, 0)
-    elseif button == "PADDRIGHT" and self.activeGrid == "quests" then self:MoveSelection(1, 0)
-    elseif button == "PADLTRIGGER" and self.activeGrid ~= "quests" then self:MoveSelection(-1, 0)
-    elseif button == "PADRTRIGGER" and self.activeGrid ~= "quests" then self:MoveSelection(1, 0)
+    elseif button == "PADLTRIGGER" then self:MoveSelection(-1, 0)
+    elseif button == "PADRTRIGGER" then self:MoveSelection(1, 0)
     elseif button == "PAD1" or button == "PADRSTICK" then self:SendSelected()
     elseif button == "PAD2" then self.display:Hide()
     elseif button == "PAD4" then self:CycleChannel()
@@ -961,6 +837,7 @@ end
 
 function mod:HandleKeyboard(key)
     if not self.enabled or not self.display:IsShown() then return end
+    if self.activeGrid == "quests" and self:HandleQuestKey(key) then return end
     if key == "UP" then self:MoveSelection(0, -1)
     elseif key == "DOWN" then self:MoveSelection(0, 1)
     elseif key == "LEFT" then self:MoveSelection(-1, 0)
@@ -1021,7 +898,7 @@ end
 function mod:CreateStickControls()
     if self.stickReceiver or InCombatLockdown() then return end
     self.stickReceiver, self.stickBlocker = self:CreateWheelStickReceiver(self.display,
-        function() return self.activeGrid ~= "quests" end,
+        function() return true end,
         function(...) return self:HandlePadStick(...) end)
 end
 
@@ -1050,8 +927,12 @@ function mod:CreateDisplay()
             frame:SetPropagateKeyboardInput(false)
         end
     end
-    frame:SetScript("OnGamePadButtonDown", function(_, button) return self:HandlePadButton(button) end)
+    frame:SetScript("OnGamePadButtonDown", function(_, button)
+        self:CaptureQuickChatKeys()
+        return self:HandlePadButton(button)
+    end)
     frame:SetScript("OnKeyDown", function(_, key)
+        self:CaptureQuickChatKeys()
         if key ~= "ENTER" and key ~= "ESCAPE" then self:HandleKeyboard(key) end
     end)
     frame:SetScript("OnKeyUp", function(_, key)
@@ -1123,25 +1004,6 @@ function mod:CreateDisplay()
     self:EnlargeWheelText(self.emptyLabel)
     self.emptyLabel:SetPoint("TOP", 0, -140)
     self.emptyLabel:SetText("No messages. Add one in m_gamepad settings.")
-    self.questObjectivesHeading = frame:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    self:EnlargeWheelText(self.questObjectivesHeading)
-    self.questObjectivesHeading:SetPoint("TOPLEFT", 25, -220)
-    self.questObjectivesHeading:SetText("Objectives (D-pad / Left / Right to scroll)")
-    self.questObjectivesScroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-    self.questObjectivesScroll:SetPoint("TOPLEFT", 25, -242)
-    self.questObjectivesScroll:SetSize(385, 100)
-    self.questObjectivesContent = CreateFrame("Frame", nil, self.questObjectivesScroll)
-    self.questObjectivesContent:SetSize(385, 100)
-    self.questObjectivesScroll:SetScrollChild(self.questObjectivesContent)
-    self.questObjectivesText = self.questObjectivesContent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    self:EnlargeWheelText(self.questObjectivesText)
-    self.questObjectivesText:SetPoint("TOPLEFT", 0, 0)
-    self.questObjectivesText:SetWidth(385)
-    self.questObjectivesText:SetJustifyH("LEFT")
-    self.questObjectivesText:SetWordWrap(true)
-    if self.questObjectivesText.SetNonSpaceWrap then self.questObjectivesText:SetNonSpaceWrap(true) end
-    self.questObjectivesHeading:Hide()
-    self.questObjectivesScroll:Hide()
     self.positionLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     self:EnlargeWheelText(self.positionLabel)
     self.positionLabel:SetPoint("BOTTOM", 0, 52)
@@ -1150,14 +1012,14 @@ function mod:CreateDisplay()
     self.previousPage:SetPoint("BOTTOMLEFT", 20, 12)
     self.previousPage:SetText("<")
     self.previousPage:SetScript("OnClick", function()
-        if self.activeGrid == "quests" then self:MoveSelection(0, -3) else self:MoveSelection(-1, 0) end
+        self:MoveSelection(-1, 0)
     end)
     self.nextPage = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     self.nextPage:SetSize(42, 24)
     self.nextPage:SetPoint("BOTTOMRIGHT", -20, 12)
     self.nextPage:SetText(">")
     self.nextPage:SetScript("OnClick", function()
-        if self.activeGrid == "quests" then self:MoveSelection(0, 3) else self:MoveSelection(1, 0) end
+        self:MoveSelection(1, 0)
     end)
     self.buttons = {}
     for i = 1, maxSlots do
@@ -1175,32 +1037,7 @@ function mod:CreateDisplay()
         end)
         self.buttons[i] = button
     end
-    self.questButtons = {}
-    for i = 1, 3 do
-        local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-        button:SetSize(400, 36)
-        button:SetPoint("TOPLEFT", 25, -82 - (i - 1) * 44)
-        if button.GetFontString then
-            local label = button:GetFontString()
-            if label then
-                self:EnlargeWheelText(label)
-                label:SetWidth(388)
-                if label.SetMaxLines then label:SetMaxLines(1) end
-            end
-        end
-        button:SetScript("OnClick", function(clicked)
-            if not clicked.questIndex then return end
-            self.selected, self.questNeedsSelection = clicked.questIndex, false
-            self:SendSelected()
-        end)
-        button:SetScript("OnEnter", function(hovered)
-            if not hovered.questIndex or not self.enabled or not self.display:IsShown() then return end
-            self.selected, self.questNeedsSelection = hovered.questIndex, false
-            self:RefreshSelection()
-        end)
-        button:Hide()
-        self.questButtons[i] = button
-    end
+    self:CreateQuestPane(frame)
     self.display = frame
 end
 
@@ -1295,16 +1132,18 @@ function mod:OnEnable()
         self:CreateStickControls()
         if self.display:IsShown() then self:RefreshSelection() end
     end)
+    -- This fires just before the client locks secure buttons and bindings.
+    self:RegisterEvent("PLAYER_REGEN_DISABLED", function(self)
+        self:CaptureQuickChatKeys()
+        self:ClearQuestMapAction()
+    end)
     self:RegisterEvent("QUEST_LOG_UPDATE", function(self)
         if self.display:IsShown() and self.activeGrid == "quests" then self:RefreshQuests(true) end
     end)
     self:RegisterEvent("QUEST_DATA_LOAD_RESULT", function(self, _, questID, success)
         if self.questDataRequests and self.questDataRequests[questID] == "pending" then
             self.questDataRequests[questID] = success and "loaded" or "failed"
-            local quest = self.selected and self.quests and self.quests[self.selected]
-            if self.display:IsShown() and self.activeGrid == "quests" and quest and quest.id == questID then
-                self:RefreshQuestObjectives(quest)
-            end
+            if self.display:IsShown() and self.activeGrid == "quests" then self:RefreshQuests(true) end
         end
     end)
 end
@@ -1312,6 +1151,7 @@ end
 function mod:OnDisable()
     self:DisableBar8Prototype()
     if self.display then self.display:Hide() end
+    self:ClearQuestMapAction()
 end
 
 function mod:GetConfigStatus()
@@ -1520,6 +1360,7 @@ function mod:BuildConfigUI(parent, offset)
         .. "For direct gamepad access, assign Open Quick Chat in WoW's key bindings under m_utils Gamepad. "
         .. "To open a Macro Wheel, drag its icon to a gamepad action slot or bind Open Macro Wheel (2, 3 or 4). "
         .. "L1 and R1 switch between messages, emotes, quests and local actions. LT and RT change wheel pages. "
+        .. "In Quests, Left and Right change the sort, LT and RT jump between groups, the right stick scrolls the quest text, X sends the link with your progress, and View or M shows the quest on the map outside combat. "
         .. "Tilt the right stick to select. Release it to use messages, emotes, local actions and Macro Wheel actions when enabled; "
         .. "saving a view always requires A or R3. A or R3 also uses other selections. "
         .. "B cancels, and Y cycles chat destinations for messages and quest links. You can also click a choice.\n\n"

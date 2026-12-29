@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quick Chat quest layouts</title>
+<style>
+:root{color-scheme:dark;--gold:#ffd100;--edge:#ae874d;--ink:#f3e9d2;--dim:#b9ab8d;--row:#2a241b;--sel:#5a4422}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#191612;color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:inherit;cursor:pointer}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+header,#notes{max-width:1132px;margin:auto;padding:20px 16px}
+h1{font:400 32px/1.1 Georgia,serif;margin:0 0 14px}
+.pick{display:flex;flex-wrap:wrap;gap:6px}
+.pick button{min-height:44px;padding:0 16px;background:#2c261e;border-radius:4px}
+.pick button:hover{background:#3b3327}
+.pick [aria-pressed=true]{background:var(--ink);color:#191612}
+#why{margin:14px 0 0;max-width:75ch}
+#wrap{overflow-x:auto}#fit{position:relative;margin:auto;overflow:hidden}
+#stage{position:absolute;left:0;top:0;width:1100px;height:720px;transform-origin:0 0;overflow:hidden;font:15px/1.3 "Friz Quadrata TT",Georgia,serif;
+ background:linear-gradient(#5d7c96 0,#c9b184 43%,#8d7a3f 43.2%,#4e4a26 100%)}
+#stage:before,#stage:after{content:"";position:absolute;pointer-events:none}
+#stage:before{left:-80px;top:215px;width:760px;height:180px;border-radius:50%;background:#7f7340}
+#stage:after{right:-120px;top:240px;width:820px;height:200px;border-radius:50%;background:#746a37}
+.win{position:absolute;z-index:2;background:#0f0d0af7;border:2px solid var(--edge);border-radius:6px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 0 0 1px #000,0 12px 30px #0008}
+.tabs{display:flex;align-items:center;gap:4px;font-size:15px}
+.tabs span{flex:1;text-align:center;padding:6px 2px;color:var(--dim)}
+.tabs .on{color:var(--gold);border-bottom:2px solid var(--gold)}
+kbd{font:600 12px/1 system-ui;color:#fff;background:#443a2a;border:1px solid #7b6846;border-radius:4px;padding:4px 6px;white-space:nowrap}
+.sort{display:flex;align-items:center;gap:8px}
+.sort>div{display:flex;flex:1;gap:3px}
+.sort button{flex:1;text-align:center;padding:6px 4px;border-radius:3px;background:var(--row);color:var(--dim);font-size:14px;white-space:nowrap}
+.sort button:hover{color:#fff}.sort .on{background:var(--sel);color:var(--gold)}
+.stepper button{flex:none;width:34px}.stepper b{flex:1;text-align:center;font-weight:400;color:var(--gold);padding:5px;background:var(--row)}
+.list{flex:1;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#7b6846 #1b1712;position:relative;padding-right:4px}
+h3{margin:9px 2px 4px;font:inherit;font-size:14px;color:var(--gold);display:flex;justify-content:space-between}
+.list h3:first-child{margin-top:0}h3 small{font-size:13px;color:var(--dim)}
+.q{display:block;width:100%;background:var(--row);border-radius:3px;margin-bottom:3px;padding:7px 10px}
+.q:hover{background:#3a3123}.q.on{background:var(--sel);box-shadow:inset 0 0 0 1px var(--gold)}
+.top{display:flex;align-items:center;gap:10px}
+.top>b{flex:1;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{flex:none;font-size:13px;color:var(--dim)}.meta.done{color:#7fe07f}
+.bar{flex:none;width:56px;height:6px;background:#0008;border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;background:#d8a63c}.bar.done i{background:#4fbf4f}
+ul{margin:7px 0 2px;padding:0;list-style:none;font-size:14px;color:var(--ink)}
+li{display:flex;justify-content:space-between;gap:12px;padding:2px 0}li.done{color:#7fe07f}
+.foot{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:13px;color:var(--dim)}
+.to{color:var(--ink);font-size:14px}.to b{font-weight:400;color:#aaaaff}
+.panes{flex:1;display:grid;grid-template:minmax(0,1fr)/1fr 1.1fr;gap:14px;min-height:0}
+.detail{background:#1c1812;border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.detail h2{margin:0;font:inherit;font-size:21px;line-height:1.15}.detail p{margin:0;color:var(--dim);font-size:14px}
+.detail .txt{flex:1;overflow-y:auto;padding-right:8px;scrollbar-width:thin;scrollbar-color:#7b6846 #1b1712;border-top:1px solid #4a3d28;padding-top:8px}
+.detail .txt p{color:var(--ink);font-size:15px;line-height:1.4;margin-bottom:10px}
+.acts{display:grid;gap:4px}.acts button{display:flex;align-items:center;gap:10px;padding:8px 10px;background:var(--sel);border-radius:3px}.acts button:hover{background:#74592d}
+.acts small{display:block;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
+.chat{position:absolute;z-index:1;left:16px;bottom:10px;width:640px;font-size:14px;color:#aaaaff;text-shadow:1px 1px 1px #000}.chat p{margin:2px 0}
+#wheel{position:absolute;z-index:2;left:230px;top:54px;width:640px;height:640px}
+#wheel svg{position:absolute;inset:0}
+.w{cursor:pointer;fill:#17130ef2;stroke:var(--edge);stroke-width:1.5}.w:hover{fill:#2e261a}.w.on{fill:#5a4422;stroke:var(--gold)}
+.lab{position:absolute;width:112px;transform:translate(-50%,-50%);text-align:center;font-size:14px;line-height:1.1;pointer-events:none;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.cen{position:absolute;left:215px;top:210px;width:210px;height:220px;display:flex;flex-direction:column;justify-content:center;text-align:center;pointer-events:none;font-size:14px}
+.cen b{font-weight:400;font-size:17px;line-height:1.1}.cen ul{font-size:13px}.cen li{justify-content:center;gap:6px;line-height:1.15}
+.strip{position:absolute;z-index:3;left:230px;width:640px;top:8px;background:#0f0d0af2;border:1px solid var(--edge);border-radius:4px;padding:5px 10px}
+.legend span{line-height:24px}.legend{position:absolute;z-index:3;right:12px;bottom:12px;width:206px;background:#0f0d0ae6;border-radius:4px;padding:10px;flex-direction:column;align-items:flex-start}
+.empty{color:var(--dim)}
+#notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px 40px}
+#notes h2{font:400 21px/1.2 Georgia,serif;margin:12px 0 6px}#notes p,#notes dl{margin:0}#notes dt{color:var(--gold);margin-top:6px}#notes dd{margin:0}
+</style>
+</head>
+<body>
+<header>
+<h1>Quick Chat quest layouts</h1>
+<div class="pick" id="pick"></div>
+<p id="why"></p>
+</header>
+<div id="wrap"><div id="fit"><div id="stage"></div></div></div>
+<section id="notes">
+<div><h2>Try it</h2><p>Up and Down select. Left and Right change the sort. Page Up and Page Down jump a group or page. Enter sends the link, X sends link and progress in Two panes, and C changes chat. The mouse works too. Quests are samples for a level 18 character in Westfall; levels and counts are illustrative.</p></div>
+<div><h2>Sort orders</h2><dl>
+<dt>Zone</dt><dd>The zone you are in first, then the rest A to Z.</dd>
+<dt>Progress</dt><dd>Ready to hand in, then closest to done.</dd>
+<dt>Level</dt><dd>Hardest first, grouped by difficulty colour.</dd>
+<dt>Party</dt><dd>Quests the most party members share first.</dd>
+<dt>Recent</dt><dd>The last quest to make progress first.</dd></dl></div>
+<div><h2>What each sort needs</h2><p>Zone, Progress and Level can use quest log headers, objective counts and quest levels. Recent needs the addon to remember when each quest last changed. Party depends on a quest-sharing check that has to be tested in the Forever client first; hide the option when solo.</p></div>
+</section>
+<script>
+{
+// title, level, zone, party members who have it (of 4), minutes since progress, objectives [text, have, need]
+const RAW=[
+['The Defias Brotherhood',18,'Westfall',4,12,[['Return to Gryan Stoutmantle',1,1]]],
+['Red Leather Bandanas',15,'Westfall',2,3,[['Red Leather Bandana',11,15]]],
+['Patrolling Westfall',14,'Westfall',1,25,[['Gnoll Paw',8,8]]],
+['The Coast Isn\'t Clear',19,'Westfall',0,190,[['Murloc Coastrunner slain',2,7],['Murloc Warrior slain',0,7]]],
+['Keeper of the Flame',16,'Westfall',0,400,[['Flask of Oil',1,5]]],
+['Red Silk Bandanas',17,'The Deadmines',4,1,[['Red Silk Bandana',6,10]]],
+['Collecting Memories',18,'The Deadmines',3,8,[['Miners\' Union Card',3,4]]],
+['Oh Brother...',20,'The Deadmines',3,900,[['Thistlenettle\'s Badge',0,1]]],
+['Underground Assault',20,'The Deadmines',2,900,[['Gnoam Sprecklesprocket',0,1]]],
+['Selling Fish',21,'Redridge Mountains',1,300,[['Murloc Fin',7,10]]],
+['Solomon\'s Law',23,'Redridge Mountains',0,900,[['Shadowhide Pendant',0,10]]],
+['Wanted: Lieutenant Fangore',26,'Redridge Mountains',0,900,[['Fangore\'s Paw',0,1]]],
+['The Night Watch',24,'Duskwood',1,600,[['Skeletal Warrior slain',3,8],['Skeletal Mage slain',0,6]]],
+['A Free Lunch',11,'Elwynn Forest',0,900,[['Speak to Guard Parker',0,1]]]
+];
+// Written for this mock-up, in quest order; the addon would show the game's own text.
+const T=[
+'You have what we needed. The trail leads where I feared it would, and it is time the Marshal heard it from you.\n\nGo back to the tower on Sentinel Hill and find Gryan Stoutmantle. Tell him everything, and leave out nothing about who is giving the orders.\n\nIf we are right, the thieves in the fields are only the smallest part of this. Someone is paying them, feeding them and hiding them, and the farms will not be safe until we know where they sleep.\n\nKeep to the road. They will know your face by now.',
+'Every thief on these farms wears the same strip of red leather. Bring me enough of them and I can show Stormwind how many we are facing.',
+'The gnolls are getting bolder. Thin them out and bring back their paws as proof.',
+'The murlocs have taken the shoreline and the boats cannot land. Clear them from the coast so the crews can work again.',
+'The lighthouse has gone dark, and ships are being lost because of it. Bring me oil and I will light the flame again.',
+'The ones in the mines wear silk, not leather. They answer to somebody important.\n\nGo in with friends, take the bandanas from them and bring them to me.',
+'Good people died when the mine was taken. Their union cards are still down there. Bring them back so their families have something to keep.',
+'My brother was a foreman in that mine. If you find his badge, please bring it home.',
+'There is a machine in the mine with a part I need. Its owner will not hand it over politely.',
+'The lake is full of murlocs, and murloc fins sell well. Bring me some and we both profit.',
+'The gnolls in the hills wear pendants of rank. Collect them and their packs will fall apart.',
+'By order of the magistrate, Lieutenant Fangore is to be stopped. Bring his paw as proof.',
+'The dead are walking out of the cemetery. The Watch cannot hold the road alone. Put them back in the ground.',
+'My friend is on guard duty and has not eaten all day. Take this lunch to him, would you?'];
+const Q=RAW.map(([t,l,z,p,m,o],id)=>({id,t,l,z,p,m,o,f:o.reduce((a,x)=>a+x[1]/x[2],0)/o.length}));
+const D=[['Too hard','#ff4040'],['Hard','#ff9040'],['Right level','#ffff40'],['Easy','#50c850'],['Trivial','#a0a0a0']];
+const dif=l=>{const d=l-18;return d>=5?0:d>=3?1:d>=-2?2:d>=-6?3:4};
+const S={
+Zone:[q=>q.z,(a,b)=>(b.z==='Westfall')-(a.z==='Westfall')||a.z.localeCompare(b.z)||a.l-b.l],
+Progress:[q=>q.f===1?'Ready to hand in':q.f?'In progress':'Not started',(a,b)=>b.f-a.f||a.l-b.l],
+Level:[q=>D[dif(q.l)][0],(a,b)=>b.l-a.l],
+Party:[q=>q.p===4?'Everyone has it':q.p?'Some of the party':'Only you',(a,b)=>b.p-a.p||a.l-b.l],
+Recent:[q=>q.m<60?'In the last hour':'Earlier',(a,b)=>a.m-b.m]};
+const V={
+'Expanding list':'My pick. Shows most of the log at once, and only the selected quest opens to show its objectives. One narrow column suits the D-pad. With a mouse, the first click opens a quest and the second sends it, so rows never move under the pointer.',
+'Two panes':'List on the left, the full quest text on the right. A sends the link; X sends the link with your progress, and each button previews its message. The right stick scrolls long text. With a mouse, click a quest to select it and use the buttons to send. It covers the most screen and is the largest change in window size between tabs.',
+'Quest wheel':'Works like the other tabs: aim with the right stick, release to send. It is the quickest layout, and page one holds the 12 quests your sort ranks highest. Long names are cut in the slots, so the full name and objectives show in the centre.',
+'Side tracker':'A slim panel that leaves the game in view. It shows one group at a time with every objective open, and LT and RT change group. Good for reading, but finding a quest in another group takes more presses.',
+'Current':'What the addon does today, for comparison: three quests in quest log order, no zones, and objectives for the selected quest only.'};
+const names=Object.keys(V),sorts=Object.keys(S),chans=['Party','Say','Whisper: Target'];
+let v=names[0],sort='Zone',sel=0,chan=0,log=['[Party] Anna: which one next?'];
+const $=s=>document.querySelector(s),slug=s=>s.toLowerCase().replace(/ /g,'-');
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const ordered=()=>v==='Current'?Q:[...Q].sort(S[sort][1]);
+const groups=()=>{const g=[];for(const q of ordered()){const n=S[sort][0](q);if(!g.length||g.at(-1)[0]!==n)g.push([n,[]]);g.at(-1)[1].push(q)}return g};
+const name=q=>`<b style="color:${D[dif(q.l)][1]}">[${q.l}] ${esc(q.t)}</b>`;
+const objs=q=>`<ul>${q.o.map(([t,h,n])=>`<li class="${h>=n?'done':''}"><span>${esc(t)}</span><span>${n>1?h+'/'+n:h>=n?'Done':''}</span></li>`).join('')}</ul>`;
+// The right-hand fact follows the sort, so the order explains itself.
+const fact=q=>sort==='Party'?`<span class="meta">${q.p} of 4</span>`:sort==='Recent'?`<span class="meta">${q.m<60?q.m+' min ago':q.m<900?Math.floor(q.m/60)+' h ago':'No change'}</span>`
+ :q.f===1?'<span class="meta done">Ready</span>':`<span class="bar"><i style="width:${q.f*100}%"></i></span>`;
+const row=(q,open)=>`<button class="q ${q.id===sel?'on':''}" data-q="${q.id}"><span class="top">${name(q)}${fact(q)}</span>${open?objs(q):''}</button>`;
+const list=open=>`<div class="list">${groups().map(([n,a])=>`<h3>${n}<small>${a.length}</small></h3>${a.map(q=>row(q,open&&q.id===sel)).join('')}`).join('')}</div>`;
+const tabs='<div class="tabs"><kbd>L1</kbd><span>Messages</span><span>Emotes</span><span class="on">Quests</span><span>Console</span><kbd>R1</kbd></div>';
+const chips=()=>`<div class="sort"><kbd>◀</kbd><div>${sorts.map(s=>`<button data-s="${s}" class="${s===sort?'on':''}">${s}</button>`).join('')}</div><kbd>▶</kbd></div>`;
+const foot=jump=>`<div class="foot"><span class="to">To: <b>${chans[chan]}</b></span><span><kbd>A</kbd> Send link</span><span><kbd>Y</kbd> Chat</span>${jump?`<span><kbd>LT</kbd> <kbd>RT</kbd> ${jump}</span>`:''}<span><kbd>B</kbd> Close</span></div>`;
+const win=(css,html)=>`<div class="win" style="${css}">${html}</div>`;
+const pol=(r,a)=>[320+r*Math.sin(a),320-r*Math.cos(a)];
+const seg=(r,R,a,b)=>{const p=[pol(R,a),pol(R,b),pol(r,b),pol(r,a)].map(x=>x.map(n=>n.toFixed(1)).join(' '));return`M${p[0]}A${R} ${R} 0 0 1 ${p[1]}L${p[2]}A${r} ${r} 0 0 0 ${p[3]}Z`};
+const draw={
+'Expanding list':()=>win('left:315px;top:36px;width:470px;height:640px',tabs+chips()+list(true)+foot('Next group')),
+'Two panes':()=>{const q=Q[sel];return win('left:110px;top:12px;width:880px;height:596px',tabs+chips()+`<div class="panes">${list(false)}<div class="detail"><h2>${name(q)}</h2><p>${q.z}</p>${objs(q)}<div class="txt" tabindex="0" aria-label="Quest text">${T[sel].split('\n\n').map(x=>`<p>${esc(x)}</p>`).join('')}</div><div class="acts"><button data-send="0"><kbd>A</kbd><span>Send link<small>[${esc(q.t)}]</small></span></button><button data-send="1"><kbd>X</kbd><span>Send link and progress<small>${esc(msg(q,1))}</small></span></button></div></div></div>`+`<div class="foot"><span class="to">To: <b>${chans[chan]}</b></span><span><kbd>Y</kbd> Chat</span><span><kbd>LT</kbd> <kbd>RT</kbd> Next group</span><span><kbd>RS</kbd> Scroll text</span><span><kbd>B</kbd> Close</span></div>`)},
+'Quest wheel':()=>{const o=ordered(),i=o.findIndex(q=>q.id===sel),pg=Math.floor(i/12),a=o.slice(pg*12,pg*12+12),w=Math.PI/6,q=Q[sel];
+ return`<div class="strip">${chips()}</div><div id="wheel"><svg viewBox="0 0 640 640"><circle cx="320" cy="320" r="128" fill="#0f0d0af5" stroke="#ae874d"/>${Array.from({length:12},(_,k)=>{const x=a[k],s=(k-.5)*w;return`<path class="w ${x&&x.id===sel?'on':''}" ${x?`data-q="${x.id}"`:'style="opacity:.55;pointer-events:none"'} d="${seg(134,312,s+.008,s+w-.008)}"/>${x&&x.f?`<path pointer-events="none" fill="${x.f===1?'#4fbf4f':'#d8a63c'}" d="${seg(302,309,s+.03,s+.03+(w-.06)*x.f)}"/>`:''}`}).join('')}</svg>${a.map((x,k)=>{const[l,t]=pol(234,k*w);return`<span class="lab" style="left:${l}px;top:${t}px;color:${D[dif(x.l)][1]}">${esc(x.t)}</span>`}).join('')}<div class="cen"><small style="color:var(--dim)">${S[sort][0](q)}</small>${name(q)}${objs(q)}<small>Page ${pg+1} of ${Math.ceil(o.length/12)}</small></div></div><div class="foot legend"><span class="to">To: <b>${chans[chan]}</b></span><span><kbd>RS</kbd> Aim, release to send</span><span><kbd>LT</kbd> <kbd>RT</kbd> Page</span><span><kbd>Y</kbd> Chat <kbd>B</kbd> Close</span><span><kbd>L1</kbd> <kbd>R1</kbd> Tab</span></div>`},
+'Side tracker':()=>{const g=groups(),i=g.findIndex(x=>x[1].some(q=>q.id===sel)),[n,a]=g[i];return win('right:14px;top:60px;width:350px;max-height:600px;background:#0f0d0ae0',tabs+`<div class="sort stepper"><button data-step="-1" aria-label="Previous sort"><kbd>◀</kbd></button><b>By ${sort.toLowerCase()}</b><button data-step="1" aria-label="Next sort"><kbd>▶</kbd></button></div><h3 style="margin:0">${n}<small>Group ${i+1} of ${g.length}</small></h3><div class="list">${a.map(q=>row(q,true)).join('')}</div>`+foot('Group'))},
+'Current':()=>{const o=Math.max(0,Math.min(Q.length-3,sel-1));return win('left:325px;top:150px;width:450px;height:410px','<div style="text-align:center;color:var(--gold)">Quick Chat<br>Messages | Emotes | [ Quests ] | Console</div>'+Q.slice(o,o+3).map(q=>`<button class="q ${q.id===sel?'on':''}" style="margin:0;text-align:center" data-q="${q.id}">${name(q)}</button>`).join('')+`<h3 style="margin:0">Objectives (D-pad / Left / Right to scroll)</h3><div class="list">${Q[sel].o.map(([t,h,n])=>`[${h>=n?'x':' '}] ${esc(t)}: ${h}/${n}`).join('<br>')}</div><div class="foot" style="justify-content:center;text-align:center">L1/R1 or Q/E: tab &nbsp; Y/C: chat<br>A/R3/Enter: use &nbsp; B/Esc: close</div>`)}
+};
+// Chat messages stop at 255 bytes; drop whole objectives that do not fit.
+const msg=(q,prog)=>{let m=`[${q.t}]`;if(!prog)return m;if(q.f===1)return m+' Ready to hand in';
+ q.o.forEach(([t,h,n],i)=>{const x=(i?', ':' ')+(n>1?`${t}: ${h}/${n}`:t+(h>=n?': done':': not done'));if((m+x).length<=255)m+=x});return m};
+let last='';
+function render(){
+ const old=$('.list')?.scrollTop||0,key=v+sort,keep=key===last;last=key;
+ $('#pick').innerHTML=names.map(n=>`<button aria-pressed="${n===v}" data-v="${n}">${n}</button>`).join('');
+ $('#why').textContent=V[v];
+ $('#stage').innerHTML=draw[v]()+`<div class="chat">${log.slice(-4).map(l=>`<p>${esc(l)}</p>`).join('')}</div>`;
+ const l=$('.list'),on=l?.querySelector('.on');
+ if(l&&on){l.scrollTop=keep?old:0;const t=on.offsetTop,b=t+on.offsetHeight;
+  if(t-30<l.scrollTop)l.scrollTop=t-30;else if(b>l.scrollTop+l.clientHeight)l.scrollTop=b-l.clientHeight+4}
+}
+const send=prog=>{log.push(`[${chans[chan]}] You: ${msg(Q[sel],prog)}`);render()};
+const step=d=>{if(v==='Current')return;sort=sorts[(sorts.indexOf(sort)+d+sorts.length)%sorts.length];sel=ordered()[0].id;render()};
+const move=d=>{const o=ordered(),i=o.findIndex(q=>q.id===sel);sel=o[Math.max(0,Math.min(o.length-1,i+d))].id;render()};
+const jump=d=>{
+ if(v==='Current')return move(3*d);
+ const o=ordered(),g=v==='Quest wheel'?[o.slice(0,12),o.slice(12)]:groups().map(x=>x[1]),i=g.findIndex(a=>a.some(q=>q.id===sel));
+ sel=g[Math.max(0,Math.min(g.length-1,i+d))][0].id;render()};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-v],[data-s],[data-q],[data-step],[data-send]');if(!b)return;const d=b.dataset;
+ if(d.v){v=d.v;history.replaceState(null,'','#'+slug(v));render();$('#pick [aria-pressed=true]').focus()}
+ else if(d.s){sort=d.s;sel=ordered()[0].id;render()}
+ else if(d.send)send(+d.send);
+ else if(d.step)step(+d.step);
+ else{const same=+d.q===sel;sel=+d.q;v==='Two panes'||v==='Expanding list'&&!same?render():send()}});
+$('#stage').addEventListener('pointermove',e=>{if(v==='Expanding list'||v==='Two panes'||!(e.movementX||e.movementY))return;const b=e.target.closest('[data-q]');if(b&&+b.dataset.q!==sel){sel=+b.dataset.q;render()}});
+document.addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.metaKey||e.altKey)return;
+ const k={ArrowUp:()=>move(-1),ArrowDown:()=>move(1),ArrowLeft:()=>step(-1),ArrowRight:()=>step(1),PageUp:()=>jump(-1),PageDown:()=>jump(1),x:()=>v==='Two panes'&&send(1),c:()=>{chan=(chan+1)%3;render()}}[e.key]
+  ||(e.key==='Enter'&&!e.target.closest('#pick')?()=>send(e.target.closest('[data-send="1"]')?1:0):null);
+ if(k){e.preventDefault();k()}});
+const fit=()=>{const s=Math.max(.6,Math.min(1,$('#wrap').clientWidth/1100));$('#fit').style.cssText=`width:${1100*s}px;height:${720*s}px`;$('#stage').style.transform=`scale(${s})`};
+addEventListener('resize',fit);
+const route=()=>{const n=names.find(n=>slug(n)===location.hash.slice(1));if(n){v=n;render()}};
+addEventListener('hashchange',route);fit();render();route();
+}
+</script>
+</body>
+</html>

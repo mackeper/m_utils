@@ -26,7 +26,7 @@ local saved = {
     questUnavailable = mod.questUnavailable,
     questNeedsSelection = mod.questNeedsSelection,
     questOffset = mod.questOffset,
-    objectiveQuestID = mod.objectiveQuestID,
+    shownQuestID = mod.shownQuestID,
     questDataRequests = mod.questDataRequests,
 }
 
@@ -68,10 +68,11 @@ local ok, err = pcall(function()
         end
         return lines
     end
-    local function AssertHint(context)
-        assert(mod.hint:GetWidth() == 310,
+    local function AssertHint(context, width)
+        width = width or 310
+        assert(mod.hint:GetWidth() == width,
             "Quick Chat " .. context .. " hint width is " .. tostring(mod.hint:GetWidth())
-                .. ", expected 310")
+                .. ", expected " .. width)
         local lines = HintLines(mod.hint)
         assert(lines <= 3,
             "Quick Chat " .. context .. " hint wraps to " .. tostring(lines) .. " lines, expected at most 3")
@@ -139,7 +140,7 @@ local ok, err = pcall(function()
     assert(not mod.channelButton:IsShown(), "Channel button stayed visible on Emotes")
     KeyDown("E")
     assert(mod.activeGrid == "quests" and mod.selected == nil, "E did not switch to Quests")
-    AssertHint("Quests")
+    AssertHint("Quests", 780)
     assert(mod.channelButton:IsShown(), "Channel button is hidden on Quests")
     KeyDown("E")
     assert(mod.activeGrid == "console" and mod.selected == nil, "E did not switch to Console")
@@ -234,7 +235,7 @@ mod.quests = saved.quests
 mod.questUnavailable = saved.questUnavailable
 mod.questNeedsSelection = saved.questNeedsSelection
 mod.questOffset = saved.questOffset
-mod.objectiveQuestID = saved.objectiveQuestID
+mod.shownQuestID = saved.shownQuestID
 mod.questDataRequests = saved.questDataRequests
 IsInRaid, IsInGroup = saved.IsInRaid, saved.IsInGroup
 UnitExists = saved.UnitExists

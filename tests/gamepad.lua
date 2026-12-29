@@ -1343,207 +1343,364 @@ local function RunEditableEmotes()
     if not ok then error(err, 0) end
 end
 
-local function RunQuestList()
-    local oldQuestLog, oldGetQuestLink = C_QuestLog, GetQuestLink
-    local oldGetQuestDifficultyColor = GetQuestDifficultyColor
-    local oldPresets = mod.db.presets
-    local entries = {
-        { isHeader = true, title = "Collapsed zone", isCollapsed = true },
-        { questID = 101, title = "First quest", level = 12 },
-        { questID = 202, title = "Hidden quest", isHidden = true, level = 17 },
-        { questID = 303, title = "Third quest", level = 0 },
-        { questID = 404, title = "Fourth quest" },
-        { questID = 505, title = "Fifth quest" },
-    }
-    local links = {}
-    local requested = {}
-    local objectives = {
-        [101] = {
-            { text = "Wolves slain: 2/8", finished = false },
-            { text = "Report to the captain", finished = true },
-        },
-        [303] = {},
-        [404] = {},
-    }
-    for i = 1, 9 do
-        objectives[404][i] = { text = "Objective " .. i .. ": 0/1", finished = false }
+local function RunQuestMap()
+    local names = { "C_QuestLog", "C_Timer", "InCombatLockdown", "QuestLogMicroButton", "QuestMapFrame", "QuestScrollFrame",
+        "QuestObjectiveTracker", "C_SuperTrack" }
+    local saved, focused = {}, {}
+    for _, name in ipairs(names) do saved[name] = _G[name] end
+    local combat, timers, printed = false, {}, {}
+    local oldPrint = mod.Print
+    local function Button(fields)
+        local button = CreateFrame("Button", nil, UIParent)
+        button.Click = function() end
+        for key, value in pairs(fields or {}) do button[key] = value end
+        return button
     end
-    for _, info in ipairs(entries) do
-        if info.questID then links[info.questID] = "|Hquest:" .. info.questID .. "|h[" .. info.title .. "]|h" end
+    local function Press(key)
+        mod.display.scripts.OnKeyDown(mod.display, key)
+        assert(mod.display.propagateKeyboard == true, "The map key did not reach the binding")
+        mod.questMapOpen.scripts.PreClick(mod.questMapOpen)
+        mod.questMapOpen.scripts.PostClick(mod.questMapOpen)
+    end
+    local function OpenQuests()
+        mod:ToggleQuickChat()
+        mod:HandlePadButton("PADLSHOULDER")
+        mod:HandlePadButton("PADLSHOULDER")
+        assert(mod.activeGrid == "quests")
+    end
+    InCombatLockdown = function() return combat end
+    C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+    local infos = { { isHeader = true, title = "Westfall", isCollapsed = true }, { questID = 11, title = "One" },
+        { questID = 22, title = "Two" } }
+    C_QuestLog = {
+        GetNumQuestLogEntries = function() return #infos end,
+        GetInfo = function(index) return infos[index] end,
+        GetLogIndexForQuestID = function(id) return id == 11 and 2 or 3 end,
+        GetQuestObjectives = function() return {} end,
+        SetSelectedQuest = function() error("The game's quest log was changed from addon code") end,
+    }
+    C_QuestLog.AddQuestWatch = function() error("The game's quest tracker was changed from addon code") end
+    C_SuperTrack = { SetSuperTrackedQuestID = function(id) focused[#focused + 1] = id end }
+    local back, details = Button(), Button()
+    details.BackFrame = { BackButton = back }
+    details:Hide()
+    QuestMapFrame = Button({ DetailsFrame = details })
+    QuestMapFrame:Hide()
+    QuestLogMicroButton = Button()
+    local children = {}
+    QuestScrollFrame = { Contents = { GetChildren = function() return (table.unpack or unpack)(children) end } }
+    QuestObjectiveTracker = { usedBlocks = {} }
+    local ok, err = pcall(function()
+        assert(addon:EnableModule("m_gamepad", true))
+        mod.Print = function(_, text) printed[#printed + 1] = text end
+        mod.questMapButton.GetLeft = function() return 700 end
+        mod.questMapButton.GetBottom = function() return 200 end
+        OpenQuests()
+        local open = mod.questMapOpen
+        assert(open and open:IsShown() and open.parent == UIParent and mod.questMapButton:IsShown())
+        assert(open.bindings.M.target == "m_utilsQuestMapOpen" and open.bindings.PADBACK, "Map keys were not bound")
+
+        -- Other keys stay captured, and one press runs only clicks on the game's own buttons.
+        mod.display.scripts.OnKeyDown(mod.display, "DOWN")
+        assert(mod.display.propagateKeyboard == false and mod.selected == 2)
+        Press("M")
+        assert(open:GetAttribute("macrotext") == "/click QuestLogMicroButton" .. ("\n/click m_utilsQuestMapAim"):rep(3))
+        assert(mod.questMapID == 22 and not mod.display:IsShown() and mod.display.propagateKeyboard == false)
+        assert(next(open.bindings) == nil and not open:IsShown(), "The map keys stayed bound")
+        assert(#focused == 1 and focused[1] == 22, "The quest was not selected on the map")
+
+        -- An untracked quest on the log's first opening needs a second press, offered for a short time.
+        QuestMapFrame:Show()
+        timers[1]()
+        assert(open.bindings.M and printed[1]:find("again to open Two", 1, true), "No second press was offered")
+        local line, folded = Button({ questID = 22, info = {} }), Button({ questLogIndex = 1 })
+        children = { folded }
+        local aim = mod.questMapAim
+        open.scripts.PreClick(open)
+        assert(not open:GetAttribute("macrotext"):find("QuestLogMicroButton"), "An open quest log was toggled shut")
+        aim.scripts.PreClick(aim)
+        assert(aim:GetAttribute("clickbutton") == folded, "A folded zone was not opened first")
+        children = { Button({ info = { isHeader = true, questLogIndex = 1 } }) }
+        assert(mod:GetQuestMapTarget(22) == children[1], "A folded zone known only by its info was not found")
+        -- Objective lines come first, share the quest's ID and are not buttons.
+        local objective = CreateFrame("Frame", nil, UIParent)
+        objective.questID, objective.Click = 22, false
+        children = { objective, Button({ questID = 22 }), folded, line }
+        aim.scripts.PreClick(aim)
+        assert(aim:GetAttribute("clickbutton") == line)
+        aim.scripts.PostClick(aim)
+        assert(aim:GetAttribute("clickbutton") == nil)
+        open.scripts.PostClick(open)
+        assert(next(open.bindings) == nil and #timers == 2, "The second press was offered again")
+
+        -- Another quest's page is left first; the tracker's own header goes straight there.
+        details.questID = 11
+        details:Show()
+        assert(mod:GetQuestMapTarget(22) == back)
+        local header = Button()
+        QuestObjectiveTracker.usedBlocks.template = { [22] = { HeaderButton = header } }
+        assert(mod:GetQuestMapTarget(22) == header)
+        details.questID = 22
+        local target, there = mod:GetQuestMapTarget(22)
+        assert(target == nil and there == true)
+
+        -- An unused second press expires.
+        details:Hide()
+        QuestObjectiveTracker.usedBlocks, children = {}, {}
+        timers = {}
+        OpenQuests()
+        C_SuperTrack = nil -- not every client has it
+        Press("M")
+        timers[1]()
+        assert(open.bindings.M)
+        timers[2]()
+        assert(next(open.bindings) == nil, "The second press never expired")
+
+        -- Combat removes the keys first; Quick Chat itself keeps working.
+        OpenQuests()
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "PLAYER_REGEN_DISABLED")
+        assert(next(open.bindings) == nil and not open:IsShown())
+        combat = true
+        mod:RefreshSelection()
+        mod.display.scripts.OnKeyDown(mod.display, "M")
+        assert(mod.display.propagateKeyboard == false and printed[#printed]:find("outside combat", 1, true))
+        assert(mod.questMapButton.preview:GetText() == "Not available in combat" and not open:IsShown())
+        combat = false
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "PLAYER_REGEN_ENABLED")
+        assert(open.bindings.M and open:IsShown(), "The map keys did not return after combat")
+        mod:HandlePadButton("PADRSHOULDER")
+        assert(next(open.bindings) == nil and not open:IsShown(), "The map keys stayed bound on another tab")
+        mod.display:Hide()
+    end)
+    combat = false
+    if mod.display and mod.display:IsShown() then mod.display:Hide() end
+    addon:DisableModule("m_gamepad", true)
+    mod.Print = oldPrint
+    for _, name in ipairs(names) do _G[name] = saved[name] end
+    mod.activeGrid = "messages"
+    if not ok then error(err, 0) end
+end
+
+local function RunQuestList()
+    local saved = {
+        C_QuestLog = C_QuestLog, GetQuestLink = GetQuestLink, GetQuestDifficultyColor = GetQuestDifficultyColor,
+        QuestDifficultyColors = QuestDifficultyColors, GetQuestLogQuestText = GetQuestLogQuestText,
+        GetRealZoneText = GetRealZoneText,
+    }
+    local names = { "C_QuestLog", "GetQuestLink", "GetQuestDifficultyColor", "QuestDifficultyColors",
+        "GetQuestLogQuestText", "GetRealZoneText" }
+    local oldPresets, oldSort = mod.db.presets, mod.db.questSort
+    local entries = {
+        { isHeader = true, title = "Duskwood" },
+        { questID = 101, title = "Night Watch", level = 24 },
+        { isHeader = true, title = "Westfall", isCollapsed = true },
+        { questID = 202, title = "Hidden quest", isHidden = true, level = 17 },
+        { questID = 303, title = "Coast", level = 12 },
+        { questID = 404, title = "No level", level = 0 },
+    }
+    local objectives = {
+        [101] = { { text = "Warriors slain: 3/8", numFulfilled = 3, numRequired = 8, finished = false },
+            { text = "Report to the captain", finished = false } },
+        [303] = { { text = "Fins: 6/8", numFulfilled = 6, numRequired = 8, finished = false },
+            { text = "Find the boat", finished = true } },
+        [404] = { { text = "|cffff0000Badge|r: 1/1", numFulfilled = 1, numRequired = 1, finished = true } },
+    }
+    local links, requested = {}, {}
+    for _, id in ipairs({ 101, 202, 303, 404, 606 }) do links[id] = "|Hquest:" .. id .. "|h[Quest]|h" end
+    local function Update() mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_LOG_UPDATE") end
+    local function Order()
+        local ids = {}
+        for i, quest in ipairs(mod.quests) do ids[i] = quest.id end
+        return table.concat(ids, " ")
+    end
+    local function Headers()
+        local shown = {}
+        for _, header in ipairs(mod.questHeaders) do
+            if header:GetText() ~= "" then shown[#shown + 1] = header:GetText() end
+        end
+        return table.concat(shown, ", ")
+    end
+    local function OpenQuests()
+        mod:ToggleQuickChat()
+        mod:HandlePadButton("PADLSHOULDER")
+        mod:HandlePadButton("PADLSHOULDER")
+        assert(mod.activeGrid == "quests" and mod.questPane:IsShown(), "Quest tab did not open")
     end
     C_QuestLog = {
-        GetNumQuestLogEntries = function() return #entries, #entries - 1 end,
+        GetNumQuestLogEntries = function() return #entries end,
         GetInfo = function(index) return entries[index] end,
         GetQuestObjectives = function(questID) return objectives[questID] end,
+        SetSelectedQuest = function() error("The game's own quest selection was changed") end,
     }
     GetQuestLink = function(questID) return links[questID] end
+    GetQuestLogQuestText = function(index) return "Story of " .. entries[index].title, "Summary" end
+    GetRealZoneText = function() return "Westfall" end
+    QuestDifficultyColors = {
+        impossible = { r = 1, g = 0, b = 0 }, difficult = { r = 1, g = 1, b = 0 }, standard = { r = 0, g = 1, b = 0 },
+    }
     GetQuestDifficultyColor = function(level)
-        if level == 12 then return { r = 0.2, g = 0.4, b = 0.6 } end
-        if level == 17 then return { r = 0.6, g = 0.2, b = 0.4 } end
+        return QuestDifficultyColors[level >= 23 and "impossible" or level >= 16 and "difficult" or "standard"]
     end
     local ok, err = pcall(function()
-        mod.db.presets = { "One", "Two", "Three" }
+        mod.db.presets, mod.db.questSort = { "One", "Two", "Three" }, nil
         assert(addon:EnableModule("m_gamepad", true))
         inRaid, inGroup = false, false
         sent, performed = {}, {}
-        mod:ToggleQuickChat()
-        assert(mod.activeGrid == "messages")
-        mod:HandlePadButton("PADRSHOULDER")
-        assert(mod.activeGrid == "emotes")
-        mod:HandlePadButton("PADRSHOULDER")
-        assert(mod.activeGrid == "quests" and #mod.quests == 5 and mod.selected == 1)
-        assert(mod.quests[1].id == 101 and mod.quests[2].id == 202,
-            "Quest headers were included or a hidden quest was skipped")
-        assert(mod.questButtons[1]:IsShown()
-            and mod.questButtons[1]:GetText() == "|cff336699[12] First quest|r")
-        assert(mod.questButtons[2]:GetText() == "|cff993366[17] Hidden quest|r")
-        assert(mod.questButtons[3]:GetText() == "Third quest", "Unknown quest level was shown")
-        assert(mod.questObjectivesScroll:IsShown() and mod.questObjectivesText:GetText()
-            == "[ ] Wolves slain: 2/8\n[x] Report to the captain", "Quest objectives were not displayed")
-        assert(not mod.buttons[1]:IsShown(), "Quest tab showed the message grid")
-        assert(mod.previousPage:IsShown() and mod.nextPage:IsShown())
-        assert(#sent == 0 and #performed == 0, "Opening quest list sent an action")
-        FireStick("Right", 0, -1, 1)
-        assert(mod.selected == 1 and mod.questObjectivesScroll:GetVerticalScroll() == 0,
-            "Right stick changed the existing quest list")
+        OpenQuests()
+
+        -- Zone: the current zone first, then by level, with quests of unknown level last.
+        assert(Order() == "303 202 404 101" and Headers() == "Westfall, Duskwood", Order() .. " / " .. Headers())
+        assert(mod.selected == 1 and mod.questButtons[2].questIndex == 1 and not mod.questButtons[1]:IsShown())
+        assert(mod.questButtons[2]:GetText() == "|cff00ff00[12] Coast|r" and mod.questButtons[2].highlighted)
+        assert(mod.questButtons[4]:GetText() == "No level", "Unknown quest level was shown or colored")
+        assert(mod.questButtons[4].status:GetText():find("Ready") and not mod.questButtons[4].bar:IsShown())
+        assert(mod.questButtons[2].bar:IsShown() and mod.questButtons[2].bar:GetWidth() > 40)
+        assert(not mod.buttons[1]:IsShown() and not mod.previousPage:IsShown(), "Quest tab showed the wheel")
+        assert(mod.questObjectivesText:GetText() == "[ ] Fins: 6/8\n[x] Find the boat")
+        assert(mod.questText:GetText() == "Story of Coast", "Quest text did not use the quest's log index")
+        assert(mod.questZone:GetText() == "Westfall")
+
+        -- Left and Right change the sort, which is remembered.
+        assert(mod:HandlePadButton("PADDRIGHT") == false and mod:GetQuestSort() == "Progress")
+        assert(Order() == "404 303 101 202" and Headers() == "Ready to hand in, In progress, Not started", Headers())
+        mod:HandleKeyboard("RIGHT")
+        assert(mod.db.questSort == "Level" and Order() == "101 202 303 404")
+        assert(Headers() == "Too hard, Right level, Easy, Unknown level", Headers())
+        mod:HandlePadButton("PADDRIGHT")
+        assert(mod:GetQuestSort() == "Zone", "Sorting did not wrap")
+        mod.questSortButtons.Level.scripts.OnClick()
+        assert(mod:GetQuestSort() == "Level" and mod.questSortButtons.Level.highlighted
+            and not mod.questSortButtons.Zone.highlighted)
+        mod:SetQuestSort("Zone")
+
+        -- Triggers and Page Up/Down jump between groups; Up/Down stops at the ends.
         mod:HandlePadButton("PADDDOWN")
-        assert(mod.selected == 2)
-        assert(mod.questObjectivesText:GetText() == "Objectives unavailable.")
+        mod:HandlePadButton("PADRTRIGGER")
+        assert(mod.quests[mod.selected].id == 101)
+        mod:HandlePadButton("PADRTRIGGER")
+        mod:HandlePadButton("PADDDOWN")
+        assert(mod.selected == 4)
+        mod:HandleKeyboard("PAGEUP")
+        assert(mod.selected == 1)
+        mod:HandleKeyboard("PAGEDOWN")
+        assert(mod.selected == 4)
+        mod:HandleKeyboard("PAGEUP")
+
+        -- The right stick scrolls long text and never moves the selection or sends.
+        mod.questText.GetStringHeight = function() return 900 end
+        mod:RefreshSelection()
+        FireStick("Right", 0, -1, 1)
+        mod.questPane.scripts.OnUpdate(mod.questPane, 0.1)
+        local scrolled = mod.questScroll:GetVerticalScroll()
+        assert(scrolled > 0 and mod.selected == 1, "Right stick did not scroll the quest text")
+        Update()
+        assert(mod.questScroll:GetVerticalScroll() == scrolled, "A quest update lost the scroll position")
+        FireStick("Right", 0, 0, 0)
+        mod.questPane.scripts.OnUpdate(mod.questPane, 0.1)
+        assert(mod.questScroll:GetVerticalScroll() == scrolled and #sent == 0, "Text scrolled after the stick was released")
+        mod:HandlePadButton("PADDDOWN")
+        assert(mod.questScroll:GetVerticalScroll() == 0, "Selecting another quest kept the scroll position")
+        mod.questText.GetStringHeight = nil
+
+        -- Missing objectives are requested once, and progress waits for them.
+        assert(mod.quests[2].id == 202 and mod.questObjectivesText:GetText() == "Objectives unavailable.")
         C_QuestLog.RequestLoadQuestByID = function(questID) requested[#requested + 1] = questID end
         mod:RefreshSelection()
         mod:RefreshSelection()
-        assert(#requested == 1 and requested[1] == 202
-            and mod.questObjectivesText:GetText() == "Loading objectives...",
-            "Missing objective data was not requested once")
-        objectives[202] = { { text = "Items collected: 1/4", finished = false } }
+        assert(#requested == 1 and requested[1] == 202 and mod.questObjectivesText:GetText() == "Loading objectives...")
+        mod:HandlePadButton("PAD3")
+        assert(#sent == 0 and mod.display:IsShown(), "Progress was sent before it was loaded")
+        objectives[202] = { { text = "Items: 1/4", numFulfilled = 1, numRequired = 4, finished = false } }
         mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_DATA_LOAD_RESULT", 202, true)
-        assert(mod.questObjectivesText:GetText() == "[ ] Items collected: 1/4",
-            "Loaded quest data did not refresh the objectives")
-        mod:HandlePadButton("PADDDOWN")
-        assert(mod.questObjectivesText:GetText() == "No objectives listed.")
-        assert(#requested == 1, "An empty objective list caused an unnecessary data request")
-        mod:HandlePadButton("PADDDOWN")
-        assert(mod.selected == 4 and mod.questOffset == 1 and mod.questButtons[3].questIndex == 4)
-        assert(mod.questButtons[1]:GetText() == "|cff993366[17] Hidden quest|r",
-            "Scrolled quest row did not use its own difficulty color")
-        assert(mod.questButtons[2]:GetText() == "Third quest",
-            "Scrolling a reused quest row did not clear its difficulty color")
-        mod:HandlePadButton("PADDRIGHT")
-        assert(mod.selected == 4 and mod.questObjectivesScroll:GetVerticalScroll() > 0,
-            "Horizontal input did not scroll objectives without moving the quest list")
-        mod:HandlePadButton("PADDLEFT")
-        assert(mod.questObjectivesScroll:GetVerticalScroll() == 0)
-        assert(mod:HandlePadButton("PADLTRIGGER") == true and mod:HandlePadButton("PADRTRIGGER") == true
-            and mod.selected == 4, "Triggers unexpectedly changed the quest list")
-        mod:HandlePadButton("PADDUP")
-        assert(mod.selected == 3 and mod.questObjectivesText:GetText() == "No objectives listed.")
-        objectives[303] = { { text = "Supplies gathered: 3/3", finished = true } }
-        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_LOG_UPDATE")
-        assert(mod.questObjectivesText:GetText() == "[x] Supplies gathered: 3/3",
-            "Quest update did not refresh objective progress")
-        mod.questButtons[1].scripts.OnEnter(mod.questButtons[1])
-        assert(mod.selected == mod.questButtons[1].questIndex and #sent == 0,
-            "Hovering a quest did not select it without sending")
-        mod:HandlePadButton("PADDDOWN")
+        assert(mod.questObjectivesText:GetText() == "[ ] Items: 1/4", "Loaded quest data was not shown")
 
-        -- Reordering the log must keep the same quest selected, not the same index.
-        local selected = mod.quests[mod.selected].id
-        entries = {
-            { questID = 505, title = "Fifth quest" },
-            { questID = 101, title = "First quest" },
-            { questID = 202, title = "Hidden quest", isHidden = true },
-            { questID = 303, title = "Third quest" },
-            { questID = 404, title = "Fourth quest" },
-        }
-        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_LOG_UPDATE")
-        assert(mod.quests[mod.selected].id == selected and mod.selected == 4,
-            "Quest update lost the selected quest identity")
-        table.remove(entries, 4)
-        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_LOG_UPDATE")
-        assert(mod.selected == nil and mod.questNeedsSelection,
-            "Removing a selected quest silently selected another")
-        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_LOG_UPDATE")
-        assert(mod.selected == nil and mod.questNeedsSelection,
-            "A later quest update silently selected another quest")
+        -- Updates keep the same quest selected, and never replace one that is gone.
+        table.insert(entries, 4, { questID = 606, title = "Another", level = 5 })
+        Update()
+        assert(mod.quests[mod.selected].id == 202 and mod.selected == 3, "Quest update lost the selection")
+        for i, entry in ipairs(entries) do if entry.questID == 202 then table.remove(entries, i); break end end
+        Update()
+        Update()
+        assert(mod.selected == nil and mod.questNeedsSelection, "A removed quest was replaced by another")
+        assert(mod.questObjectivesText:GetText() == "Quest changed. Select a quest." and not mod.questSendLink:IsShown())
         mod:HandlePadButton("PAD1")
+        mod:HandlePadButton("PAD3")
         assert(#sent == 0 and mod.display:IsShown(), "Removed quest caused a send")
         mod:HandlePadButton("PADDDOWN")
-        assert(mod.selected == 1 and mod.quests[1].id == 505)
-        assert(mod.questObjectivesText:GetText() == "Loading objectives...")
-        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_DATA_LOAD_RESULT", 505, false)
-        assert(mod.questObjectivesText:GetText() == "Objectives unavailable.",
-            "Failed quest data request did not report unavailable objectives")
+        assert(mod.selected == 1 and mod.quests[1].id == 606)
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_DATA_LOAD_RESULT", 606, false)
+        assert(mod.questObjectivesText:GetText() == "Objectives unavailable.", mod.questObjectivesText:GetText())
 
         -- A missing link must never send a fallback or close the list.
-        links[505] = nil
+        links[606] = nil
         mod:HandlePadButton("PAD1")
         assert(#sent == 0 and mod.display:IsShown(), "Missing link was sent or closed the list")
-        links[505] = "|Hquest:505|h[Fifth quest]|h"
+
+        -- A mouse click only selects; the buttons send.
+        for _, button in ipairs(mod.questButtons) do
+            if button.questIndex and mod.quests[button.questIndex].id == 303 then button.scripts.OnClick(button); break end
+        end
+        assert(mod.quests[mod.selected].id == 303 and #sent == 0 and mod.display:IsShown(), "Clicking a quest sent it")
+        assert(mod.questSendProgress.preview:GetText() == "[Coast] Fins: 6/8, Find the boat: done")
         mod:RememberWhisper("Alice")
-        mod:HandlePadButton("PAD4")
-        mod:HandlePadButton("PAD4")
-        mod:HandlePadButton("PAD4")
-        assert(mod.channel == "WHISPER" and mod.recipient == "Alice")
+        for _ = 1, 3 do mod:HandlePadButton("PAD4") end
+        mod.questSendProgress.scripts.OnClick(mod.questSendProgress)
+        assert(#sent == 1 and sent[1].message == links[303] .. " Fins: 6/8, Find the boat: done"
+            and sent[1].channel == "WHISPER" and sent[1].target == "Alice" and not mod.display:IsShown())
+
+        sent = {}
+        inGroup = true
+        OpenQuests()
         mod:HandlePadButton("PADRSTICK")
-        assert(#sent == 1 and sent[1].message == links[505] and sent[1].channel == "WHISPER"
-            and sent[1].target == "Alice" and not mod.display:IsShown())
-        assert(#performed == 0, "Quest selection performed an emote")
-
-        -- Mouse clicks send the exact selected quest to the current group channel.
-        sent = {}
-        inRaid, inGroup = false, true
-        mod:ToggleQuickChat()
-        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "console")
-        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "quests")
-        mod.questButtons[2].scripts.OnClick(mod.questButtons[2])
-        assert(#sent == 1 and sent[1].message == links[101] and sent[1].channel == "PARTY")
-        assert(not mod.display:IsShown())
-
-        sent = {}
-        inRaid, inGroup = true, true
-        mod:ToggleQuickChat()
-        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "console")
-        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "quests")
+        assert(#sent == 0, "The first quest has no link and was sent")
+        mod:HandlePadButton("PADDDOWN")
         mod:HandlePadButton("PAD1")
-        assert(#sent == 1 and sent[1].message == links[505] and sent[1].channel == "RAID")
+        assert(#sent == 1 and sent[1].message == links[303] and sent[1].channel == "PARTY", "A did not send only the link")
         sent = {}
-        inRaid, inGroup = false, false
-        mod:ToggleQuickChat()
-        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "console")
-        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "quests")
-        mod:HandlePadButton("PAD1")
-        assert(#sent == 1 and sent[1].message == links[505] and sent[1].channel == "SAY")
+        OpenQuests()
+        mod:SetQuestSort("Progress")
+        mod:HandleKeyboard("X")
+        assert(#sent == 1 and sent[1].message == links[404] .. " Ready to hand in")
+
+        -- Long progress leaves out whole objectives, and escape codes never reach chat.
+        local quest = { id = 303, title = "Coast" }
+        objectives[303] = {}
+        for i = 1, 9 do objectives[303][i] = { text = "|cffffffffObjective " .. i .. (" word"):rep(6) .. "|r: 0/1" } end
+        local message = mod:GetQuestMessage(quest, true)
+        assert(#message <= 255 and message:find("Objective 1", 1, true) and message:match(": 0/1$"), message)
+        assert(not message:sub(#links[303] + 1):find("|", 1, true), "Escape codes were sent to chat")
+        assert(#performed == 0)
+
+        -- Long lists scroll with the selection and with the mouse wheel.
+        entries = {}
+        for i = 1, 20 do entries[i] = { questID = 1000 + i, title = string.format("Quest %02d", i) } end
+        sent = {}
+        mod:SetQuestSort("Zone")
+        OpenQuests()
+        assert(#mod.quests == 20 and mod.questThumb:IsShown() and Headers() == "Other")
+        for _ = 1, 19 do mod:HandlePadButton("PADDDOWN") end
+        assert(mod.selected == 20 and mod.questButtons[15].questIndex == 20 and mod.questButtons[15].highlighted)
+        mod.questList.scripts.OnMouseWheel(mod.questList, 1)
+        assert(mod.questButtons[15].questIndex == 17 and mod.selected == 20)
+        Update()
+        assert(mod.questButtons[15].questIndex == 17, "A quest update undid mouse scrolling")
+        for _ = 1, 19 do mod:HandlePadButton("PADDUP") end
+        assert(mod.selected == 1 and Headers() == "Other", "The first group's heading stayed hidden")
 
         entries = {}
-        sent = {}
-        mod:ToggleQuickChat()
-        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "console")
-        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "quests")
-        assert(#mod.quests == 0 and mod.selected == nil)
-        mod:HandlePadButton("PAD1")
+        Update()
+        assert(#mod.quests == 0 and mod.selected == nil and mod.emptyLabel:IsShown())
+        for _, button in ipairs({ "PAD1", "PAD3", "PADDDOWN", "PADRTRIGGER", "PADDRIGHT" }) do mod:HandlePadButton(button) end
         assert(#sent == 0 and mod.display:IsShown(), "Empty quest list sent or closed")
-        entries = { { questID = 606, title = "New quest" } }
-        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_LOG_UPDATE")
-        assert(#mod.quests == 1 and mod.selected == 1 and mod.questButtons[1]:GetText() == "New quest",
-            "Quest update did not refresh an empty list")
-        local getDifficultyColor = GetQuestDifficultyColor
-        GetQuestDifficultyColor = nil
-        entries = { { questID = 707, title = "No color API quest", level = 12 } }
-        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "QUEST_LOG_UPDATE")
-        assert(mod.quests[1].id == 707
-            and mod.questButtons[1]:GetText() == "[12] No color API quest",
-            "Missing difficulty color API colored a quest")
-        GetQuestDifficultyColor = getDifficultyColor
-        local getLink = GetQuestLink
-        GetQuestLink = nil
+        GetQuestDifficultyColor, GetQuestLink, GetQuestLogQuestText = nil, nil, nil
+        entries = { { questID = 707, title = "Bare client", level = 12 } }
+        mod:RefreshQuests(false)
+        assert(mod.questButtons[2]:GetText() == "[12] Bare client" and mod.questText:GetText() == "Quest text unavailable.")
         mod:HandlePadButton("PAD1")
         assert(#sent == 0 and mod.display:IsShown(), "Unavailable link API sent or closed")
-        GetQuestLink = getLink
         mod:HandlePadButton("PADLSHOULDER")
-        assert(mod.activeGrid == "emotes", "L1 did not move to emotes")
-        assert(not mod.questObjectivesScroll:IsShown(), "Quest objectives remained visible on the emote grid")
+        assert(mod.activeGrid == "emotes" and not mod.questPane:IsShown(), "Quests stayed visible on the emote grid")
         mod:HandlePadButton("PADRSHOULDER")
-        assert(mod.activeGrid == "quests", "R1 did not move to quests")
         mod:HandlePadButton("PADRSHOULDER")
         assert(mod.activeGrid == "console", "R1 did not move from quests to console")
         mod:HandlePadButton("PADRSHOULDER")
@@ -1552,8 +1709,8 @@ local function RunQuestList()
     end)
     if mod.display and mod.display:IsShown() then mod.display:Hide() end
     addon:DisableModule("m_gamepad", true)
-    C_QuestLog, GetQuestLink, GetQuestDifficultyColor = oldQuestLog, oldGetQuestLink, oldGetQuestDifficultyColor
-    mod.db.presets = oldPresets
+    for _, name in ipairs(names) do _G[name] = saved[name] end
+    mod.db.presets, mod.db.questSort = oldPresets, oldSort
     mod.activeGrid = "messages"
     if not ok then error(err, 0) end
 end
@@ -2516,7 +2673,7 @@ local function RunWheel()
             and mod.wheelHighlight.width == 440 and mod.wheelHighlight.height == 440
             and not mod.wheelHighlight:IsShown(), "Selection marker is incorrect")
         for _, font in ipairs({ mod.wheelCenter, mod.wheelDetail, mod.gridLabel, mod.channelLabel,
-            mod.hint, mod.emptyLabel, mod.positionLabel, mod.questObjectivesHeading, mod.questObjectivesText }) do
+            mod.hint, mod.emptyLabel, mod.positionLabel, mod.questTitle, mod.questObjectivesText, mod.questText }) do
             assert(font.textHeight == 14, "Quick Chat wheel text was not enlarged")
         end
         for _, button in ipairs(mod.buttons) do
@@ -2702,7 +2859,7 @@ local function RunWheel()
             "Switching tabs did not disarm release")
         mod:HandlePadButton("PADLSHOULDER")
 
-        -- The existing quest list ignores the right stick and keeps its controls.
+        -- On the quest list the right stick only scrolls text.
         C_QuestLog = {
             GetNumQuestLogEntries = function() return 2, 2 end,
             GetInfo = function(index)
@@ -2718,8 +2875,8 @@ local function RunWheel()
             "Wheel textures remained visible on the quest list")
         assert(mod.selected == 1, "Quest list did not open on its existing selection")
         OnStick("Right", 0, -1, 1)
-        assert(mod.selected == 1 and mod.questObjectivesScroll:GetVerticalScroll() == 0,
-            "Right stick changed the existing quest list")
+        assert(mod.selected == 1 and mod.questStick == -1,
+            "Right stick changed the selected quest")
         OnStick("Right", 0, 0, 0)
         assert(mod.display:IsShown() and #sent == 0, "Stick release sent a quest link")
         assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 2,
@@ -5046,6 +5203,7 @@ if ok then ok, err = pcall(RunCustomPresets) end
 if ok then ok, err = pcall(RunEmoteGrid) end
 if ok then ok, err = pcall(RunEditableEmotes) end
 if ok then ok, err = pcall(RunQuestList) end
+if ok then ok, err = pcall(RunQuestMap) end
 if ok then ok, err = pcall(RunTargetWhisper) end
 if ok then ok, err = pcall(RunMessageEmotes) end
 if ok then ok, err = pcall(RunResetQuickChat) end
