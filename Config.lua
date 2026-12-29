@@ -355,6 +355,9 @@ local function BuildNav()
     search.placeholder:SetPoint("LEFT", 2, 0)
     search.placeholder:SetTextColor(0.55, 0.60, 0.62)
     search.placeholder:SetText("Search all settings")
+    if addon.ConfigShortcut then
+        addon.ConfigShortcut:CreateButton(nav, NAV_WIDTH):SetPoint("TOPLEFT", 0, -606)
+    end
     search:SetScript("OnTextChanged", Layout)
     search:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
     -- Escape first clears the search; again, it closes the window.

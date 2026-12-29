@@ -513,8 +513,13 @@ for _, name in ipairs({ "C_UnitAuras", "C_NamePlate", "C_Secrets", "C_TooltipInf
     "C_ActionBar" }) do _G[name] = Quiet({}) end
 C_NamePlate.GetNamePlates = function() return {} end
 local rightStick
+local padNames, padHeld = {}, {}
 C_GamePad = Quiet({
-    GetDeviceMappedState = function() return { sticks = { { x = 0, y = 0, len = 0 }, rightStick or { x = 0, y = 0, len = 0 } } } end,
+    ButtonBindingToIndex = function(name)
+        if not padNames[name] then padHeld[#padHeld + 1] = false; padNames[name] = #padHeld end
+        return padNames[name] - 1
+    end,
+    GetDeviceMappedState = function() return { buttons = padHeld, sticks = { { x = 0, y = 0, len = 0 }, rightStick or { x = 0, y = 0, len = 0 } } } end,
     StickIndexToConfigName = function(index) return ({ [0] = "Left", "Right" })[index] end,
 })
 
@@ -598,7 +603,10 @@ end)
 Bridge("drop", function() ClearCursor() end)
 Bridge("holding", function() return cursor ~= nil end)
 Bridge("pad", function(_, button, down)
-    if m_utilsConfigFrame:IsShown() then Run(m_utilsConfigFrame, down and "OnGamePadButtonDown" or "OnGamePadButtonUp", button) end
+    padHeld[C_GamePad.ButtonBindingToIndex(button) + 1] = down
+    local script = down and "OnGamePadButtonDown" or "OnGamePadButtonUp"
+    if m_utilsConfigFrame:IsShown() then Run(m_utilsConfigFrame, script, button) end
+    Run(m_utilsShortcutListener, script, button)
 end)
 Bridge("stick", function(_, x, y) rightStick = { x = x, y = y, len = math.sqrt(x * x + y * y) } end)
 Bridge("toggleSettings", function() m_utils:ToggleConfigUI() end)

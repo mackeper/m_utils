@@ -7,7 +7,7 @@ if not addon then return end
 --   configRow    region to highlight and to move by, instead of the control itself
 --   configNext   function returning the control to go to after A
 --   configBack   function returning the control to go to on B
---   configClear  function to run on X (elsewhere X turns the feature on or off)
+--   configClear  function to run on X (elsewhere X turns the feature on or off); configClearHint names it
 --   configStick  function returning the control the right stick points at
 --   configMenu   a dropdown's menu generator, shown as a list
 --   configSkip   leave the control out
@@ -103,6 +103,9 @@ end
 
 local function Tip(key, text) return "|cffffd100" .. key .. "|r " .. text end
 
+-- The search box with something in it, so the right pane shows matches.
+local function IsSearching(control) return control:GetObjectType() == "EditBox" and control:GetText() ~= "" end
+
 local function Hints()
     local control = pad.focus
     if not pad.active or not control then return FOOTER end
@@ -113,9 +116,9 @@ local function Hints()
         tips = { Tip("Left/Right", "Change"), Tip("B", "Back") }
     else
         tips = { Tip("A", control.configHint or control:GetObjectType() == "EditBox" and "Type" or "Select") }
-        if control.configClear then tips[#tips + 1] = Tip("X", "Empty this slot") end
+        if control.configClear then tips[#tips + 1] = Tip("X", control.configClearHint or "Empty this slot") end
         if control.configStick then tips[#tips + 1] = Tip("Right stick", "Point at a slot") end
-        tips[#tips + 1] = Tip("B", "Back")
+        tips[#tips + 1] = Tip("B", control.configNav and not IsSearching(control) and "Close" or "Back")
     end
     tips[#tips + 1] = Tip("L1/R1", "Next feature")
     tips[#tips + 1] = Tip("L2/R2", "Scroll")
@@ -237,7 +240,7 @@ function pad:Activate()
     elseif control:GetObjectType() == "EditBox" then
         if control:HasFocus() then
             control:ClearFocus()
-            if control.configNav and control:GetText() ~= "" then return self:EnterPane() end
+            if control.configNav and IsSearching(control) then return self:EnterPane() end
         else
             control:SetFocus()
         end
@@ -259,7 +262,7 @@ function pad:Back()
     local target = control.configBack and control.configBack()
     if target then return self:Focus(target) end
     if not control.configNav then return self:Focus(addon:GetConfigHome()) end
-    if control.configFeature or control:GetText() == "" then return frame:Hide() end
+    if not IsSearching(control) then return frame:Hide() end
     control:SetText("")
     self:Focus(addon:GetConfigHome())
 end
@@ -274,8 +277,7 @@ function pad:Move(direction)
         return self:Focus(control)
     end
     if control.configNav then
-        local results = not control.configFeature and control:GetText() ~= ""
-        if direction == "right" or results and direction == "down" then return self:EnterPane() end
+        if direction == "right" or direction == "down" and IsSearching(control) then return self:EnterPane() end
     end
     -- Left from the first control in a row leaves the settings.
     local leaving = direction == "left" and not control.configNav and not self.dialog
@@ -351,11 +353,12 @@ function pad:Attach(owner, left, right)
     frame:SetScript("OnGamePadButtonDown", function(_, button)
         -- Whether a press also reaches the game can be changed only outside combat, so in combat they all do.
         if InCombatLockdown() then return true end
-        local used = self:Press(button)
+        local used = addon.ConfigShortcut:Capture(button, true) or self:Press(button)
         frame:SetPropagateKeyboardInput(not used)
         return not used
     end)
     frame:SetScript("OnGamePadButtonUp", function(_, button)
+        addon.ConfigShortcut:Capture(button, false)
         if button == self.held then self.held = nil end
     end)
     frame:SetScript("OnUpdate", function() self:Update() end)

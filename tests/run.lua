@@ -5,7 +5,7 @@ print = function(message) messages[#messages + 1] = tostring(message) end
 SlashCmdList = {}
 UISpecialFrames = {}
 UIParent = { GetCenter = function() return 960, 540 end, GetEffectiveScale = function() return 1 end,
-    GetWidth = function() return 1920 end, GetHeight = function() return 1080 end }
+    GetWidth = function() return 1920 end, GetHeight = function() return 1080 end, GetParent = function() end }
 GetMacroInfo = function() end
 InCombatLockdown = function() return false end
 ClearOverrideBindings = function(frame) frame.bindings = {} end
@@ -322,6 +322,7 @@ end
 load("Core.lua")
 load("Lib/SpellSearch.lua")
 load("ConfigPad.lua")
+load("ConfigShortcut.lua")
 load("Config.lua")
 load("Modules/ExampleFeature.lua")
 load("Modules/BuffConditions.lua")
@@ -1019,6 +1020,7 @@ assert(loadfile("tests/addon_extender.lua"))({
     addon = m_utils, mod = m_utils:GetModule("m_addon_extender"), fire = fire,
 })
 assert(loadfile("tests/config_pad.lua"))()
+assert(loadfile("tests/config_shortcut.lua"))(m_utils)
 assert(loadfile("tests/config_layout.lua"))({ addon = m_utils, frames = frames })
 assert(loadfile("tests/frames.lua"))({
     mod = m_utils:GetModule("m_userinterface"), addon = m_utils, fire = fire,

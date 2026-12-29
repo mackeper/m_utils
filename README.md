@@ -68,6 +68,10 @@ selected feature's settings on the right.
 Click a feature to see its settings; the checkbox beside it turns the module on or off. The search box
 finds a setting in any feature by its name or explanation.
 
+Hold LT + RT and press Menu to open or close the window with a controller, outside combat. The button below the
+features changes the shortcut: click it, hold the new buttons and let go. For a keyboard key, bind **Open settings**
+in WoW's key bindings.
+
 With a controller, press the D-pad to start. Up/Down move through the features and show each one,
 A or Right goes to its settings, and B or Left comes back. X turns the feature on or off, L1/R1 go to the
 next feature and L2/R2 scroll. Left/Right change a slider. Moving the mouse switches back. In combat the
@@ -280,7 +284,8 @@ and click **Import checked macros**. Hover over any row to read its body. Macros
 keep their account or character scope; character macros go to your current character.
 Existing names in the same scope are skipped. Import is unavailable in combat.
 
-Presets are grouped under **Util** (Sit, all eight raid markers, Ping), **Spell**
+Presets are grouped under **Util** (Sit, all eight raid markers, Ping,
+Campfire, Sleeping Bag), **Spell**
 (casting and aura presets), **Consumables** (Use item, BestFood, BestDrink,
 BestHpPotion, BestManaPotion, BestHealthstone), and
 **Equipment** (the four bound-equipment presets below), **Pet**, **Camera**, and

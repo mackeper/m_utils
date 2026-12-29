@@ -58,8 +58,10 @@ local disabled = New("Button", list, 350, 370, 40, 40)
 disabled.disabled = true
 local action = New("Button", list, 400, 370, 40, 40)
 
+local capturing = false
 local toggled, steps, scrolled, selected = {}, 0, 0, header
 local addon = {
+    ConfigShortcut = { Capture = function() return capturing end },
     ToggleConfigFeature = function(_, name) toggled[#toggled + 1] = name end,
     StepConfigFeature = function(_, step) steps = steps + step end,
     GetConfigHome = function() return search:GetText() ~= "" and search or selected end,
@@ -87,6 +89,11 @@ local ok, err = pcall(function()
         assert(combat or frame.propagate == passedOn)
         return not passedOn
     end
+
+    -- While the shortcut is being changed, presses do nothing else.
+    capturing = true
+    assert(Press("PADDDOWN") and not pad.active)
+    capturing = false
 
     -- Until the D-pad is used, the game keeps every press, so its own cursor still clicks.
     assert(not Press("PAD1") and not pad.active)
