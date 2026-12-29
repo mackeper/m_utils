@@ -9,7 +9,8 @@ Features are **modules**: separate files that can be enabled/disabled independen
 m_utils/
   m_utils.toc              <- load order (add new module files here)
   Core.lua                 <- registry, saved state, lifecycle, slash commands
-  Config.lua               <- tabbed module options window
+  ConfigPad.lua            <- controller navigation for the options window
+  Config.lua               <- options window: group tabs and a list of features
   Lib/
     SpellSearch.lua         <- shared spell search and picker UI
   Modules/
@@ -53,20 +54,35 @@ Module names are case-insensitive. Settings persist per character in
 groups, conditions, and positions. Each character has independent settings.
 Existing account-wide settings from older versions are not automatically migrated;
 each character starts with defaults when switching to this version.
-The options window has a separate tab for each module. Select a tab on the left
-to access that module's enable checkbox and settings.
+The options window groups the modules under five tabs, with plain names:
+
+| Tab | Features |
+| --- | --- |
+| Controller | Wheels & Quick Chat (`m_gamepad`), Macros (`m_macro`) |
+| Combat | Buff reminders (`m_buffs`), Threat (`m_aggro`), Health & mana (`m_userinterface`) |
+| World | Minimap button (`m_map_icon`), Waypoints (`m_navigate`), Flight timer (`m_flight`) |
+| Gold & skills | Fishing & activity sessions (`m_professions`), Hourly stats (`m_stats`) |
+| Extras | LayerSwap (`m_addon_extender`), Error log (`m_taint`) |
+
+Click a feature to unfold its settings; its checkbox turns the module on or off.
+The panel on the right explains the feature or setting under the pointer.
+
+With a controller, press the D-pad to start. The D-pad moves, A selects, B goes back,
+X turns the feature on or off, L1/R1 change tab and L2/R2 scroll the help. Left/Right
+change a slider. Moving the mouse switches back. In combat the buttons control the game.
 All production modules are enabled by default for new characters; existing saved
 on/off choices are preserved. This does not create
 macros, assign a fishing key, or enable Activity auto-start choices.
-Module controls, lists, and editors use the enlarged window's available space.
-This does not resize floating gameplay displays or change their saved positions.
 
 ### m_gamepad
 
-The Macro Wheel replaces `m_action_ring` and keeps its own 12 actions per character,
-without using action bar slots. Drag spells, items, mounts or macros into its settings tab.
-Actions on Action Bar 8 are copied once; the bar itself is not changed.
-Bind **Open Macro Wheel** in WoW's key bindings or drag its macro from settings.
+The Macro Wheel replaces `m_action_ring` and has four wheels per character with 12 actions each,
+without using action bar slots. In settings, choose a slot on the wheel and then a spell, item or macro
+from the list beside it, or drag one onto the wheel. With a controller, the right stick points at a slot,
+A goes to the list and X empties the slot.
+Actions on Action Bar 8 are copied to the first wheel once; the bar itself is not changed.
+Each wheel opens separately: bind **Open Macro Wheel** (2, 3 or 4) in WoW's key bindings, or drag
+its macro from settings. Wheels can be named in the settings tab.
 All 12 slots appear on one wheel. Up/Down select occupied slots, Enter uses the selection,
 and Escape cancels. Click an icon with the mouse. Tilt the right stick and let it go to use
 an action, or press A/R3; B cancels. **Use on stick release** turns the release off.
@@ -80,8 +96,8 @@ controls also work. Quick Chat consumes keyboard input while open.
 
 ### m_addon_extender
 
-Enabled by default. In its **Layer-swap** subtab, optionally enable
-**Auto-accept invites for LayerSwap** (off by default).
+Enabled by default. Optionally enable
+**Accept invites while swapping layers** (off by default).
 A swap action opens a 10-second invite window.
 Any group invite in that window may be accepted, including unrelated invites.
 The extension does not leave the accepted group.
@@ -125,12 +141,12 @@ combat; reload-setting changes made in combat take effect after combat ends.
 ### m_aggro
 
 Enabled by default, with **Show threat on nameplates** on. **Include yourself**,
-**Show portrait panel**, and **Highlight enemies targeting other party members**
+**Show portrait panel**, and **Highlight enemies on other party members**
 default to off. Existing saved choices are preserved.
 Enable **Show portrait panel** for a compact grid of mob portraits; hover a
 portrait to see the mob's name and current target.
 
-When **Highlight enemies targeting other party members** is enabled, a compact
+When **Highlight enemies on other party members** is enabled, a compact
 red **! Attacking NAME** marker sits just above each visible enemy nameplate when
 that mob is in combat targeting another living party member. It clears when the
 mob targets you, leaves combat, dies, or its nameplate disappears. This shows the
@@ -146,7 +162,7 @@ Client restrictions or missing data can hide numbers; a coarse state badge
 (`OK`, `!`, `!!`, red `!`) may replace the player segment. The label clears
 when no usable threat remains, the mob leaves combat, dies, or its nameplate
 disappears. This display is independent of
-**Include yourself** and **Highlight enemies targeting other party members**.
+**Include yourself** and **Highlight enemies on other party members**.
 
 Uncheck **Show threat on nameplates** to hide threat labels without changing
 party-member highlights or the portrait panel. All options persist per character
@@ -215,11 +231,11 @@ reapplies class colors without changing bar values, textures, or layout.
 Disable **m_userinterface** in its tab to restore the client's latest colors and the
 original texture desaturation state.
 
-Use **Color player health bar** and **Color target health bar** in the module tab
+Use **Color your health bar** and **Color your target's health bar** in settings
 to control each frame independently. Both settings save immediately, apply while
 the module is enabled, and persist across reloads.
 
-Enable **Blue screen-edge pulse when mana is low** for an optional blue warning
+Enable **Blue screen edge when mana is low** for an optional blue warning
 similar to the low-health effect. Set the threshold from 1–100% (default 20%).
 The warning only appears while alive with mana as your active resource, and stops
 when mana reaches the threshold. Existing `m_frames` settings migrate automatically.
@@ -244,7 +260,7 @@ from that point; partial flights are not learned. Disabling stops tracking.
 ### m_macro
 
 Enabled by default, but never creates macros automatically. Open `/mutils` and
-select **m_macro**. The **Predefined macros** subtab keeps the preset workflow;
+select **Macros** in the **Controller** tab. The **Predefined macros** subtab keeps the preset workflow;
 **Macro builder** provides category dropdowns for gameplay commands and conditions. Both keep
 their editable drafts while switching (drafts are not saved across reloads).
 Choose **Sit**, **Skull**, or **Ping** in **Predefined macros** to preview a preset,
@@ -946,7 +962,7 @@ on your own frames unless you unregister them in `OnDisable`.
 From the addon directory, run `lua tests/run.lua`. These mocked WoW API tests cover
 saved-variable loading, toggles, callbacks, commands, frame cleanup and UI setup.
 They also cover condition parsing, restricted execution, helper functions, condition
-editor controls, self and party reminders, party subtab separation, restricted party
+editor controls, controller navigation of the options window, self and party reminders, party subtab separation, restricted party
 auras, live reminder updates, condition persistence, stats sampling,
 attribution, rate windows, reset, long-term snapshots, class-colored health bars,
 hook repainting, flight timing, learned estimates, macro scopes and creation safeguards, preset/import previews,

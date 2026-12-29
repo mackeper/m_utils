@@ -8,6 +8,7 @@
 
 Core.lua
 Lib/SpellSearch.lua
+ConfigPad.lua
 Config.lua
 Modules/BuffConditions.lua
 Modules/BuffPresets.lua

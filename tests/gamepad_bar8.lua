@@ -4,7 +4,7 @@ if not wasEnabled then assert(addon:EnableModule(mod, true)) end
 local owner, display = mod.bar8Owner, mod.bar8Display
 local action = owner:GetFrameRef("action")
 local savedGamePad, savedActionBar = C_GamePad, C_ActionBar
-local savedWheel, savedRelease = mod.db.macroWheel, mod.db.sendOnRelease
+local savedWheel, savedRelease = mod.db.macroWheels, mod.db.sendOnRelease
 local saved = {}
 for _, name in ipairs({ "GetCursorInfo", "ClearCursor", "PickupMacro", "GetNumMacros", "GetMacroInfo", "GetActionInfo",
     "C_Spell", "C_Item", "ForeverControllerTweaks" }) do saved[name] = _G[name] or false end
@@ -13,10 +13,10 @@ local savedLegacyMacros = mod.db.macros
 local savedStickIndex = owner:GetAttribute("right-stick-index")
 local savedCombat = InCombatLockdown
 local function SetSlots(list)
-    for i = 1, 12 do owner:SetAttribute("kind" .. i, nil) end
+    for i = 1, 12 do owner:SetAttribute("kind1-" .. i, nil) end
     for _, i in ipairs(list) do
-        owner:SetAttribute("kind" .. i, "spell")
-        owner:SetAttribute("value" .. i, i)
+        owner:SetAttribute("kind1-" .. i, "spell")
+        owner:SetAttribute("value1-" .. i, i)
     end
 end
 local driven = {}
@@ -138,7 +138,7 @@ local ok, err = pcall(function()
         StickIndexToConfigName = function(index) return ({ [0] = "Left", "Right", "Camera" })[index] end,
         GetDeviceMappedState = function() return state end,
     }
-    mod.db.macroWheel, mod.db.sendOnRelease = {}, nil
+    mod.db.macroWheels, mod.db.sendOnRelease = { {} }, nil
     C_Spell = { GetSpellTexture = function(id) return 1000 + id end, GetSpellName = function(id) return "Spell " .. id end }
     GetNumMacros = function() return 0, 0 end
     mod:ApplyMacroWheel()
@@ -349,7 +349,7 @@ local ok, err = pcall(function()
         OpenWheel()
         local expected = i
         local slot = ClickMouse(mouseButtons[i])
-        if owner:GetAttribute("kind" .. expected) then
+        if owner:GetAttribute("kind1-" .. expected) then
             assert(slot == expected, "Mouse target " .. i
                 .. " executed " .. tostring(slot) .. " instead of " .. expected)
             assert(not owner:GetAttribute("open"), "Mouse action did not close the wheel")
@@ -506,21 +506,21 @@ local ok, err = pcall(function()
     C_ActionBar = { GetActionText = function(slot) return slot == 171 and "Burst" or nil end }
     local bar = {}
     GetActionInfo = function(slot) if bar[slot] then return bar[slot][1], bar[slot][2] end end
-    mod.db.macroWheel = nil
+    mod.db.macroWheels = nil
     mod:ImportBar8(false)
-    assert(mod.db.macroWheel == nil, "Unloaded action slots were imported as an empty wheel")
+    assert(mod.db.macroWheels == nil, "Unloaded action slots were imported as an empty wheel")
     bar = { [169] = { "spell", 5 }, [170] = { "item", 6 }, [171] = { "macro", 999 } }
     mod._eventFrame.scripts.OnEvent(mod._eventFrame, "PLAYER_ENTERING_WORLD")
     local function AssertSlot(i, kind, value)
-        assert(owner:GetAttribute("kind" .. i) == kind and owner:GetAttribute("value" .. i) == value,
-            "Wrong secure action in slot " .. i .. ": " .. tostring(owner:GetAttribute("value" .. i)))
+        assert(owner:GetAttribute("kind1-" .. i) == kind and owner:GetAttribute("value1-" .. i) == value,
+            "Wrong secure action in slot " .. i .. ": " .. tostring(owner:GetAttribute("value1-" .. i)))
     end
     AssertSlot(1, "spell", 5)
     AssertSlot(2, "item", "item:6")
     AssertSlot(3, "macro", 1)
     bar = { [172] = { "spell", 7 } }
     mod:ImportBar8(true)
-    assert(mod.db.macroWheel[4] == nil, "Action Bar 8 was imported again")
+    assert(mod.db.macroWheels[1][4] == nil, "Action Bar 8 was imported again")
 
     -- Macros are followed when they move, are edited or are renamed.
     table.insert(macros, 1, { "Added", 79, "/dance" })
@@ -532,7 +532,7 @@ local ok, err = pcall(function()
     macros[2][1] = "Renamed"
     MacrosChanged()
     AssertSlot(3, "macro", 2)
-    assert(mod.db.macroWheel[3].name == "Renamed")
+    assert(mod.db.macroWheels[1][3].name == "Renamed")
     local removed = table.remove(macros, 2)
     MacrosChanged()
     AssertSlot(3, nil, nil)
@@ -587,6 +587,79 @@ local ok, err = pcall(function()
     InCombatLockdown = function() return false end
     mod.bar8Settings.scripts.OnEvent(mod.bar8Settings, "PLAYER_REGEN_ENABLED")
     assert(not buttons[1].icon.desaturated, "Settings stayed locked after combat")
+
+    -- Without dragging: click a slot, then an action in the list beside the wheel. The highest rank is listed once.
+    local settings, search = mod.bar8Settings, addon.SpellSearch
+    local savedIDs, savedInfo, savedItem = search.SpellbookIDs, search.SpellInfo, buttons[12].icon.textureID
+    search.SpellbookIDs = function() return { 40, 41, 42 } end
+    search.SpellInfo = function(id) return id == 42 and "Arcane Shot" or "Serpent Sting", 1 end
+    cursor = nil
+    buttons[5].scripts.OnClick(buttons[5])
+    settings.sourceTabs[1].scripts.OnClick()
+    assert(buttons[5].highlighted and not buttons[12].highlighted and settings.status:GetText():find("Slot 5", 1, true))
+    assert(settings.actions[1].entry.id == 42 and settings.actions[2].entry.id == 41 and not settings.actions[3])
+    settings.actions[2].scripts.OnClick(settings.actions[2])
+    AssertSlot(5, "spell", 41)
+    assert(settings.actions[2].nameLabel:GetText() == "Serpent Sting"
+        and buttons[5].nameLabel:GetText() == C_Spell.GetSpellName(41), "Icons do not show their names")
+    assert(mod.db.macroWheels[1][5].name == nil, "The list's label was saved with the action")
+    assert(mod:GetConfigStatus() == "1 of 4 wheels in use")
+    settings.sourceTabs[3].scripts.OnClick()
+    assert(settings.actions[1].entry.type == "macro" and settings.actions[1].configNext() == buttons[5])
+    InCombatLockdown = function() return true end
+    settings.actions[1].scripts.OnClick(settings.actions[1])
+    settings.emptyButton.scripts.OnClick()
+    AssertSlot(5, "spell", 41)
+    InCombatLockdown = function() return false end
+    settings.emptyButton.scripts.OnClick()
+    AssertSlot(5, nil, nil)
+    assert(buttons[5].nameLabel:GetText() == "")
+    search.SpellbookIDs, search.SpellInfo = savedIDs, savedInfo
+    assert(buttons[12].icon.textureID == savedItem)
+
+    -- Each wheel is edited, named and opened separately.
+    cursor = { "spell", 1, "spell", 20 }
+    mod.bar8Settings.wheelTabs[2].scripts.OnClick(mod.bar8Settings.wheelTabs[2])
+    assert(buttons[1].icon.textureID == nil, "Wheel 2 showed the actions of wheel 1")
+    buttons[1].scripts.OnClick(buttons[1])
+    AssertSlot(1, "spell", 8)
+    assert(owner:GetAttribute("value2-1") == 20 and mod.db.macroWheels[2][1].id == 20)
+    local nameEdit = mod.bar8Settings.nameEdit
+    nameEdit:SetFocus()
+    nameEdit:SetText(" Mounts ")
+    mod.bar8Settings.wheelTabs[1].scripts.OnClick(mod.bar8Settings.wheelTabs[1])
+    assert(mod:GetMacroWheelName(2) == "Mounts" and mod:GetMacroWheelName(1) == "Macro Wheel"
+        and nameEdit:GetText() == "" and mod.bar8Settings.wheelTabs[2].text == "Mounts",
+        "Selecting another wheel lost or misplaced the name")
+    for i = 2, 4 do
+        assert(_G["BINDING_NAME_CLICK m_utilsBar8WheelOpen:Wheel" .. i] == "Open Macro Wheel " .. i)
+    end
+
+    CenterStickAndHide()
+    Click("Wheel2", true)
+    assert(display:IsShown() and owner:GetAttribute("wheel") == 2 and display.fonts[1].text == "Mounts")
+    Aim(1)
+    assert(Press("PAD1", false) == 20, "Wheel 2 used another wheel's action")
+    CenterStickAndHide()
+    Click("LeftButton", true)
+    Click("Wheel2", true)
+    assert(owner:GetAttribute("open") and owner:GetAttribute("wheel") == 2 and display:IsShown()
+        and C_CVar.GetCVar(AXIS) == "1", "Another opener did not replace the open wheel")
+    Click("Wheel2", true)
+    assert(not owner:GetAttribute("open") and not display:IsShown() and C_CVar.GetCVar(AXIS) == "0",
+        "A wheel's own opener did not close it")
+    Click("LeftButton", true)
+    Aim(1)
+    assert(Press("PAD1", false) == 8, "Wheel 1 did not keep its own action")
+    CenterStickAndHide()
+
+    -- Settings saved with a single wheel become the first of four.
+    mod.db.macroWheels, mod.db.macroWheel = nil, { { type = "spell", id = 30 } }
+    mod:ImportBar8(false)
+    mod:ApplyMacroWheel()
+    AssertSlot(1, "spell", 30)
+    assert(mod.db.macroWheel == nil and #mod.db.macroWheels == 4 and owner:GetAttribute("kind2-1") == nil)
+    mod.db.macroWheelNames = nil
     mod:SelectEditorGrid("messages")
     assert(not mod.bar8Settings:IsShown() and mod.editorScroll:IsShown(), "Editor did not restore messages")
     mod:SelectEditorGrid("macros")
@@ -608,7 +681,7 @@ RunSnippet(owner:GetAttribute("close"), owner)
 owner.ClearBindings, owner.ClearBinding, owner.SetBindingClick, owner.RunAttribute, owner.CallMethod = nil, nil, nil, nil, nil
 C_GamePad, C_ActionBar, InCombatLockdown = savedGamePad, savedActionBar, savedCombat
 for name, value in pairs(saved) do _G[name] = value or nil end
-mod.db.macroWheel, mod.db.sendOnRelease = savedWheel, savedRelease
+mod.db.macroWheels, mod.db.sendOnRelease = savedWheel, savedRelease
 mod:ApplyMacroWheel()
 mod.db.macros = savedLegacyMacros
 if mod.editorGrid ~= savedEditorGrid then mod:SelectEditorGrid(savedEditorGrid or "messages") end

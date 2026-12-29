@@ -114,20 +114,9 @@ function mod:OnDisable()
 end
 
 function mod:BuildConfigUI(parent, offset)
-    local tab = CreateFrame("Button", "m_utilsExtenderLayerSwapTab", parent, "UIPanelButtonTemplate")
-    tab:SetPoint("TOPLEFT", 24, offset)
-    tab:SetSize(180, 28)
-    tab:SetText("Layer-swap")
-    local page = CreateFrame("Frame", "m_utilsExtenderLayerSwap", parent)
-    page:SetPoint("TOPLEFT", 0, offset - 38)
-    page:SetSize(parent:GetWidth(), parent:GetHeight() + offset - 48)
-    tab:SetScript("OnClick", function() page:Show(); tab:LockHighlight() end)
-    tab:LockHighlight()
-
-    local check = CreateFrame("CheckButton", "m_utilsExtenderLayerSwapAutoAccept", page, "UICheckButtonTemplate")
-    check:SetPoint("TOPLEFT", 24, 0)
-    check:SetSize(36, 36)
-    _G["m_utilsExtenderLayerSwapAutoAcceptText"]:SetText("Auto-accept invites for LayerSwap")
+    local check = CreateFrame("CheckButton", "m_utilsExtenderLayerSwapAutoAccept", parent, "UICheckButtonTemplate")
+    local label = _G.m_utilsExtenderLayerSwapAutoAcceptText
+    label:SetText("Accept invites while swapping layers")
     check:SetScript("OnClick", function(button)
         self.db.layerSwapAutoAccept = button:GetChecked() == true
         self:CancelLayerSwapAccept()
@@ -135,17 +124,14 @@ function mod:BuildConfigUI(parent, offset)
         self:RefreshLayerSwapConfig()
     end)
     self.layerSwapCheck = check
-    local status = page:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    status:SetPoint("TOPLEFT", 24, -48)
-    status:SetWidth(page:GetWidth() - 48)
+    offset = addon:PlaceConfigCheck(parent, offset, check, label,
+        "For the LayerSwap addon. Swap actions accept any invite within 10 seconds, including unrelated invites. "
+        .. "LayerSwap's own controls may also stop a search or leave a group. Off by default.")
+    local status = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    status:SetPoint("TOPLEFT", 16, offset - 10)
+    status:SetWidth(parent:GetWidth() - 32)
     status:SetJustifyH("LEFT")
     self.layerSwapStatus = status
-    local help = page:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    help:SetPoint("TOPLEFT", status, "BOTTOMLEFT", 0, -16)
-    help:SetWidth(page:GetWidth() - 48)
-    help:SetJustifyH("LEFT")
-    help:SetText("Off by default. Swap actions accept any invite within 10 seconds, including unrelated invites. "
-        .. "LayerSwap's own controls may also stop a search or leave a group.")
-    page:SetScript("OnShow", function() self:RefreshLayerSwapConfig() end)
+    parent:HookScript("OnShow", function() self:RefreshLayerSwapConfig() end)
     self:RefreshLayerSwapConfig()
 end

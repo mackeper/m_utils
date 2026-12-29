@@ -316,6 +316,7 @@ end
 
 load("Core.lua")
 load("Lib/SpellSearch.lua")
+load("ConfigPad.lua")
 load("Config.lua")
 load("Modules/ExampleFeature.lua")
 load("Modules/BuffConditions.lua")
@@ -351,7 +352,7 @@ assert(example.enabled and defaults.enabled)
 assert(m_utilsConfigFrame.template == "BackdropTemplate")
 assert(not m_utilsConfigFrame:IsShown())
 assert(healthyConfigBuilt, "Broken config prevented later module settings from building")
-assert(m_utilsConfigPage4.fonts[4].text == "Unable to build module settings. See chat for details.")
+assert(m_utilsConfigPage4.fonts[1].text == "Unable to build module settings. See chat for details.")
 local configErrorReported = false
 for _, message in ipairs(messages) do
     if message:find("Expected config failure", 1, true) then configErrorReported = true end
@@ -359,23 +360,26 @@ end
 assert(configErrorReported, "Config failure was not reported")
 assert(addon:BuildConfigUI() == m_utilsConfigFrame)
 assert(m_utilsConfigFrame.width == 1064 and m_utilsConfigFrame.height == 728)
-assert(m_utilsConfigPage1.width == 854 and m_utilsConfigPage1.height == 650)
-local desc = m_utilsConfigPage1.fonts[2]
-assert(desc.point[1] == "TOPLEFT" and desc.point[3] == "BOTTOMLEFT")
-assert(desc.point[2] == m_utilsConfigPage1.fonts[1], "Description is not directly below the module title")
-assert(m_utilsConfigCheck1.point[2] == desc, "Enable checkbox is not below the description")
-assert(desc.width == 804 and desc.justify == "LEFT")
-assert(m_utilsConfigPage2.fonts[2].text == addon:GetModule("m_buffs").description)
-assert(m_utilsConfigPage1:IsShown() and m_utilsConfigTab1.highlighted)
-assert(not m_utilsConfigPage2:IsShown() and not m_utilsConfigPage3:IsShown())
-assert(m_utilsConfigCheck1.parent == m_utilsConfigPage1)
-assert(m_utilsConfigTab2.text == "m_buffs")
-m_utilsConfigTab2.scripts.OnClick()
-assert(not m_utilsConfigPage1:IsShown() and m_utilsConfigPage2:IsShown())
-assert(not m_utilsConfigTab1.highlighted and m_utilsConfigTab2.highlighted)
+-- Features are grouped in tabs; modules without a group of their own go under Extras with their plain names.
+assert(m_utilsConfigGroup1.text == "Combat" and m_utilsConfigGroup2.text == "Extras" and not m_utilsConfigGroup3)
+assert(m_utilsConfigGroup1.highlighted and m_utilsConfigTab2:IsShown() and not m_utilsConfigTab1:IsShown())
+assert(m_utilsConfigTab2.fonts[1].text == "Buff reminders" and m_utilsConfigTab1.fonts[1].text == "Example")
+assert(m_utilsConfigTab1.fonts[2].text == "On" and m_utilsConfigTab2.fonts[2].text == "Off")
+assert(m_utilsConfigPage2:IsShown(), "A tab did not open its first feature")
+assert(m_utilsConfigCheck1.parent == m_utilsConfigTab1 and m_utilsConfigPage1.parent == m_utilsConfigList)
+assert(m_utilsConfigScroll.child == m_utilsConfigList)
+m_utilsConfigGroup2.scripts.OnClick()
+assert(m_utilsConfigGroup2.highlighted and not m_utilsConfigGroup1.highlighted)
+assert(not m_utilsConfigPage2:IsShown() and not m_utilsConfigTab2:IsShown() and m_utilsConfigPage1:IsShown())
+-- One feature is unfolded at a time, below its own header and above the next one.
 m_utilsConfigTab3.scripts.OnClick()
-assert(m_utilsConfigPage3:IsShown() and not m_utilsConfigPage2:IsShown())
-m_utilsConfigTab1.scripts.OnClick()
+assert(m_utilsConfigPage3:IsShown() and not m_utilsConfigPage1:IsShown() and m_utilsConfigTab1:IsShown())
+assert(m_utilsConfigPage3.point[3] == m_utilsConfigTab3.point[3] - m_utilsConfigTab3.height)
+assert(m_utilsConfigTab4.point[3] < m_utilsConfigPage3.point[3] - m_utilsConfigPage3.height)
+m_utilsConfigTab3.scripts.OnClick()
+assert(not m_utilsConfigPage3:IsShown() and m_utilsConfigTab3:IsShown(), "The open feature did not fold")
+addon:StepConfigGroup(1)
+assert(m_utilsConfigGroup1.highlighted and m_utilsConfigPage2:IsShown(), "The tabs do not wrap around")
 
 fire("PLAYER_LEVEL_UP", 12)
 lastMessageContains("You reached level 12!")
@@ -490,7 +494,7 @@ local function groupCheck(index)
         end
     end
 end
-m_utilsConfigTab2.scripts.OnClick()
+addon:SelectConfigFeature("m_buffs")
 buffs = {
     { name = "Arcane Intellect", icon = 135932, spellId = 1459 },
     { name = "Prayer of Fortitude", icon = 135941, spellId = 21562 },
@@ -509,14 +513,14 @@ selectBuff(1459, true)
 assert(#missing.db.buffs == 2, "Duplicate spell IDs were not removed")
 assert(buffCheck(1459):GetChecked() and buffCheck(21562):GetChecked())
 assert(not missing.enabled, "Selecting buffs enabled the reminder module")
-m_utilsConfigTab1.scripts.OnClick()
-m_utilsConfigTab2.scripts.OnClick()
+addon:SelectConfigFeature("Example")
+addon:SelectConfigFeature("m_buffs")
 assert(buffCheck(1459):GetChecked(), "Tab switching discarded selections")
-m_utilsConfigTab1.scripts.OnClick()
+addon:SelectConfigFeature("Example")
 buffs = {}
 fire("UNIT_AURA", "player")
 assert(buffCheck(1459).label.text == "Arcane Intellect", "Hidden settings refreshed unexpectedly")
-m_utilsConfigTab2.scripts.OnClick()
+addon:SelectConfigFeature("m_buffs")
 assert(buffCheck(1459).label.text == "Arcane Intellect (missing)", "Showing settings did not refresh buffs")
 buffs = {}
 fire("UNIT_AURA", "player")
@@ -982,21 +986,21 @@ PlayerFrame.healthbar:SetStatusBarColor(0, 1, 0, 1)
 TargetFrame.healthbar:SetStatusBarColor(0, 1, 0, 1)
 fire("ADDON_LOADED", "m_utils")
 fire("PLAYER_LOGIN")
-assert(m_utilsConfigTab1.text == "m_buffs")
+assert(m_utilsConfigTab1.fonts[1].text == "Buff reminders")
 assert(m_utilsConfigCheck1:GetChecked() == m_utils:GetModule("m_buffs").enabled)
-assert(m_utilsConfigTab2.text == "m_map_icon")
-assert(m_utilsConfigTab3.text == "m_aggro")
-assert(m_utilsConfigTab4.text == "m_stats")
-assert(m_utilsConfigTab5.text == "m_userinterface")
+assert(m_utilsConfigTab2.fonts[1].text == "Minimap button")
+assert(m_utilsConfigTab3.fonts[1].text == "Threat")
+assert(m_utilsConfigTab4.fonts[1].text == "Hourly stats")
+assert(m_utilsConfigTab5.fonts[1].text == "Health & mana")
 assert(m_utils:GetModule("m_userinterface").db == oldFramesSettings and not m_utilsDB.modules.m_frames,
     "Renaming the UI module lost existing frame settings")
-assert(m_utilsConfigTab6.text == "m_flight")
-assert(m_utilsConfigTab7.text == "m_macro")
-assert(m_utilsConfigTab8.text == "m_professions")
-assert(m_utilsConfigTab9.text == "m_navigate")
-assert(m_utilsConfigTab10.text == "m_addon_extender")
-assert(m_utilsConfigTab11.text == "m_gamepad")
-assert(m_utilsConfigTab12.text == "m_taint")
+assert(m_utilsConfigTab6.fonts[1].text == "Flight timer")
+assert(m_utilsConfigTab7.fonts[1].text == "Macros")
+assert(m_utilsConfigTab8.fonts[1].text == "Fishing & activity sessions")
+assert(m_utilsConfigTab9.fonts[1].text == "Waypoints")
+assert(m_utilsConfigTab10.fonts[1].text == "LayerSwap")
+assert(m_utilsConfigTab11.fonts[1].text == "Wheels & Quick Chat")
+assert(m_utilsConfigTab12.fonts[1].text == "Error log")
 assert(loadfile("tests/taint.lua"))({
     addon = m_utils, mod = m_utils:GetModule("m_taint"), fire = fire,
     commandKey = commandKey, lastMessageContains = lastMessageContains,
@@ -1009,6 +1013,7 @@ assert(loadfile("tests/quickchat_keyboard.lua"))(m_utils:GetModule("m_gamepad"),
 assert(loadfile("tests/addon_extender.lua"))({
     addon = m_utils, mod = m_utils:GetModule("m_addon_extender"), fire = fire,
 })
+assert(loadfile("tests/config_pad.lua"))()
 assert(loadfile("tests/config_layout.lua"))({ addon = m_utils, frames = frames })
 assert(loadfile("tests/frames.lua"))({
     mod = m_utils:GetModule("m_userinterface"), addon = m_utils, fire = fire,

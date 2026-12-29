@@ -371,8 +371,8 @@ function mod:BuildActivityConfigUI(parent, offset)
     pause:SetScript("OnClick", function() self:ToggleActivityPause() end)
     self.activityPauseButton = pause
     local fontSlider = CreateFrame("Slider", "m_utilsActivityFontSize", parent, "OptionsSliderTemplate")
-    fontSlider:SetPoint("TOPLEFT", 390, offset - 12)
-    fontSlider:SetSize(260, 16)
+    fontSlider:SetPoint("TOPLEFT", 560, offset - 12)
+    fontSlider:SetSize(155, 16)
     fontSlider:SetMinMaxValues(10, 18)
     fontSlider:SetValueStep(1)
     fontSlider:SetObeyStepOnDrag(true)
@@ -386,8 +386,8 @@ function mod:BuildActivityConfigUI(parent, offset)
     end)
     fontSlider:SetValue(self.db.sessionFontSize or 12)
     local scaleSlider = CreateFrame("Slider", "m_utilsActivityScale", parent, "OptionsSliderTemplate")
-    scaleSlider:SetPoint("TOPLEFT", 680, offset - 12)
-    scaleSlider:SetSize(150, 16)
+    scaleSlider:SetPoint("TOPLEFT", 560, offset - 58)
+    scaleSlider:SetSize(155, 16)
     scaleSlider:SetMinMaxValues(50, 150)
     scaleSlider:SetValueStep(5)
     scaleSlider:SetObeyStepOnDrag(true)
@@ -404,7 +404,7 @@ function mod:BuildActivityConfigUI(parent, offset)
     scaleSlider:SetValue(savedScale * 100)
     self.activityStatus = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     self.activityStatus:SetPoint("TOPLEFT", 182, offset - 42)
-    self.activityStatus:SetWidth(parent:GetWidth() - 206)
+    self.activityStatus:SetWidth(parent:GetWidth() - 390)
     self.activityStatus:SetJustifyH("LEFT")
     local title = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     title:SetPoint("TOPLEFT", 24, offset - 82)
@@ -412,7 +412,7 @@ function mod:BuildActivityConfigUI(parent, offset)
     self.activityAutoChecks = {}
     for i, kind in ipairs(self.activityKinds) do
         local check = CreateFrame("CheckButton", "m_utilsActivityAuto" .. i, parent, "UICheckButtonTemplate")
-        check:SetPoint("TOPLEFT", 24 + ((i - 1) % 2) * 390, offset - 108 - math.floor((i - 1) / 2) * 34)
+        check:SetPoint("TOPLEFT", 24 + ((i - 1) % 2) * 360, offset - 108 - math.floor((i - 1) / 2) * 34)
         check:SetSize(28, 28)
         _G["m_utilsActivityAuto" .. i .. "Text"]:SetText("Auto-start on " .. kind.name)
         check:SetChecked(self.db.autoStart[kind.key] == true)
@@ -435,11 +435,7 @@ function mod:BuildActivityConfigUI(parent, offset)
         check:SetScript("OnClick", function() self:SetActivityAuctionProvider(provider.key) end)
         self.activityAuctionProviderChecks[provider.key] = check
     end
-    local help = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    help:SetPoint("TOPLEFT", 24, offset - 404)
-    help:SetWidth(parent:GetWidth() - 48)
-    help:SetJustifyH("LEFT")
-    help:SetText("TSM Min Buyout is the default and uses TSM's last available realm minimum buyout. "
+    parent.configHelp = "TSM Min Buyout is the default and uses TSM's last available realm minimum buyout. "
         .. "The selected provider has no automatic fallback.\n\n"
         .. "Auto-start choices only start a session; they do not filter its items. Ordinary loot means mobs and containers, "
         .. "not profession loot. Crafting recipes are recognized from your opened profession windows.\n\n"
@@ -450,6 +446,6 @@ function mod:BuildActivityConfigUI(parent, offset)
         .. "After 60 seconds without input, loot, XP, or profession activity, sessions auto-pause. "
         .. "Any key/mouse press or tracked activity resumes them. "
         .. "Manual Pause freezes time and tracking; the same activity resumes it, or use Resume. Sessions are saved per character "
-        .. "and restored paused after reload/logout. End session archives it in Activity history.")
+        .. "and restored paused after reload/logout. End session archives it in Activity history."
     self:RefreshActivityControls()
 end

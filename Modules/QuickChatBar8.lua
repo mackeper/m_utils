@@ -10,31 +10,59 @@ local centered, centerTimeout = 0.2, 1
 local stickCVar = "GamePadStickAxisButtons"
 local openerName = "m_utilsBar8WheelOpen"
 local actionName = "m_utilsBar8WheelConfirm"
-local wheelName = "Macro Wheel"
-local wheelIcon = "INV_Misc_Gear_01"
-_G["BINDING_NAME_CLICK " .. openerName .. ":LeftButton"] = "Open Macro Wheel"
+-- Each wheel opens with its own mouse-button name on the same opener, so one secure frame serves them all.
+-- The number of wheels is fixed because Bindings.xml lists their key bindings.
+local wheels = {
+    { button = "LeftButton", icon = "INV_Misc_Gear_01" },
+    { button = "Wheel2", icon = "INV_Potion_54" },
+    { button = "Wheel3", icon = "Ability_Mount_RidingHorse" },
+    { button = "Wheel4", icon = "INV_Sword_04" },
+}
+for i, wheel in ipairs(wheels) do
+    wheel.name = i == 1 and "Macro Wheel" or "Macro Wheel " .. i
+    _G["BINDING_NAME_CLICK " .. openerName .. ":" .. wheel.button] = "Open " .. wheel.name
+end
 
-function mod:PickupBar8Wheel()
-    self:PickupWheelMacro(wheelName, "/click " .. openerName .. " LeftButton 1", wheelIcon, wheelName, "m Bar 8 Wheel")
+function mod:GetMacroWheelName(wheel)
+    return (self.db.macroWheelNames or {})[wheel] or wheels[wheel].name
+end
+
+function mod:GetMacroWheelActions(wheel)
+    return (self.db.macroWheels or {})[wheel] or {}
+end
+
+function mod:PickupBar8Wheel(wheel)
+    local info = wheels[wheel or 1]
+    self:PickupWheelMacro(info.name, "/click " .. openerName .. " " .. info.button .. " 1", info.icon, info.name,
+        info == wheels[1] and "m Bar 8 Wheel" or nil)
 end
 
 function mod:CreateBar8Drag(parent, offset)
-    local drag = CreateFrame("Button", "m_utilsBar8WheelDrag", parent)
-    drag:SetSize(32, 32)
-    drag:SetPoint("TOPLEFT", 225, offset - 42)
-    local texture = drag:CreateTexture(nil, "ARTWORK")
-    texture:SetAllPoints()
-    texture:SetTexture("Interface\\Icons\\" .. wheelIcon)
+    local drag
+    for i, wheel in ipairs(wheels) do
+        drag = CreateFrame("Button", "m_utilsBar8WheelDrag" .. (i == 1 and "" or i), parent)
+        drag:SetSize(32, 32)
+        drag:SetPoint("TOPLEFT", 226 + (i - 1) * 38, offset)
+        local texture = drag:CreateTexture(nil, "ARTWORK")
+        texture:SetAllPoints()
+        texture:SetTexture("Interface\\Icons\\" .. wheel.icon)
+        drag:RegisterForDrag("LeftButton")
+        local function PickupMacroWheel() self:PickupBar8Wheel(i) end
+        drag:SetScript("OnDragStart", PickupMacroWheel)
+        drag:SetScript("OnClick", PickupMacroWheel)
+        drag:SetScript("OnEnter", function(icon)
+            GameTooltip:SetOwner(icon, "ANCHOR_RIGHT")
+            GameTooltip:SetText(self:GetMacroWheelName(i))
+            GameTooltip:Show()
+        end)
+        drag:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
     local label = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     label:SetPoint("LEFT", drag, "RIGHT", 8, 0)
-    label:SetText(wheelName)
-    drag:RegisterForDrag("LeftButton")
-    local function PickupMacroWheel() self:PickupBar8Wheel() end
-    drag:SetScript("OnDragStart", PickupMacroWheel)
-    drag:SetScript("OnClick", PickupMacroWheel)
+    label:SetText("Drag to a bar")
 end
 
--- Actions: self.db.macroWheel[1..12] = { type = "spell" | "item", id } or { type = "macro", name, body }.
+-- Actions: self.db.macroWheels[wheel][1..12] = { type = "spell" | "item", id } or { type = "macro", name, body }.
 -- Macros are stored by name and body because their indices shift when other macros change.
 local function FindMacro(entry)
     local accountCount, characterCount = GetNumMacros()
@@ -103,32 +131,44 @@ end
 function mod:ApplyMacroWheel()
     local owner = self.bar8Owner
     if not owner or InCombatLockdown() then return end
-    local entries = self.db.macroWheel or {}
-    for i = 1, slotsPerPage do
-        local entry, kind, value = entries[i], nil, nil
-        if entry and entry.type == "macro" then
-            local index = FindMacro(entry)
-            if index then
-                -- Follow edits, so the entry still resolves after a later rename.
-                local name, _, body = GetMacroInfo(index)
-                entry.name, entry.body = name, body
-                kind, value = "macro", index
+    for wheel = 1, #wheels do
+        local entries = self:GetMacroWheelActions(wheel)
+        for i = 1, slotsPerPage do
+            local entry, kind, value = entries[i], nil, nil
+            if entry and entry.type == "macro" then
+                local index = FindMacro(entry)
+                if index then
+                    -- Follow edits, so the entry still resolves after a later rename.
+                    local name, _, body = GetMacroInfo(index)
+                    entry.name, entry.body = name, body
+                    kind, value = "macro", index
+                end
+            elseif entry then
+                kind, value = entry.type, entry.type == "item" and "item:" .. entry.id or entry.id
             end
-        elseif entry then
-            kind, value = entry.type, entry.type == "item" and "item:" .. entry.id or entry.id
+            owner:SetAttribute("kind" .. wheel .. "-" .. i, kind)
+            owner:SetAttribute("value" .. wheel .. "-" .. i, value)
         end
-        owner:SetAttribute("kind" .. i, kind)
-        owner:SetAttribute("value" .. i, value)
     end
     owner:SetAttribute("release", self.db.sendOnRelease ~= false)
     if self.bar8Display then self.bar8Display:Refresh() end
     self:RefreshBar8Settings()
 end
 
--- Copies Action Bar 8 once, from when the wheel mirrored it. The bar itself is left unchanged.
+local function MakeWheels(first)
+    local list = { first }
+    for i = 2, #wheels do list[i] = {} end
+    return list
+end
+
+-- Copies Action Bar 8 to the first wheel once, from when the wheel mirrored it. The bar itself is left unchanged.
 -- final: action slots are loaded, so an empty bar is really empty.
 function mod:ImportBar8(final)
-    if self.db.macroWheel or type(GetActionInfo) ~= "function" then return end
+    if self.db.macroWheel then
+        -- Saved when there was a single wheel.
+        self.db.macroWheels, self.db.macroWheel = MakeWheels(self.db.macroWheel), nil
+    end
+    if self.db.macroWheels or type(GetActionInfo) ~= "function" then return end
     local entries = {}
     for i = 1, slotsPerPage do
         local slot = legacyFirstSlot + i - 1
@@ -144,84 +184,287 @@ function mod:ImportBar8(final)
             entries[i] = index and MakeMacroEntry(index) or name and { type = "macro", name = name } or nil
         end
     end
-    if final or next(entries) then self.db.macroWheel = entries end
+    if final or next(entries) then self.db.macroWheels = MakeWheels(entries) end
 end
 
-function mod:SetMacroWheelSlot(slot, entry)
-    self.db.macroWheel = self.db.macroWheel or {}
-    self.db.macroWheel[slot] = entry
+function mod:SetMacroWheelSlot(wheel, slot, entry)
+    self.db.macroWheels = self.db.macroWheels or MakeWheels({})
+    self.db.macroWheels[wheel][slot] = entry
     self:ApplyMacroWheel()
+    addon:NotifyConfig()
+end
+
+-- What the player can put on a wheel, for the list beside it.
+local function KnownSpells()
+    local byName, entries = {}, {}
+    -- The spellbook lists the ranks of a spell in rising order, so the last one is the highest.
+    for _, id in ipairs(addon.SpellSearch.SpellbookIDs()) do
+        local name = addon.SpellSearch.SpellInfo(id)
+        if name and not (C_Spell.IsSpellPassive and C_Spell.IsSpellPassive(id)) then byName[name] = id end
+    end
+    for name, id in pairs(byName) do entries[#entries + 1] = { type = "spell", id = id, name = name } end
+    return entries
+end
+
+local function UsableItems()
+    local seen, entries = {}, {}
+    if not C_Container then return entries end
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local id = C_Container.GetContainerItemID(bag, slot)
+            if id and not seen[id] and C_Item.GetItemSpell(id) then
+                seen[id] = true
+                entries[#entries + 1] = { type = "item", id = id, name = C_Item.GetItemNameByID(id) }
+            end
+        end
+    end
+    return entries
+end
+
+local function SavedMacros()
+    local accountCount, characterCount = GetNumMacros()
+    local accountMax, entries = MAX_ACCOUNT_MACROS or 120, {}
+    for i = 1, accountMax + characterCount do
+        if i <= accountCount or i > accountMax then entries[#entries + 1] = MakeMacroEntry(i) end
+    end
+    return entries
+end
+
+local sources = {
+    { name = "Spells", list = KnownSpells, empty = "No spells found." },
+    { name = "Items", list = UsableItems, empty = "No usable items in your bags." },
+    { name = "Macros", list = SavedMacros, empty = "No macros yet." },
+}
+
+-- The action's name below its icon, on at most two lines.
+local function CreateNameLabel(button, width)
+    local label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    label:SetPoint("TOP", button, "BOTTOM", 0, -1)
+    label:SetWidth(width)
+    label:SetJustifyH("CENTER")
+    if label.SetMaxLines then label:SetMaxLines(2) end
+    return label
+end
+
+local function ShowEntryTooltip(owner, entry)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    if entry.type == "spell" then GameTooltip:SetSpellByID(entry.id)
+    elseif entry.type == "item" then GameTooltip:SetItemByID(entry.id)
+    else GameTooltip:SetText(entry.name) end
+    GameTooltip:Show()
+end
+
+function mod:ShowWheelActions(source)
+    local frame = self.bar8Settings
+    self.wheelSource = source
+    local entries = sources[source].list()
+    table.sort(entries, function(a, b) return (a.name or "") < (b.name or "") end)
+    for i, tab in ipairs(frame.sourceTabs) do
+        if i == source then tab:LockHighlight() else tab:UnlockHighlight() end
+    end
+    for i, entry in ipairs(entries) do
+        local button = frame.actions[i]
+        if not button then
+            button = CreateFrame("Button", nil, frame.actionContent)
+            button:SetSize(38, 38)
+            button:SetPoint("TOPLEFT", 14 + (i - 1) % 5 * 61, -4 - math.floor((i - 1) / 5) * 68)
+            button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+            button.icon = button:CreateTexture(nil, "ARTWORK")
+            button.icon:SetAllPoints()
+            button.nameLabel = CreateNameLabel(button, 58)
+            button:SetScript("OnClick", function(clicked)
+                if InCombatLockdown() then return end
+                local new = clicked.entry
+                self:SetMacroWheelSlot(self.editWheel, self.editSlot, new.type == "macro"
+                    and { type = "macro", name = new.name, body = new.body } or { type = new.type, id = new.id })
+            end)
+            button:SetScript("OnEnter", function(clicked) ShowEntryTooltip(clicked, clicked.entry) end)
+            button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            local function Slot() return frame.buttons[self.editSlot] end
+            button.configNext, button.configBack, button.configHint = Slot, Slot, "Put it in the slot"
+            frame.actions[i] = button
+        end
+        button.entry = entry
+        button.icon:SetTexture(EntryIcon(entry))
+        button.nameLabel:SetText(entry.name or "")
+        button:Show()
+    end
+    for i = #entries + 1, #frame.actions do frame.actions[i]:Hide() end
+    frame.actionEmpty:SetText(#entries == 0 and sources[source].empty or "")
+    frame.actionContent:SetSize(312, math.max(1, math.ceil(#entries / 5) * 68 + 8))
+    frame.actionScroll:SetVerticalScroll(0)
+end
+
+function mod:SelectWheelSlot(slot)
+    self.editSlot = slot
+    self:RefreshBar8Settings()
 end
 
 function mod:RefreshBar8Settings()
     if not self.bar8Settings then return end
     local locked = InCombatLockdown()
     self.bar8Settings.status:SetText(locked and "The Macro Wheel cannot be edited in combat."
-        or "Drag spells, items, or macros here. Drag an action to move or remove it.")
+        or "Slot " .. self.editSlot .. ": choose an action below, or drag one onto the wheel.")
     for i, button in ipairs(self.bar8Settings.buttons) do
-        button.icon:SetTexture(EntryIcon((self.db.macroWheel or {})[i]))
+        local entry = self:GetMacroWheelActions(self.editWheel)[i]
+        button.icon:SetTexture(EntryIcon(entry))
+        button.nameLabel:SetText(entry and EntryName(entry) or "")
         button.icon:SetDesaturated(locked)
+        if i == self.editSlot then button:LockHighlight() else button:UnlockHighlight() end
     end
+    for i, tab in ipairs(self.bar8Settings.wheelTabs) do
+        tab:SetText(self:GetMacroWheelName(i))
+        if i == self.editWheel then tab:LockHighlight() else tab:UnlockHighlight() end
+    end
+end
+
+function mod:SelectMacroWheel(wheel)
+    self.bar8Settings.nameEdit:ClearFocus()
+    self.editWheel = wheel
+    self.bar8Settings.nameEdit:SetText((self.db.macroWheelNames or {})[wheel] or "")
+    self:RefreshBar8Settings()
+end
+
+-- An empty name restores the default.
+function mod:RenameMacroWheel(wheel, name)
+    name = name:gsub("|", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    self.db.macroWheelNames = self.db.macroWheelNames or {}
+    self.db.macroWheelNames[wheel] = name ~= "" and name or nil
+    self:RefreshBar8Settings()
+    if self.bar8Display then self.bar8Display:Refresh() end
 end
 
 function mod:CreateBar8Settings(parent, offset)
     local frame = CreateFrame("Frame", nil, parent)
-    frame:SetPoint("TOPLEFT", 24, offset - 110)
-    frame:SetSize(750, 200)
-    frame.buttons = {}
-    frame.status = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    frame.status:SetPoint("TOPLEFT", 0, 0)
-    frame.status:SetWidth(740)
-    frame.status:SetJustifyH("LEFT")
+    frame:SetPoint("TOPLEFT", 24, offset - 78)
+    frame:SetSize(700, 400)
+    frame.buttons, frame.actions = {}, {}
+    self.editWheel, self.editSlot, self.wheelSource = 1, 1, 1
+
+    -- The wheel as it looks in use, with slot 1 at the top.
+    local centerX, centerY, radius = 174, -216, 143
+    local dial = frame:CreateTexture(nil, "BACKGROUND")
+    dial:SetPoint("CENTER", frame, "TOPLEFT", centerX, centerY)
+    dial:SetSize(366, 366)
+    dial:SetTexture("Interface\\AddOns\\m_utils\\Textures\\WheelBackground")
+    local function PointedSlot()
+        local wedge = self:GetStickWedge()
+        return wedge and frame.buttons[wedge]
+    end
+    local function EmptySlot(slot)
+        if not InCombatLockdown() then self:SetMacroWheelSlot(self.editWheel, slot, nil) end
+    end
 
     for i = 1, slotsPerPage do
         local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-        button:SetSize(44, 44)
-        button:SetPoint("TOPLEFT", (i - 1) * 52, -32)
+        button:SetSize(40, 40)
+        local angle = (i - 1) * 2 * math.pi / slotsPerPage
+        button:SetPoint("CENTER", frame, "TOPLEFT", centerX + math.sin(angle) * radius, centerY + math.cos(angle) * radius)
+        button.configHint = "Choose an action"
+        button.configNext = function() return frame.actions[1] end
+        button.configClear = function() EmptySlot(i) end
+        button.configStick = PointedSlot
         button.wheelSlot = i
         button:RegisterForDrag("LeftButton")
         button.icon = button:CreateTexture(nil, "ARTWORK")
         button.icon:SetPoint("CENTER")
-        button.icon:SetSize(34, 34)
+        button.icon:SetSize(32, 32)
         local number = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        number:SetPoint("TOP", button, "BOTTOM", 0, -4)
+        number:SetPoint("BOTTOMRIGHT", -3, 3)
         number:SetText(tostring(i))
+        -- Wider names would run under the next slot.
+        button.nameLabel = CreateNameLabel(button, 52)
         button:SetScript("OnDragStart", function(clicked)
-            local entry = (self.db.macroWheel or {})[clicked.wheelSlot]
+            local entry = self:GetMacroWheelActions(self.editWheel)[clicked.wheelSlot]
             if InCombatLockdown() or not entry or GetCursorInfo() then return end
             PickupEntry(entry)
-            self:SetMacroWheelSlot(clicked.wheelSlot, nil)
+            self:SetMacroWheelSlot(self.editWheel, clicked.wheelSlot, nil)
         end)
         local function Place(clicked)
+            self:SelectWheelSlot(clicked.wheelSlot)
             if InCombatLockdown() or not GetCursorInfo() then return end
             local entry = CursorEntry()
             if not entry then
                 self:Print("The Macro Wheel accepts spells, items, mounts, and macros.")
                 return
             end
-            local previous = (self.db.macroWheel or {})[clicked.wheelSlot]
+            local previous = self:GetMacroWheelActions(self.editWheel)[clicked.wheelSlot]
             ClearCursor()
-            self:SetMacroWheelSlot(clicked.wheelSlot, entry)
+            self:SetMacroWheelSlot(self.editWheel, clicked.wheelSlot, entry)
             if previous then PickupEntry(previous) end
         end
         button:SetScript("OnReceiveDrag", Place)
         button:SetScript("OnClick", Place)
         button:SetScript("OnEnter", function(clicked)
-            local entry = (self.db.macroWheel or {})[clicked.wheelSlot]
-            if not entry then return end
-            GameTooltip:SetOwner(clicked, "ANCHOR_RIGHT")
-            if entry.type == "spell" then GameTooltip:SetSpellByID(entry.id)
-            elseif entry.type == "item" then GameTooltip:SetItemByID(entry.id)
-            else GameTooltip:SetText(entry.name) end
-            GameTooltip:Show()
+            local entry = self:GetMacroWheelActions(self.editWheel)[clicked.wheelSlot]
+            if entry then ShowEntryTooltip(clicked, entry) end
         end)
         button:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
         frame.buttons[i] = button
     end
-    frame:SetScript("OnShow", function() self:RefreshBar8Settings() end)
+
+    frame.wheelTabs = {}
+    for i = 1, #wheels do
+        local tab = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+        tab:SetSize(168, 26)
+        tab:SetPoint("TOPLEFT", (i - 1) * 176, 0)
+        tab:SetScript("OnClick", function() self:SelectMacroWheel(i) end)
+        frame.wheelTabs[i] = tab
+    end
+    local nameLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    nameLabel:SetPoint("TOPLEFT", 360, -44)
+    nameLabel:SetText("Wheel name")
+    local nameEdit = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+    nameEdit:SetSize(180, 28)
+    nameEdit:SetPoint("TOPLEFT", 460, -37)
+    nameEdit:SetAutoFocus(false)
+    if nameEdit.SetMaxLetters then nameEdit:SetMaxLetters(16) end
+    nameEdit:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
+    nameEdit:SetScript("OnEscapePressed", function(box)
+        box:SetText((self.db.macroWheelNames or {})[self.editWheel] or "")
+        box:ClearFocus()
+    end)
+    nameEdit:SetScript("OnEditFocusLost", function(box) self:RenameMacroWheel(self.editWheel, box:GetText() or "") end)
+    nameEdit:SetScript("OnHide", function(box) box:ClearFocus() end)
+    frame.nameEdit = nameEdit
+    nameEdit:SetText((self.db.macroWheelNames or {})[1] or "")
+
+    frame.status = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    frame.status:SetPoint("TOPLEFT", 360, -78)
+    frame.status:SetWidth(330)
+    frame.status:SetJustifyH("LEFT")
+    frame.sourceTabs = {}
+    for i, source in ipairs(sources) do
+        local tab = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+        tab:SetSize(100, 26)
+        tab:SetPoint("TOPLEFT", 360 + (i - 1) * 106, -114)
+        tab:SetText(source.name)
+        tab:SetScript("OnClick", function() self:ShowWheelActions(i) end)
+        frame.sourceTabs[i] = tab
+    end
+    frame.actionScroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+    frame.actionScroll:SetPoint("TOPLEFT", 360, -148)
+    frame.actionScroll:SetSize(312, 206)
+    frame.actionContent = CreateFrame("Frame", nil, frame.actionScroll)
+    frame.actionContent:SetSize(312, 1)
+    frame.actionScroll:SetScrollChild(frame.actionContent)
+    frame.actionEmpty = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    frame.actionEmpty:SetPoint("TOPLEFT", 366, -156)
+    frame.emptyButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    frame.emptyButton:SetSize(150, 26)
+    frame.emptyButton:SetPoint("TOPLEFT", 360, -364)
+    frame.emptyButton:SetText("Empty this slot")
+    frame.emptyButton:SetScript("OnClick", function() EmptySlot(self.editSlot) end)
+
+    frame:SetScript("OnShow", function()
+        self:RefreshBar8Settings()
+        self:ShowWheelActions(self.wheelSource)
+    end)
     frame:SetScript("OnEvent", function() if frame:IsShown() then self:RefreshBar8Settings() end end)
     frame:RegisterEvent("PLAYER_REGEN_DISABLED")
     frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    -- Item names can arrive after the wheel is shown.
+    frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
     frame:Hide()
     self.bar8Settings = frame
 end
@@ -280,11 +523,14 @@ local closeSnippet = [[
 
 local controlSnippet = [[
     if not down or not self:GetAttribute("enabled") then return end
-    if button == "LeftButton" then
+    local wheel = self:GetAttribute("opener-" .. button)
+    if wheel then
+        -- A wheel's own opener closes it; another wheel's opener replaces it.
         if self:GetAttribute("open") then
             self:RunAttribute("close")
-            return
+            if wheel == self:GetAttribute("wheel") then return end
         end
+        self:SetAttribute("wheel", wheel)
         self:SetAttribute("keyboard-selected", 0)
         self:SetAttribute("open", true)
         local action = self:GetFrameRef("action")
@@ -336,7 +582,7 @@ local controlSnippet = [[
         local found
         for step = 1, 12 do
             local slot = (selected - 1 + direction * step) % 12 + 1
-            if self:GetAttribute("kind" .. slot) then
+            if self:GetAttribute("kind" .. self:GetAttribute("wheel") .. "-" .. slot) then
                 self:SetAttribute("keyboard-selected", slot)
                 found = true
                 break
@@ -351,9 +597,10 @@ local controlSnippet = [[
 
 -- Arms the clicked button with the action in "slot"; shared by the stick, keyboard and mouse.
 local armSnippet = [[
-    local kind = slot and control:GetAttribute("kind" .. slot)
+    local id = slot and control:GetAttribute("wheel") .. "-" .. slot
+    local kind = id and control:GetAttribute("kind" .. id)
     if not kind then return false end
-    self:SetAttribute(kind, control:GetAttribute("value" .. slot))
+    self:SetAttribute(kind, control:GetAttribute("value" .. id))
     self:SetAttribute("type", kind)
     return nil, true
 ]]
@@ -510,8 +757,9 @@ local function CreateDisplay(owner)
         local slot = owner:GetAttribute("aimed") or PreviewSlot(stick)
         if slot == owner:GetAttribute("stale") then slot = nil end
         local keyboardSlot = owner:GetAttribute("keyboard-selected")
-        if slot and not owner:GetAttribute("kind" .. slot) then slot = nil end
-        if not keyboardSlot or not owner:GetAttribute("kind" .. keyboardSlot) then keyboardSlot = nil end
+        local prefix = "kind" .. owner:GetAttribute("wheel") .. "-"
+        if slot and not owner:GetAttribute(prefix .. slot) then slot = nil end
+        if not keyboardSlot or not owner:GetAttribute(prefix .. keyboardSlot) then keyboardSlot = nil end
         if slot == previewSlot and keyboardSlot == previewKeyboardSlot then return end
         previewSlot, previewKeyboardSlot = slot, keyboardSlot
         local function UpdateHighlight(texture, selected)
@@ -524,7 +772,7 @@ local function CreateDisplay(owner)
         local lines = {}
         local function Describe(input, selected)
             if not selected then return end
-            local entry = (mod.db.macroWheel or {})[selected]
+            local entry = mod:GetMacroWheelActions(owner:GetAttribute("wheel"))[selected]
             lines[#lines + 1] = input .. ": " .. (entry and EntryName(entry) or "Slot " .. selected)
         end
         Describe("Stick", slot)
@@ -534,12 +782,12 @@ local function CreateDisplay(owner)
 
     frame:SetScript("OnUpdate", RefreshPreview)
     frame.Refresh = function()
-        title:SetText(wheelName)
+        title:SetText(mod:GetMacroWheelName(owner:GetAttribute("wheel")))
         hint:SetText((owner:GetAttribute("release") and "Stick: select, release to use" or "Stick: select")
             .. "   Up / Down: select (blue = keyboard)\n"
             .. "A / R3 / Enter or click: use   B / Escape: close")
         for wedge, icon in ipairs(icons) do
-            icon:SetTexture(EntryIcon((mod.db.macroWheel or {})[wedge]))
+            icon:SetTexture(EntryIcon(mod:GetMacroWheelActions(owner:GetAttribute("wheel"))[wedge]))
         end
         previewSlot, previewKeyboardSlot = false, false
         RefreshPreview()
@@ -567,6 +815,8 @@ function mod:EnableBar8Prototype()
         end
         PrepareAction(action)
         owner:SetFrameRef("action", action)
+        owner:SetAttribute("wheel", 1)
+        for i, wheel in ipairs(wheels) do owner:SetAttribute("opener-" .. wheel.button, i) end
         local ticker = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
         ticker:SetFrameRef("owner", owner)
         ticker:SetAttribute("_onstate-tick", tickSnippet)

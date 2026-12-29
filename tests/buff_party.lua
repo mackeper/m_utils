@@ -42,7 +42,7 @@ assert(mod.partyIcons[1].label.text == "Party Two" and mod.partyIcons[1].parent 
 mod.partyIcons[1].scripts.OnEnter(mod.partyIcons[1])
 mod.partyIcons[1].scripts.OnLeave()
 
-m_utilsConfigTab2.scripts.OnClick()
+addon:SelectConfigFeature("m_buffs")
 m_utilsBuffScopeParty.scripts.OnClick()
 local partyRow = assert(buffCheck(19740), "Party subtab did not list the tracked buff")
 assert(partyRow.label.text == "Blessing of Might (missing on 1)" and partyRow:GetChecked())

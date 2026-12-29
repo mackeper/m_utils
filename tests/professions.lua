@@ -142,6 +142,7 @@ assert(m_utilsProfessionsFishing:IsShown() and m_utilsProfessionsFishingTab.high
 assert(m_utilsProfessionsEnchantingTab == nil, "Removed disenchant estimate tab is still present")
 assert(m_utilsFishingBind.parent == m_utilsProfessionsFishing)
 m_utilsConfigFrame:Show()
+addon:SelectConfigFeature("m_professions")
 m_utilsFishingBind.scripts.OnClick()
 assert(mod.capturing)
 m_utilsProfessionsActivityTab.scripts.OnClick()

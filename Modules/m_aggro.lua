@@ -404,52 +404,30 @@ function mod:OnDisable()
 end
 
 function mod:BuildConfigUI(parent, offset)
-    local includeSelf = CreateFrame("CheckButton", "m_utilsAggroIncludeSelf", parent, "UICheckButtonTemplate")
-    includeSelf:SetPoint("TOPLEFT", 18, offset)
-    includeSelf:SetSize(36, 36)
-    _G.m_utilsAggroIncludeSelfText:SetText("Include yourself")
-    includeSelf:SetChecked(self.db.includeSelf == true)
-    includeSelf:SetScript("OnClick", function(check)
-        self.db.includeSelf = check:GetChecked() == true
-        if self.enabled then self:UpdateTargets() end
-    end)
-    local portraits = CreateFrame("CheckButton", "m_utilsAggroShowPortraits", parent, "UICheckButtonTemplate")
-    portraits:SetPoint("TOPLEFT", 18, offset - 44)
-    portraits:SetSize(36, 36)
-    _G.m_utilsAggroShowPortraitsText:SetText("Show portrait panel")
-    portraits:SetChecked(self.db.showPortraits == true)
-    portraits:SetScript("OnClick", function(check)
-        self.db.showPortraits = check:GetChecked() == true
-        if self.enabled then self:UpdateTargets() end
-    end)
-    local highlight = CreateFrame("CheckButton", "m_utilsAggroHighlightOthers", parent, "UICheckButtonTemplate")
-    highlight:SetPoint("TOPLEFT", 18, offset - 88)
-    highlight:SetSize(36, 36)
-    _G.m_utilsAggroHighlightOthersText:SetText("Highlight enemies targeting other party members")
-    highlight:SetChecked(self.db.highlightOthers == true)
-    highlight:SetScript("OnClick", function(check)
-        self.db.highlightOthers = check:GetChecked() == true
-        if self.enabled then self:UpdateTargets() end
-    end)
-    local threat = CreateFrame("CheckButton", "m_utilsAggroShowThreat", parent, "UICheckButtonTemplate")
-    threat:SetPoint("TOPLEFT", 18, offset - 132)
-    threat:SetSize(36, 36)
-    _G.m_utilsAggroShowThreatText:SetText("Show threat on nameplates")
-    threat:SetChecked(self.db.showThreat ~= false)
-    threat:SetScript("OnClick", function(check)
-        self.db.showThreat = check:GetChecked() == true
-        if self.enabled then self:UpdateTargets() end
-    end)
-    local help = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    help:SetPoint("TOPLEFT", 24, offset - 180)
-    help:SetWidth(parent:GetWidth() - 48)
-    help:SetJustifyH("LEFT")
-    help:SetText("Red nameplate markers identify mobs attacking another party member and show their target. "
-        .. "Show threat on nameplates controls your threat and active pet's threat: You/Pet 100% is the pull threshold. "
-        .. "Hold on your current target estimates your hold (100% secure, 0% lost). A colored OK/!/!! badge may replace unavailable player numbers.\n\n"
-        .. "Enable enemy nameplates (V). Markers do not block normal nameplate clicks. "
-        .. "WoW cannot expose every nearby mob, and client restrictions can hide threat numbers.\n\n"
-        .. "Only threat indicators are enabled by default; the panel, party-member highlights, and Include yourself are optional. "
-        .. "Portraits exclude pets. Hover portraits for details; "
-        .. "drag the panel title to move it.")
+    for _, setting in ipairs({
+        { "ShowThreat", "showThreat", "Show threat on nameplates",
+            "Your threat and your active pet's threat. You/Pet 100% is the pull threshold. Hold on your current target "
+            .. "estimates your hold: 100% is secure, 0% is lost. A colored OK/!/!! badge may replace unavailable numbers." },
+        { "HighlightOthers", "highlightOthers", "Highlight enemies on other party members",
+            "Marks enemies attacking another party member in red, and shows who they target." },
+        { "ShowPortraits", "showPortraits", "Show portrait panel",
+            "A panel with a portrait for each party member under attack. Pets are left out. Hover a portrait for details; "
+            .. "drag the panel title to move it." },
+        { "IncludeSelf", "includeSelf", "Include yourself", "Also shows enemies that attack you." },
+    }) do
+        local key, name = setting[2], "m_utilsAggro" .. setting[1]
+        local check = CreateFrame("CheckButton", name, parent, "UICheckButtonTemplate")
+        local label = _G[name .. "Text"]
+        label:SetText(setting[3])
+        -- Only the threat numbers are on by default.
+        if key == "showThreat" then check:SetChecked(self.db[key] ~= false)
+        else check:SetChecked(self.db[key] == true) end
+        check:SetScript("OnClick", function(button)
+            self.db[key] = button:GetChecked() == true
+            if self.enabled then self:UpdateTargets() end
+        end)
+        offset = addon:PlaceConfigCheck(parent, offset, check, label, setting[4])
+    end
+    self.configHelp = "Enable enemy nameplates (V). Markers do not block normal nameplate clicks.\n\n"
+        .. "WoW cannot expose every nearby mob, and client restrictions can hide threat numbers."
 end

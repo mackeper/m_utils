@@ -333,11 +333,7 @@ function mod:BuildFishingConfigUI(parent, offset)
         self.db.fishingKey = nil
         StopCapture()
     end)
-    local help = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    help:SetPoint("TOPLEFT", 24, offset - 126)
-    help:SetWidth(parent:GetWidth() - 48)
-    help:SetJustifyH("LEFT")
-    help:SetText("Your key equips the usable bound or non-bindable rod with the highest permanent Fishing bonus, then casts on the next press. "
+    parent.configHelp = "Your key equips the usable bound or non-bindable rod with the highest permanent Fishing bonus, then casts on the next press. "
         .. "Ties keep your equipped rod. Equipment bonuses are read from English tooltips; temporary lures do not affect ranking. "
         .. "Unbound rods that can become soulbound must be equipped manually. The key is borrowed while Fishing is learned and a rod is equipped or eligible in your bags. "
         .. "Press again when you hear or see the splash to reel in. Nothing fishes automatically.\n\n"
@@ -347,7 +343,7 @@ function mod:BuildFishingConfigUI(parent, offset)
         .. "The session includes collected items, elapsed time, skill gains, vendor value and optional AH estimates. "
         .. "Trunks acquired this session are replaced by their collected contents without double-counting value.\n\n"
         .. "Equipment only changes on your keypress outside combat; original weapons are not restored automatically. "
-        .. "No automatic lures, sound changes, or extra slash commands.")
+        .. "No automatic lures, sound changes, or extra slash commands."
     self:SyncFishing() -- also restores saved CVar leftovers when the module is off
 end
 
@@ -363,6 +359,8 @@ function mod:BuildConfigUI(parent, offset)
             if i == selected then page:Show(); tabs[i]:LockHighlight()
             else page:Hide(); tabs[i]:UnlockHighlight() end
         end
+        self.configHelp = pages[selected].configHelp
+        addon:ShowConfigHelp()
     end
     for i, definition in ipairs(definitions) do
         local tab = CreateFrame("Button", "m_utilsProfessions" .. definition.id .. "Tab", parent, "UIPanelButtonTemplate")

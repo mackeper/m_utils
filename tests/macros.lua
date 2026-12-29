@@ -116,8 +116,8 @@ ShowMacroFrame = function() opened = opened + 1 end
 assert(m_utilsMacroOpenWoW.parent == m_utilsMacroSettingsScroll.parent)
 assert(m_utilsMacroOpenWoW.point[1] == "TOPRIGHT"
     and m_utilsMacroOpenWoW.point[3] == "TOPRIGHT"
-    and m_utilsMacroOpenWoW.point[4] == -16 and m_utilsMacroOpenWoW.point[5] == 0,
-    "WoW macro button is not right-aligned with the module heading")
+    and m_utilsMacroOpenWoW.point[4] == -16 and m_utilsMacroOpenWoW.point[5] == m_utilsMacroPredefinedTab.point[3],
+    "WoW macro button is not right-aligned with the tabs")
 m_utilsMacroOpenWoW.scripts.OnClick()
 assert(opened == 1 and writes == 0 and pickups == 0, "Opening WoW macros changed addon macros")
 ShowMacroFrame = oldShowMacroFrame
@@ -312,7 +312,7 @@ SetArgument("Unrelated name")
 assert(m_utilsMacroName:GetText() == "Sit" and m_utilsMacroBody:GetText() == "/sit",
     "Argument edits changed a preset without an argument")
 assert(m_utilsMacroSettingsScroll.child == m_utilsMacroSettings)
-assert(m_utilsMacroSettingsScroll.height == m_utilsMacroSettingsScroll.parent.height - 154,
+assert(m_utilsMacroSettingsScroll.height == m_utilsMacroSettingsScroll.parent.height - 58,
     "Macro settings did not use the enlarged page height")
 assert(m_utilsMacroSettingsScroll.width == m_utilsMacroSettingsScroll.parent.width - 30)
 local settingsWidth = m_utilsMacroSettingsScroll.width
@@ -506,6 +506,7 @@ assert(addon.SpellSearch.Search("999")[1].name == "Borrowed Ward", "Exact ID loo
 
 local searchWrites = writes
 m_utilsConfigFrame:Show()
+addon:SelectConfigFeature("m_macro")
 m_utilsMacroFindSpells.scripts.OnClick()
 assert(m_utilsMacroSpellSearch:IsVisible())
 assert(m_utilsMacroSpellSearch.width == m_utilsMacroSpellSearch.parent.width - 40

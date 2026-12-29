@@ -106,6 +106,7 @@ vendor[100], auction[100] = 9999, 99999
 mod:CollectActivityItem(100, Link(100), 1)
 m_utilsProfessionsActivityHistoryTab.scripts.OnClick()
 m_utilsConfigFrame:Show()
+addon:SelectConfigFeature("m_professions")
 assert(m_utilsProfessionsActivityHistory:IsShown() and not m_utilsProfessionsActivity:IsShown())
 mod.historyRows[1].scripts.OnClick(mod.historyRows[1])
 assert(mod.historyDetails:IsShown() and not mod.historyList:IsShown())

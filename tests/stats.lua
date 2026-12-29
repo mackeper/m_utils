@@ -32,7 +32,7 @@ local function tick(seconds)
 end
 
 assert(not mod.enabled, "Saved m_stats opt-out was ignored")
-assert(m_utilsConfigTab4.text == "m_stats", "m_stats tab missing")
+assert(m_utilsConfigTab4.fonts[1].text == "Hourly stats", "m_stats tab missing")
 assert(m_utilsStatsReset.point[3] <= mod.rowValues[18].point[3] - 12,
     "Rate rows overlap the reset button")
 assert(mod.snapshotProfessions.point[3] >= -m_utilsStatsReset.parent.height + 32,

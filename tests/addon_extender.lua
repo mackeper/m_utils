@@ -40,7 +40,6 @@ local function Invite(name)
     fire("PARTY_INVITE_REQUEST", name or "Host")
 end
 assert(mod.enabled and mod.db.layerSwapAutoAccept == false and not check:GetChecked())
-assert(m_utilsExtenderLayerSwapTab.text == "Layer-swap")
 assert(mod.layerSwapStatus.text:find("Unavailable", 1, true))
 
 -- LayerSwap can load after m_utils; its panel is created even later.

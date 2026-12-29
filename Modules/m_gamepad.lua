@@ -1264,12 +1264,20 @@ function mod:OnDisable()
     if self.display then self.display:Hide() end
 end
 
+function mod:GetConfigStatus()
+    local used, total = 0, 4
+    for wheel = 1, total do
+        if next(self:GetMacroWheelActions(wheel)) then used = used + 1 end
+    end
+    return used .. " of " .. total .. " wheels in use"
+end
+
 function mod:BuildConfigUI(parent, offset)
     self:InitPresets()
     local open = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     open:SetSize(140, 32)
     open:SetPoint("TOPLEFT", 24, offset)
-    open:SetText("Quick Chat")
+    open:SetText("Open Quick Chat")
     open:SetScript("OnClick", function() self:ToggleQuickChat() end)
 
     local drag = CreateFrame("Button", nil, parent)
@@ -1283,7 +1291,7 @@ function mod:BuildConfigUI(parent, offset)
     drag:SetScript("OnClick", function() self:PickupQuickChat() end)
 
     local sendOnRelease = CreateFrame("CheckButton", "m_utilsQuickChatSendOnRelease", parent, "UICheckButtonTemplate")
-    sendOnRelease:SetPoint("TOPLEFT", 225, offset)
+    sendOnRelease:SetPoint("TOPLEFT", 540, offset)
     sendOnRelease:SetSize(32, 32)
     _G.m_utilsQuickChatSendOnReleaseText:SetText("Use on stick release")
     sendOnRelease:SetChecked(self.db.sendOnRelease ~= false)
@@ -1297,42 +1305,39 @@ function mod:BuildConfigUI(parent, offset)
 
     self:CreateBar8Drag(parent, offset)
 
-    local heading = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    heading:SetPoint("TOPLEFT", 24, offset - 52)
-    heading:SetText("Quick Chat grid settings")
     self.editorGrid = "messages"
     self.messageEditorTab = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     self.messageEditorTab:SetSize(110, 26)
-    self.messageEditorTab:SetPoint("TOPLEFT", 24, offset - 75)
+    self.messageEditorTab:SetPoint("TOPLEFT", 24, offset - 42)
     self.messageEditorTab:SetText("Messages")
     self.messageEditorTab:SetScript("OnClick", function() self:SelectEditorGrid("messages") end)
     self.emoteEditorTab = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     self.emoteEditorTab:SetSize(110, 26)
-    self.emoteEditorTab:SetPoint("TOPLEFT", 144, offset - 75)
+    self.emoteEditorTab:SetPoint("TOPLEFT", 144, offset - 42)
     self.emoteEditorTab:SetText("Emotes")
     self.emoteEditorTab:SetScript("OnClick", function() self:SelectEditorGrid("emotes") end)
     self.bar8EditorTab = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     self.bar8EditorTab:SetSize(110, 26)
-    self.bar8EditorTab:SetPoint("TOPLEFT", 264, offset - 75)
+    self.bar8EditorTab:SetPoint("TOPLEFT", 264, offset - 42)
     self.bar8EditorTab:SetText("Macro Wheel")
     self.bar8EditorTab:SetScript("OnClick", function() self:SelectEditorGrid("actions") end)
     self.consoleEditorTab = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     self.consoleEditorTab:SetSize(110, 26)
-    self.consoleEditorTab:SetPoint("TOPLEFT", 384, offset - 75)
+    self.consoleEditorTab:SetPoint("TOPLEFT", 384, offset - 42)
     self.consoleEditorTab:SetText("Console")
     self.consoleEditorTab:SetScript("OnClick", function() self:SelectEditorGrid("console") end)
     self.editorScroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
-    self.editorScroll:SetPoint("TOPLEFT", 24, offset - 108)
-    self.editorScroll:SetSize(parent:GetWidth() - 80, 125)
+    self.editorScroll:SetPoint("TOPLEFT", 24, offset - 78)
+    self.editorScroll:SetSize(parent:GetWidth() - 70, 240)
     self.editorContent = CreateFrame("Frame", nil, self.editorScroll)
     self.editorContent:SetSize(self.editorScroll:GetWidth(), 1)
     self.editorScroll:SetScrollChild(self.editorContent)
     self.editorButtons = {}
     self.presetPosition = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    self.presetPosition:SetPoint("TOPLEFT", 24, offset - 242)
+    self.presetPosition:SetPoint("TOPLEFT", 24, offset - 332)
     self.showOnWheelCheck = CreateFrame("CheckButton", "m_utilsQuickChatShowOnWheel", parent, "UICheckButtonTemplate")
     self.showOnWheelCheck:SetSize(24, 24)
-    self.showOnWheelCheck:SetPoint("TOPLEFT", 220, offset - 236)
+    self.showOnWheelCheck:SetPoint("TOPLEFT", 220, offset - 326)
     _G.m_utilsQuickChatShowOnWheelText:SetText("Show on wheel")
     self.showOnWheelCheck:SetScript("OnClick", function(check)
         self:CancelQuickChatReset()
@@ -1343,23 +1348,23 @@ function mod:BuildConfigUI(parent, offset)
     end)
 
     self.presetEdit = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
-    self.presetEdit:SetSize(370, 28)
-    self.presetEdit:SetPoint("TOPLEFT", 30, offset - 264)
+    self.presetEdit:SetSize(340, 28)
+    self.presetEdit:SetPoint("TOPLEFT", 30, offset - 354)
     self.presetEdit:SetAutoFocus(false)
     if self.presetEdit.SetMaxLetters then self.presetEdit:SetMaxLetters(255) end
     self.presetEdit:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
     self.presetEdit:SetScript("OnHide", function(box) box:ClearFocus() end)
     self.emoteTokenLabel = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    self.emoteTokenLabel:SetPoint("TOPLEFT", 430, offset - 242)
+    self.emoteTokenLabel:SetPoint("TOPLEFT", 390, offset - 332)
     self.emoteTokenLabel:SetText("Emote token")
     self.emotePrivacy = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    self.emotePrivacy:SetPoint("TOPLEFT", 615, offset - 242)
+    self.emotePrivacy:SetPoint("TOPLEFT", 580, offset - 332)
     self.emotePrivacy:SetText("Emotes are visible nearby")
     self.emoteTokenDropdown = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
     self.emoteTokenDropdown:SetSize(170, 28)
-    self.emoteTokenDropdown:SetPoint("TOPLEFT", 430, offset - 264)
+    self.emoteTokenDropdown:SetPoint("TOPLEFT", 390, offset - 354)
     self.emoteTokenDropdown:SetDefaultText("No emote")
-    self.emoteTokenDropdown:SetupMenu(function(_, root)
+    addon:SetConfigMenu(self.emoteTokenDropdown, function(_, root)
         root:SetScrollMode(260)
         root:CreateButton("No emote", function() self:SetEmoteToken(nil) end)
         root:CreateButton("Custom token...", function()
@@ -1372,7 +1377,7 @@ function mod:BuildConfigUI(parent, offset)
     end)
     self.emoteTokenEdit = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
     self.emoteTokenEdit:SetSize(150, 28)
-    self.emoteTokenEdit:SetPoint("TOPLEFT", 615, offset - 264)
+    self.emoteTokenEdit:SetPoint("TOPLEFT", 580, offset - 354)
     self.emoteTokenEdit:SetAutoFocus(false)
     if self.emoteTokenEdit.SetMaxLetters then self.emoteTokenEdit:SetMaxLetters(64) end
     self.emoteTokenEdit:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
@@ -1382,11 +1387,11 @@ function mod:BuildConfigUI(parent, offset)
         SetDropdownText(self.emoteTokenDropdown, token and token ~= "" and token or "No emote")
     end)
     self.presetStatus = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    self.presetStatus:SetPoint("TOPLEFT", 24, offset - 338)
+    self.presetStatus:SetPoint("TOPLEFT", 24, offset - 430)
     local function action(label, x, callback)
         local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
         button:SetSize(110, 28)
-        button:SetPoint("TOPLEFT", x, offset - 301)
+        button:SetPoint("TOPLEFT", x, offset - 392)
         button:SetText(label)
         button:SetScript("OnClick", function()
             if self.editorGrid ~= "messages" and self.editorGrid ~= "emotes" then return end
@@ -1416,7 +1421,7 @@ function mod:BuildConfigUI(parent, offset)
     end)
     self.resetQuickChatButton = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     self.resetQuickChatButton:SetSize(150, 28)
-    self.resetQuickChatButton:SetPoint("TOPLEFT", 384, offset - 301)
+    self.resetQuickChatButton:SetPoint("TOPLEFT", 384, offset - 392)
     self.resetQuickChatButton:SetText("Reset both grids")
     self.resetQuickChatButton:SetScript("OnClick", function(button)
         if not self.resetQuickChatPending then
@@ -1437,11 +1442,7 @@ function mod:BuildConfigUI(parent, offset)
     self:CreateBar8Settings(parent, offset)
     self:RefreshPresetEditor()
 
-    local help = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    help:SetPoint("TOPLEFT", 24, offset - 364)
-    help:SetWidth(parent:GetWidth() - 48)
-    help:SetJustifyH("LEFT")
-    help:SetText("Select Messages, Emotes or Console, then select an entry to show or hide on the wheel. "
+    self.configHelp = "Select Messages, Emotes or Console, then select an entry to show or hide on the wheel. "
         .. "Messages and emotes can also be edited, added or removed. "
         .. "Choose an emote from the dropdown or enter a custom token, such as WAVE, DANCE or BYE. "
         .. "A message's emote is optional and may be visible nearby even when you whisper; WoW may block it in combat. "
@@ -1450,12 +1451,12 @@ function mod:BuildConfigUI(parent, offset)
         .. "This creates a character macro when needed; existing same-name macros are picked up unchanged. "
         .. "Macro creation and pickup require being out of combat.\n\n"
         .. "For direct gamepad access, assign Open Quick Chat in WoW's key bindings under m_utils Gamepad. "
-        .. "To open the Macro Wheel, drag its icon to a gamepad action slot or bind Open Macro Wheel. "
+        .. "To open a Macro Wheel, drag its icon to a gamepad action slot or bind Open Macro Wheel (2, 3 or 4). "
         .. "L1 and R1 switch between messages, emotes, quests and local actions. LT and RT change wheel pages. "
         .. "Tilt the right stick to select. Release it to use messages, emotes, local actions and Macro Wheel actions when enabled; "
         .. "saving a view always requires A or R3. A or R3 also uses other selections. "
         .. "B cancels, and Y cycles chat destinations for messages and quest links. You can also click a choice.\n\n"
-        .. "Drag spells, items or macros into the Macro Wheel tab outside combat. They use no action bar slots.\n\n"
+        .. "In the Macro Wheel tab, choose a slot and then an action, or drag a spell, item or macro onto the wheel. This works outside combat and uses no action bar slots.\n\n"
         .. "Quick Chat defaults to raid, party, or say. Y cycles say, party, raid, the current or last "
-        .. "targeted player, and the last three players who whispered you this session while the module was enabled.")
+        .. "targeted player, and the last three players who whispered you this session while the module was enabled."
 end

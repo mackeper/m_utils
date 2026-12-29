@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>m_utils settings twin</title>
+<meta name="claude:search" content="Interactive HTML twin of the m_utils settings window for World of Warcraft Classic. It runs the addon's own Lua in the browser with a sample hunter: switch between module tabs, tick settings, edit macros, and drag sample spells, items and macros onto the macro wheels. Dark game-style window over a dusk landscape; also a UI mock-up, preview or simulator.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&display=swap">
+<style>
+:root{color-scheme:dark;--gold:#ffd100;--font:"Friz Quadrata TT","Friz Quadrata",Marcellus,"Palatino Linotype",Georgia,serif}
+*{box-sizing:border-box;scrollbar-color:#8a5a3c #1b1118}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:#2b1a24;color:#f3e6d2;font:15px/1.4 var(--font)}
+#world{flex:1 0 auto;position:relative;overflow:auto;background:linear-gradient(#2a2244,#7a3b4e 46%,#d98544 78%,#e9b160)}
+#hills{position:absolute;left:0;bottom:0;width:100%;height:46%;pointer-events:none}
+#fit{position:relative;margin:auto;overflow:hidden}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0;user-select:none;-webkit-user-select:none}
+#dock{flex:none;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center;padding:8px 16px;background:#1b1118;border-top:1px solid #5b3a35}
+#dock h1{margin:0;font-size:18px;font-weight:400}
+#dock p{margin:0;font-size:13px;color:#cbb7a4}
+#dock button,#dock label{min-height:40px;font:inherit;font-size:14px}
+#dock .act{padding:0 14px;border:1px solid #8a5a3c;border-radius:4px;background:#3a2226;color:#ffe3b0;cursor:pointer}
+#dock .act:hover{background:#54302f}
+#dock label{display:flex;align-items:center;gap:7px;cursor:pointer}
+#dock input{width:18px;height:18px;accent-color:#c8412c}
+#samples{display:flex;flex-wrap:wrap;gap:4px}
+#samples button{width:32px;height:32px;padding:0;border:1px solid #6d5847;border-radius:4px;background-size:cover;cursor:grab;touch-action:none}
+#samples button:hover{border-color:var(--gold)}
+#chat{flex:1 1 100%;min-width:0;height:38px;overflow:auto;font-size:13px;color:#ffe9a8;overflow-wrap:anywhere}
+#boot{position:absolute;inset:0;display:grid;place-items:center;font-size:18px}
+:focus-visible{outline:2px solid #fff2a8;outline-offset:1px}
+
+@media(pointer:coarse){#samples button{width:44px;height:44px}}
+
+/* Regions: every one is placed by layout() */
+.r{position:absolute;pointer-events:none;font-family:var(--font)}
+.r[hidden]{display:none!important}
+.hit{pointer-events:auto}
+.FontString,.txt{white-space:pre;text-shadow:1px 1px 0 #000;-webkit-text-stroke:.25px;overflow:hidden}
+.FontString{display:flex;flex-direction:column;justify-content:center}
+.FontString>span{display:block;width:100%;flex:none}
+.Texture{background-size:100% 100%;background-repeat:no-repeat}
+.HIGHLIGHT{opacity:0!important}.hover>.HIGHLIGHT{opacity:1!important}
+.backdrop{border:1px solid #8a8a8a;border-radius:5px;background:#0f0f1af2;box-shadow:inset 0 0 0 1px #0008,inset 0 0 0 2px #ffffff14,0 0 0 1px #000}
+.txt{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--gold);padding:0 5px;text-align:center}
+.Button,.CheckButton,.DropdownButton{cursor:pointer}
+.UIPanelButtonTemplate{border:1px solid #1a0402;border-radius:4px;background:linear-gradient(#a3200f,#7c0f06 48%,#5a0803 52%,#6f0d05);box-shadow:inset 0 0 0 1px #c9764a66,0 0 0 1px #6b625a}
+.UIPanelButtonTemplate.hover{background:linear-gradient(#c93a20,#9a1a0b 48%,#760d05 52%,#92170a)}
+.UIPanelButtonTemplate.hover>.txt{color:#fff}
+.UIPanelButtonTemplate.locked{background:linear-gradient(#d65a2a,#a92a10 48%,#8a1808 52%,#b0340f);box-shadow:inset 0 0 0 1px #ffc46a,inset 0 0 9px #ffb03a88,0 0 0 1px #6b625a}
+.locked>.txt{color:#fff}
+.UIPanelButtonTemplate.down>.txt{transform:translate(1px,1px)}
+.disabled{cursor:default;filter:grayscale(1) brightness(.75)}
+.UIPanelCloseButton{border:1px solid #6b625a;border-radius:4px;background:linear-gradient(#a3200f,#5a0803)}
+.UIPanelCloseButton::after{content:"";position:absolute;inset:5px;background:linear-gradient(45deg,transparent 42%,#ffd86a 42% 58%,transparent 58%),linear-gradient(-45deg,transparent 42%,#ffd86a 42% 58%,transparent 58%)}
+.UICheckButtonTemplate::before{content:"";position:absolute;inset:17%;border:1px solid #8d8375;border-radius:3px;background:linear-gradient(135deg,#0c0b0b,#2b2724);box-shadow:inset 1px 1px 3px #000}
+.UICheckButtonTemplate.hover::before{border-color:#ffe08a}
+.UICheckButtonTemplate.checked::after{content:"";position:absolute;left:38%;top:12%;width:28%;height:54%;border:solid #ffd100;border-width:0 .22em .22em 0;font-size:16px;transform:rotate(42deg);filter:drop-shadow(1px 1px 0 #000)}
+.locked.icon{box-shadow:0 0 0 2px #ffd100}
+.WowStyle1DropdownTemplate{border:1px solid #7d7365;border-radius:4px;background:linear-gradient(#2c2824,#12100f)}
+.WowStyle1DropdownTemplate>.txt{justify-content:flex-start;color:#fff;padding:0 26px 0 9px}
+.WowStyle1DropdownTemplate::after{content:"";position:absolute;right:8px;top:calc(50% - 3px);border:6px solid transparent;border-top-color:#ffd100;border-bottom:0}
+.BasicFrameTemplateWithInset{border:1px solid #8b8175;border-radius:4px;background:linear-gradient(#4a2a17,#2a1a12 24px,#15110f 25px);box-shadow:0 4px 18px #000a}
+.field{position:absolute;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;background:none;color:inherit;font:inherit;font-size:inherit;resize:none;outline:0;overflow:hidden;user-select:text;-webkit-user-select:text}
+.EditBox{color:#fff;cursor:text}
+.InputBoxTemplate::before{content:"";position:absolute;inset:3px 0 3px -5px;border:1px solid #7d7365;border-radius:3px;background:#0b0a0acc;box-shadow:inset 1px 1px 3px #000}
+.EditBox:focus-within::before{border-color:#ffd100}
+.view{position:absolute;inset:0;overflow:hidden auto;scrollbar-width:none;pointer-events:auto}
+.view::-webkit-scrollbar{display:none}
+.view:has(>.EditBox:focus-within){box-shadow:0 0 0 1px #ffd10088}
+.bar{position:absolute;left:calc(100% + 6px);top:0;bottom:0;width:16px;pointer-events:auto;background:#0a0909aa;border:1px solid #3b352f;border-radius:3px;touch-action:none}
+.bar i{position:absolute;left:0;right:0;height:15px;background:linear-gradient(#8f2010,#4c0803);border:1px solid #6b625a;border-radius:3px}
+.bar i::after{content:"";position:absolute;left:3px;top:4px;border:4px solid transparent;border-bottom-color:#ffd100;border-top:0}
+.bar i.d::after{border-top:5px solid #ffd100;border-bottom:0}
+.bar b{position:absolute;left:1px;right:1px;height:22px;border-radius:3px;background:linear-gradient(90deg,#8f8778,#4b453c);border:1px solid #1c1916}
+.bar.off{opacity:.45}.bar.off b{display:none}
+.Slider input{appearance:none;-webkit-appearance:none;position:absolute;inset:0;width:100%;height:100%;margin:0;background:linear-gradient(#0b0a0a,#2b2724) center/100% 8px no-repeat;border-radius:4px;outline-offset:3px;cursor:pointer}
+.Slider input::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:20px;border:1px solid #1c1916;border-radius:4px;background:linear-gradient(90deg,#d8cdb6,#776d5d)}
+.Slider input::-moz-range-thumb{width:13px;height:20px;border:1px solid #1c1916;border-radius:4px;background:linear-gradient(90deg,#d8cdb6,#776d5d)}
+#menu{position:absolute;z-index:9000000;max-height:260px;overflow:auto;padding:5px;background:#12100ff7;border:1px solid #8a8a8a;border-radius:5px}
+#menu button{display:block;width:100%;min-height:24px;padding:3px 10px;border:0;background:none;color:#fff;font:13px var(--font);text-align:left;white-space:nowrap;cursor:pointer}
+#menu button:hover,#menu button:focus{background:#7c5a16;outline:0}
+#tip{position:fixed;z-index:20;max-width:330px;padding:8px 10px;background:#0b0b1df2;border:1px solid #9a9aa8;border-radius:5px;font-size:13px;line-height:1.3;white-space:pre-wrap;pointer-events:none}
+#held{position:fixed;z-index:21;width:36px;height:36px;margin:4px;border-radius:4px;background-size:cover;pointer-events:none;box-shadow:0 2px 8px #000}
+#probe{position:absolute;left:0;top:0;visibility:hidden;pointer-events:none}
+#Minimapdisc{border-radius:50%;background:radial-gradient(circle at 45% 55%,#c9a24d 0 22%,#a8873f 23% 48%,#6e7a3a 49% 66%,#3f6a78 67%);border:5px solid #6b5a3c;box-shadow:0 0 0 2px #1c1510}
+</style>
+</head>
+<body>
+<main id="world">
+<svg id="hills" viewBox="0 0 1200 400" preserveAspectRatio="none" aria-hidden="true"><path fill="#8c4a45" d="M0 190Q180 80 380 170T760 130T1200 180V400H0Z"/><path fill="#5e3036" d="M0 260Q220 170 480 250T900 210T1200 260V400H0Z"/><path fill="#c08a35" d="M0 320Q300 250 640 315T1200 300V400H0Z"/><path fill="#8d5f27" d="M0 365Q360 315 760 365T1200 350V400H0Z"/></svg>
+<div id="fit"><div id="stage"></div></div>
+<div id="boot" role="status">Loading the addon…</div>
+</main>
+<section id="dock" aria-label="Twin controls">
+<div><h1>m_utils settings twin</h1><p>Sample hunter. Changes stay in this browser.</p></div>
+<button class="act" id="toggle" type="button">Open or close settings</button>
+<label><input type="checkbox" id="combat"> In combat</label>
+<div><p id="hint">Drag these, or click to carry one</p><div id="samples"></div></div>
+<button class="act" id="reset" type="button">Reset sample data</button>
+<div id="chat" role="log" aria-label="Chat output" tabindex="0"></div>
+</section>
+<div id="tip" role="tooltip" hidden></div><div id="held" hidden></div>
+/*BUNDLE*/
+<script>
+{
+const $ = id => document.getElementById(id), stage = $('stage'), world = $('world');
+const KEY = 'm_utils-settings-twin', R = new Map(), art = window.TWIN.art;
+const root = { id: 0, el: stage, kids: [], shown: true, eff: 1, p: {} };
+let screenW = 1240, screenH = 780, zoom = 1, dirty = false, pass = 0, menuFns = [], moving = null, held = false, saveTimer;
+
+// Text -------------------------------------------------------------------------------------------------------------
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const markup = s => {
+  let open = 0;
+  const html = esc(s).replace(/\|c[0-9a-f]{2}([0-9a-f]{6})|\|r|\|H.*?\|h|\|h|\|T([^:|]*)[^|]*\|t|\|n|\|\|/gi, (m, color, icon) => {
+    if (color) { open++; return `<span style="color:#${color}">`; }
+    if (m === '|r') return open ? (open--, '</span>') : '';
+    if (icon) return `<span style="display:inline-block;width:1em;height:1em;vertical-align:-.1em;background:${texture(icon)} center/cover"></span>`;
+    return m === '||' ? '|' : m === '|n' ? '\n' : '';
+  });
+  return html + '</span>'.repeat(open);
+};
+
+// Icons ------------------------------------------------------------------------------------------------------------
+const shapes = {
+  bird: ['#5c86b8', 'M3 10q8-3 13 5 5-8 13-5-3 9-10 11l-3 6-3-6Q6 19 3 10Z'], paw: ['#b5793a', 'M16 15q8 3 7 9-3 4-7 1-4 3-7-1-1-6 7-9ZM8 10a3 4 0 1 0 .1 0ZM24 10a3 4 0 1 0 .1 0ZM13 4a3 4 0 1 0 .1 0ZM19 4a3 4 0 1 0 .1 0Z'],
+  drop: ['#4b9b52', 'M16 4q10 12 8 18-8 10-16 0-2-6 8-18Z'], star: ['#7a4fb3', 'M16 3l3.6 9L29 13l-7 6 2 10-8-5-8 5 2-10-7-6 9.4-1Z'],
+  arrow: ['#a3472e', 'M4 26 20 10l-4-4 12-2-2 12-4-4L6 28Z'], skull: ['#55606a', 'M16 4q12 0 11 12-1 5-5 6v6H10v-6q-4-1-5-6Q4 4 16 4ZM11 13a3 3 0 1 0 .1 0ZM21 13a3 3 0 1 0 .1 0Z'],
+  heart: ['#a82f4a', 'M16 28Q2 17 5 9q5-7 11 1 6-8 11-1 3 8-11 19Z'], leaf: ['#4c7f2f', 'M5 27Q3 6 27 5q2 22-17 19l8-10L6 28Z'],
+  snow: ['#3f8fc0', 'M14 3h4v8l7-4 2 3.5-7 4.5 7 4.5-2 3.5-7-4v10h-4V19l-7 4-2-3.5L12 15l-7-4.5L7 7l7 4Z'], fish: ['#2f7f94', 'M3 16q9-12 19-2l7-5v14l-7-5q-10 10-19-2ZM9 14a1.5 1.5 0 1 0 .1 0Z'],
+  shield: ['#b09a4a', 'M16 3l11 4q1 15-11 22Q4 22 5 7Z'], sword: ['#8b8f98', 'M27 3l1 5-14 14 3 3-2 2-4-4-5 6-3-3 6-5-4-4 2-2 3 3L22 4Z'],
+  gear: ['#8f7440', 'M14 3h4l1 4 4-2 3 3-2 4 5 2v4l-5 2 2 4-3 3-4-2-1 4h-4l-1-4-4 2-3-3 2-4-5-2v-4l5-2-2-4 3-3 4 2ZM16 11a5 5 0 1 0 .1 0Z'],
+  potion: ['#b8352c', 'M12 3h8v3h-1v6q9 5 7 13-1 4-5 4H11q-4 0-5-4-2-8 7-13V6h-1Z'], food: ['#b0673c', 'M6 20Q4 8 16 6q12 0 11 9-3 9-12 9l-4 4-4-1-2-3Z'],
+  stone: ['#4f87a8', 'M16 3l9 8-3 14-6 4-7-4-2-14Z'], horse: ['#7f5636', 'M9 29q0-10 3-13l-6 2-2-4 9-8 2-3 2 3q11 4 10 23Z'],
+  chat: ['#c9a13a', 'M4 6h24v15H15l-7 7v-7H4Z'], clock: ['#a4823c', 'M16 3a13 13 0 1 0 .1 0ZM15 8h3v8l5 3-2 2.5-6-4Z'], coin: ['#d9a927', 'M16 5a11 11 0 1 0 .1 0ZM16 10a6 6 0 1 0 .1 0Z'],
+  glass: ['#6b7f92', 'M14 4a10 10 0 1 0 .1 0ZM21 20l3-3 6 8-4 4Z'], ask: ['#6d3b3b', 'M9 11q0-8 8-8 7 1 7 8-1 5-6 7v3h-4v-6q6-1 6-4-1-4-3-4-4 0-4 4ZM14 24h4v5h-4Z'],
+};
+const svg = body => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${body}</svg>`)}")`;
+const icon = name => {
+  const [bg, d] = shapes[name] || shapes.ask;
+  return svg(`<defs><radialGradient id="g"><stop stop-color="${bg}"/><stop offset="1" stop-color="#15100e"/></radialGradient></defs><rect width="32" height="32" fill="url(#g)"/><path d="${d}" fill="#f7e8c4" fill-rule="evenodd" stroke="#1a100c" stroke-width=".8"/><rect x=".75" y=".75" width="30.5" height="30.5" fill="none" stroke="#000" stroke-width="1.5"/>`);
+};
+const files = {}, words = [['gear|options', 'gear'], ['potion', 'potion'], ['horse', 'horse'], ['sword', 'sword'], ['coin', 'coin'], ['watch|timestop', 'clock'], ['spyglass', 'glass'],
+  ['defend', 'shield'], ['pet|ghoul', 'paw'], ['seal', 'star'], ['sleep', 'snow'], ['chat', 'chat']];
+const raid = ['#ffe04a', '#ff9a2e', '#c04cff', '#3fd04a', '#bcd8ff', '#3a8cff', '#ff3b30', '#fff'];
+function texture(path) {
+  if (!path) return 'none';
+  path = files[path] || path;
+  if (path.startsWith('icon:')) return icon(path.slice(5));
+  const name = path.split(/[\\/]/).pop();
+  if (art[name]) return `url(${art[name]})`;
+  const mark = name.match(/RaidTargetingIcon_(\d)/);
+  if (mark) return svg(`<path d="${shapes.star[1]}" fill="${raid[mark[1] - 1]}" stroke="#000"/>`);
+  if (/PlusButton|MinusButton/.test(name)) return svg(`<rect x="3" y="3" width="26" height="26" rx="5" fill="#7c0f06" stroke="#c9a96a" stroke-width="2"/><path stroke="#ffd100" stroke-width="4" d="M9 16h14${/Plus/.test(name) ? 'M16 9v14' : ''}"/>`);
+  if (/TrackingBorder/.test(name)) return svg('<circle cx="9.6" cy="9.2" r="7.6" fill="none" stroke="#b08c4a" stroke-width="2.2"/><circle cx="9.6" cy="9.2" r="8.9" fill="none" stroke="#2a1c10"/>');
+  if (/Minimap-Background/.test(name)) return 'radial-gradient(#111,#000)';
+  if (/Hilight|Highlight/.test(name)) return 'linear-gradient(#ffe98a44,#ffe98a22)';
+  if (/ActionButton-Border/.test(name)) return 'none';
+  if (/WHITE8X8/.test(name)) return 'linear-gradient(#fff,#fff)';
+  if (/^atlas:|LowHealth|Ping/.test(path)) return 'none';
+  const hit = words.find(([w]) => new RegExp(w, 'i').test(name));
+  return icon(hit ? hit[1] : 'ask');
+}
+
+// Layout: WoW anchors resolved to screen rectangles ----------------------------------------------------------------
+const probe = document.createElement('div'), sizes = new Map();
+probe.id = 'probe'; probe.style.fontFamily = 'var(--font)'; document.body.append(probe);
+const lineHeight = r => Math.round((r.p.size || 12) * 1.2);
+function textSize(r, width) {
+  const p = r.p, text = p.text || '';
+  if (!text) return { w: 0, h: 0 };
+  const wrap = width > 0 && p.wrap !== false, key = `${p.size}|${wrap ? Math.round(width) : ''}|${p.lines || ''}|${text}`;
+  let s = sizes.get(key);
+  if (!s) {
+    probe.style.cssText += `;font-size:${p.size || 12}px;line-height:${lineHeight(r)}px;white-space:${wrap ? 'pre-wrap' : 'pre'};overflow-wrap:anywhere;width:${wrap ? width + 'px' : 'max-content'}`;
+    probe.innerHTML = markup(text) + (text.endsWith('\n') ? ' ' : '');
+    const b = probe.getBoundingClientRect();
+    s = { w: Math.ceil(b.width) + 1, h: p.lines ? Math.min(b.height, p.lines * lineHeight(r)) : b.height };
+    if (sizes.size > 4000) sizes.clear();
+    sizes.set(key, s);
+  }
+  return s;
+}
+const fx = n => /LEFT/.test(n) ? 0 : /RIGHT/.test(n) ? 1 : .5, fy = n => /TOP/.test(n) ? 0 : /BOTTOM/.test(n) ? 1 : .5;
+function rect(r) {
+  if (r.pass === pass) return r.b;
+  r.pass = pass;
+  if (r === root) return r.b = { x: 0, y: 0, w: screenW, h: screenH };
+  r.b = r.b || { x: 0, y: 0, w: 0, h: 0 };
+  const parent = rect(r.parent), eff = r.eff = r.parent.eff * (r.p.scale || 1);
+  const xs = {}, ys = {};
+  if (r.scroller) { xs[0] = parent.x; ys[0] = parent.y - r.parent.view.scrollTop * r.parent.eff; }
+  else for (const [point, q] of r.points) {
+    const t = rect(R.get(q.rel) || root);
+    xs[fx(point)] = t.x + t.w * fx(q.at) + q.x * eff;
+    ys[fy(point)] = t.y + t.h * fy(q.at) - q.y * eff;
+  }
+  const spanX = 0 in xs && 1 in xs ? xs[1] - xs[0] : 0, spanY = 0 in ys && 1 in ys ? ys[1] - ys[0] : 0;
+  let w = spanX || (r.p.w || 0) * eff, h = spanY || (r.p.h || 0) * eff;
+  if (r.kind === 'FontString' && !(w && h)) {
+    const s = textSize(r, w / eff);
+    w = w || s.w * eff; h = h || s.h * eff;
+  }
+  if (r.p.multiline) h = Math.max(h, (textSize({ p: { size: r.p.size, text: (r.p.text || '') + '\n ' } }, w / eff).h) * eff);
+  const from = (o, size) => 0 in o ? o[0] : 1 in o ? o[1] - size : .5 in o ? o[.5] - size / 2 : 0;
+  return r.b = { x: from(xs, w), y: from(ys, h), w, h };
+}
+function place(r) {
+  const visible = r.p.shown !== false && (r.points.size > 0 || r.scroller || r.name === 'UIParent');
+  r.el.hidden = !visible;
+  if (!visible) return 0;
+  const b = rect(r), o = r.parent.b || rect(r.parent), e = r.parent.eff, s = r.el.style;
+  s.left = (r.scroller ? 0 : (b.x - o.x) / e) + 'px'; s.top = (r.scroller ? 0 : (b.y - o.y) / e) + 'px';
+  s.width = b.w / r.eff + 'px'; s.height = b.h / r.eff + 'px';
+  // WoW compares frame levels globally, so a frame rises with its highest visible child.
+  let top = r.layer ? 0 : own(r);
+  for (const kid of r.kids) top = Math.max(top, place(kid));
+  if (!r.layer) s.zIndex = top;
+  if (r.bar) syncBar(r);
+  return r.layer ? 0 : top;
+}
+function layout() { if (!dirty) return; dirty = false; pass++; rect(root); root.kids.forEach(place); }
+const touch = () => { if (!dirty) { dirty = true; requestAnimationFrame(layout); } };
+const fresh = r => { if (dirty) { pass++; dirty = false; rect(root); requestAnimationFrame(() => { dirty = true; layout(); }); } return rect(r); };
+
+// Regions ----------------------------------------------------------------------------------------------------------
+const strata = { BACKGROUND: -2, LOW: -1, MEDIUM: 0, HIGH: 1, DIALOG: 2, FULLSCREEN: 3, FULLSCREEN_DIALOG: 4, TOOLTIP: 5 };
+const layers = { BACKGROUND: -5, BORDER: -4, ARTWORK: -3, OVERLAY: -2, HIGHLIGHT: -1 };
+const clickable = { Button: 1, CheckButton: 1, DropdownButton: 1 };
+const text = r => { if (!r.txt) { r.txt = document.createElement('span'); r.txt.className = 'txt'; r.el.append(r.txt); } return r.txt; };
+function attach(r, id) {
+  if (r.parent) r.parent.kids.splice(r.parent.kids.indexOf(r), 1);
+  r.parent = R.get(id) || root; r.parent.kids.push(r); (r.parent.view && r.scroller ? r.parent.view : r.parent.el).append(r.el);
+}
+function editor(r, tag) {
+  const old = r.input, input = r.input = document.createElement(tag);
+  input.className = 'field'; input.spellcheck = false; input.autocomplete = 'off'; input.value = r.p.text || '';
+  input.setAttribute('aria-label', fieldName(r));
+  if (r.p.maxLetters) input.maxLength = r.p.maxLetters;
+  if (old) old.remove();
+  r.el.append(input);
+  input.oninput = () => { r.p.text = input.value; fire(r, 'OnTextChanged', input.value); caret(); touch(); };
+  const caret = () => fire(r, 'OnCursorChanged', input.value.slice(0, input.selectionStart));
+  input.onkeyup = input.onpointerup = caret;
+  input.onfocus = () => fire(r, 'OnEditFocusGained');
+  input.onblur = () => fire(r, 'OnEditFocusLost');
+  input.onkeydown = e => {
+    if (e.key === 'Escape') { e.stopPropagation(); fire(r, 'OnEscapePressed'); }
+    if (e.key === 'Enter' && tag === 'input') fire(r, 'OnEnterPressed');
+  };
+}
+const fieldName = r => (r.name || 'Text field').replace(/^m_utils/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
+function syncBar(r) {
+  const v = r.view, most = v.scrollHeight - v.clientHeight, room = r.bar.clientHeight - 32 - 22;
+  r.bar.classList.toggle('off', most < 1);
+  r.thumb.style.top = 16 + (most > 0 ? room * v.scrollTop / most : 0) + 'px';
+}
+function scroller(r) {
+  r.view = document.createElement('div'); r.view.className = 'view';
+  r.bar = document.createElement('div'); r.bar.className = 'bar';
+  r.bar.innerHTML = '<i style="top:0"></i><i class="d" style="bottom:0"></i><b></b>'; r.thumb = r.bar.lastChild;
+  r.el.append(r.view, r.bar);
+  r.view.onscroll = () => { syncBar(r); touch(); };
+  r.bar.onpointerdown = e => {
+    e.stopPropagation(); e.preventDefault();
+    if (e.target.tagName === 'I') { r.view.scrollTop += e.target.className ? 40 : -40; return; }
+    r.bar.setPointerCapture(e.pointerId);
+    const to = ev => { const b = r.bar.getBoundingClientRect(), z = b.height / r.bar.offsetHeight; r.view.scrollTop = ((ev.clientY - b.top) / z - 27) / (r.bar.clientHeight - 54) * (r.view.scrollHeight - r.view.clientHeight); };
+    to(e); r.bar.onpointermove = to; r.bar.onpointerup = () => r.bar.onpointermove = null;
+  };
+}
+const own = r => Math.max(1, (r.p.level ?? 1) + 1) + (r.p.strata ? 20000 + (strata[r.p.strata] || 0) * 10000 : 0);
+const depth = r => { r.el.style.zIndex = r.layer ? layers[r.layer] ?? -3 : own(r); };
+const apply = {
+  w: touch, h: touch, scale: (r, v) => { r.el.style.transform = `scale(${v})`; r.el.style.transformOrigin = '0 0'; touch(); },
+  shown: touch, level: depth, strata: depth,
+  parent: (r, v) => { attach(r, v); touch(); },
+  alpha: (r, v) => r.el.style.opacity = v,
+  mouse: (r, v) => r.el.classList.toggle('hit', v),
+  drag: (r, v) => { if (v && r.kind !== 'Frame') r.el.style.touchAction = 'none'; },
+  size: (r, v) => { r.el.style.fontSize = v + 'px'; if (r.kind === 'FontString' || r.p.multiline) r.el.style.lineHeight = lineHeight(r) + 'px'; touch(); },
+  color: (r, v) => r.el.style.color = v,
+  text(r, v) {
+    if (r.kind === 'EditBox') { if (r.input.value !== v) r.input.value = v; return touch(); }
+    if (r.kind === 'FontString') { r.el.innerHTML = `<span>${markup(v)}</span>`; r.p.wrapNow = 0; return touch(); }
+    if (!r.p.ownLabel || !v) text(r).innerHTML = markup(v);
+  },
+  justify: (r, v) => r.el.style.textAlign = v.toLowerCase(),
+  justifyV: (r, v) => r.el.style.justifyContent = { TOP: 'flex-start', BOTTOM: 'flex-end' }[v] || 'center',
+  wrap: (r, v) => { r.el.style.whiteSpace = v ? 'pre-wrap' : 'pre'; touch(); }, lines: r => { r.el.style.justifyContent = 'flex-start'; touch(); },
+  texture: (r, v) => { r.el.style.backgroundImage = texture(v); r.el.style.backgroundSize = '100% 100%'; r.el.classList.add('icon'); },
+  fill: (r, v) => r.el.style.background = v,
+  tint: (r, v) => { if (/WHITE8X8|^$/.test(r.p.texture || '')) r.el.style.background = v; else r.el.style.opacity = v.match(/([\d.]+)\)$/)[1]; },
+  rotation: (r, v) => r.el.style.transform = `rotate(${v}rad)`,
+  gray: (r, v) => r.el.style.filter = v ? 'grayscale(1)' : '',
+  backdrop: r => r.el.classList.add('backdrop'),
+  backdropColor: (r, v) => r.el.style.backgroundColor = v, borderColor: (r, v) => { r.el.style.borderColor = v; r.el.style.boxShadow = /,0\.000\)$/.test(v) ? 'none' : ''; },
+  disabled: (r, v) => { r.el.classList.toggle('disabled', v); r.el.setAttribute('aria-disabled', v); if (r.input) r.input.disabled = v; },
+  locked: (r, v) => { r.el.classList.toggle('locked', v); r.el.setAttribute('aria-pressed', v); },
+  checked: (r, v) => { r.el.classList.toggle('checked', v); r.el.setAttribute('aria-checked', v); },
+  checkText: (r, v) => { r.el.setAttribute('aria-labelledby', 'r' + v); },
+  multiline: (r, v) => { if (v) editor(r, 'textarea'); r.el.style.lineHeight = lineHeight(r) + 'px'; },
+  maxLetters: (r, v) => { if (v > 0) r.input.maxLength = v; },
+  caret: (r, v) => { try { r.input.setSelectionRange(v.length, v.length); } catch { } },
+  scrollChild: (r, v) => { const c = R.get(v); c.scroller = true; attach(c, r.id); touch(); },
+  min: (r, v) => r.input.min = v, max: (r, v) => r.input.max = v, step: (r, v) => r.input.step = v, value: (r, v) => r.input.value = v,
+  hitRect(r, v) { const [left, right, top, bottom] = v.split(' '), s = document.createElement('span'); s.style.cssText = `position:absolute;left:${left};right:${parseFloat(right)}px;top:${top};bottom:${parseFloat(bottom)}px`; r.el.append(s); },
+};
+
+// The page side of wow.lua -----------------------------------------------------------------------------------------
+const chat = s => { const p = document.createElement('div'); p.innerHTML = markup(String(s)); $('chat').append(p); while ($('chat').childNodes.length > 60) $('chat').firstChild.remove(); $('chat').scrollTop = 1e6; };
+const W = window.W = {
+  now: () => performance.now() / 1000 + 1000,
+  screen: d => d === 'w' ? screenW : screenH,
+  create(id, kind, parent, template, name, layer) {
+    const el = document.createElement('div'), r = { id, kind, name, layer, el, kids: [], points: new Map(), p: {}, eff: 1 };
+    R.set(id, r); el.id = 'r' + id; el._r = r;
+    el.className = `r ${kind} ${template} ${layer}`;
+    if (name === 'Minimap') { el.classList.add('minimap'); el.id = 'Minimapdisc'; }
+    if (layer || kind === 'Mask') r.layer = layer || 'ARTWORK';
+    if (clickable[kind]) { el.classList.add('hit'); el.tabIndex = 0; el.setAttribute('role', kind === 'CheckButton' ? 'checkbox' : 'button'); }
+    if (kind === 'EditBox') { el.classList.add('hit'); r.p.size = 12; el.style.fontSize = '12px'; editor(r, 'input'); }
+    if (kind === 'ScrollFrame') scroller(r);
+    if (kind === 'Slider') {
+      el.classList.add('hit'); r.input = document.createElement('input'); r.input.type = 'range'; r.input.setAttribute('aria-label', fieldName(r)); el.append(r.input);
+      r.input.oninput = () => fire(r, 'OnValueChanged', +r.input.value);
+    }
+    attach(r, parent); depth(r); touch();
+  },
+  set(id, key, value) {
+    const r = R.get(id);
+    r.p[key] = value;
+    if (apply[key]) apply[key](r, value);
+    if (r.kind === 'FontString' && (key === 'w' || key === 'text') && r.p.wrap !== false) r.el.style.whiteSpace = r.p.w || r.points.size > 1 ? 'pre-wrap' : 'pre';
+  },
+  point(id, point, rel, at, x, y) {
+    const r = R.get(id); r.points.set(point, { rel, at, x, y });
+    if (r.kind === 'FontString' && r.points.size > 1 && r.p.wrap !== false) r.el.style.whiteSpace = 'pre-wrap';
+    touch();
+  },
+  clearPoints(id) { R.get(id).points.clear(); touch(); },
+  measure(id, what) {
+    const r = R.get(id), b = fresh(r), e = r.eff || 1;
+    return { width: b.w / e, height: b.h / e, left: b.x / e, top: (screenH - b.y) / e, cx: (b.x + b.w / 2) / e, cy: (screenH - b.y - b.h / 2) / e }[what];
+  },
+  move(id, on) { const r = R.get(id); moving = on ? { r, b: { ...fresh(r) }, x: pointer.x, y: pointer.y } : null; },
+  over: id => R.get(id).el.matches(':hover'),
+  focus(id, on) { const i = R.get(id).input; if (i) on ? i.focus() : i.blur(); },
+  hasFocus: id => document.activeElement === R.get(id).input,
+  selectText(id) { R.get(id).input?.select(); },
+  scroll(id, v) { layoutNow(); R.get(id).view.scrollTop = v; }, scrolled: id => R.get(id).view.scrollTop,
+  scrollRange(id) { layoutNow(); const v = R.get(id).view; return v.scrollHeight - v.clientHeight; }, pointer: d => pointer[d],
+  chat,
+  tooltip(id, s) { const t = $('tip'); t.hidden = !id || !s; if (!t.hidden) { t.innerHTML = markup(s); nearPointer(t, 16); } },
+  after(delay, fn) { setTimeout(() => { fn(); save(); }, Math.max(0, delay) * 1000); },
+  carry(texturePath, on) { held = on; const h = $('held'); h.hidden = !on; if (on) { h.style.backgroundImage = texture(texturePath); nearPointer(h, 0); } $('hint').textContent = on ? 'Now click a slot, or press Escape' : 'Drag these, or click to carry one'; },
+  menuItem(label, fn) { menuFns.push([label, fn]); },
+  file(id, path) { files[id] = path; },
+  sample(kind, id, label, path) {
+    const b = document.createElement('button'); b.type = 'button'; b.title = `${label} (${kind})`; b.setAttribute('aria-label', b.title);
+    b.style.backgroundImage = texture(path); b.onpointerdown = e => { b.releasePointerCapture?.(e.pointerId); track(e); W.pickSample(kind, id); e.preventDefault(); };
+    b.onclick = e => { if (!e.detail) W.pickSample(kind, id); };
+    $('samples').append(b);
+  },
+};
+const layoutNow = () => { dirty = true; layout(); };
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem(KEY, W.save()); } catch { } }, 500); }
+function fire(r, script, a, b) { W.fire(r.id, script, a, b); save(); }
+
+// Input ------------------------------------------------------------------------------------------------------------
+const pointer = { x: 0, y: 0 };
+const track = e => { pointer.x = e.clientX; pointer.y = e.clientY; };
+const nearPointer = (el, gap) => { el.style.left = Math.max(4, Math.min(pointer.x + gap, innerWidth - el.offsetWidth - 8)) + 'px'; el.style.top = Math.max(4, Math.min(pointer.y + gap, innerHeight - el.offsetHeight - 8)) + 'px'; };
+const regionAt = target => { let n = target; while (n && n !== stage) { if (n._r) return n._r; n = n.parentNode; } };
+let hovered, press;
+function hover(r) {
+  if (r === hovered) return;
+  const last = hovered; hovered = r;
+  if (last) { last.el.classList.remove('hover'); fire(last, 'OnLeave'); }
+  if (r) { r.el.classList.add('hover'); fire(r, 'OnEnter'); }
+}
+document.addEventListener('pointerover', e => { track(e); hover(regionAt(e.target)); });
+document.addEventListener('pointermove', e => {
+  track(e);
+  if (held) nearPointer($('held'), 0);
+  if (!$('tip').hidden) nearPointer($('tip'), 16);
+  if (moving) {
+    const { r, b } = moving, x = b.x + (e.clientX - moving.x) / zoom, y = b.y + (e.clientY - moving.y) / zoom;
+    r.points.clear();
+    r.points.set('TOPLEFT', { rel: 0, at: 'TOPLEFT', x: Math.max(0, Math.min(screenW - b.w, x)) / r.eff, y: -Math.max(0, Math.min(screenH - b.h, y)) / r.eff });
+    touch();
+  } else if (press && !press.dragging && press.r.p.drag && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 5) {
+    press.dragging = true; fire(press.r, 'OnDragStart', 'LeftButton');
+  }
+});
+document.addEventListener('pointerdown', e => {
+  track(e);
+  if (!e.target.closest('#menu')) closeMenu();
+  const r = regionAt(e.target);
+  if (!r || r.p.disabled) return;
+  if (e.pointerType !== 'mouse') e.target.releasePointerCapture?.(e.pointerId);
+  if (e.button === 0) press = { r, x: e.clientX, y: e.clientY };
+  if (clickable[r.kind]) { r.el.classList.add('down'); if (r.kind !== 'EditBox' && document.activeElement?.classList.contains('field') && held) e.preventDefault(); }
+  fire(r, 'OnMouseDown', e.button === 2 ? 'RightButton' : 'LeftButton');
+});
+const release = e => {
+  track(e);
+  const was = press, target = document.elementFromPoint(e.clientX, e.clientY), r = regionAt(target); press = null;
+  document.querySelectorAll('.down').forEach(n => n.classList.remove('down'));
+  if (was) fire(was.r, 'OnMouseUp', 'LeftButton');
+  if (was?.dragging) { fire(was.r, 'OnDragStop'); swallow = true; setTimeout(() => swallow = false, 0); }
+  if (held && (!was || was.dragging) && !target?.closest('#samples')) { if (r) fire(r, 'OnReceiveDrag'); else if (was?.dragging || !target?.closest('#dock')) W.drop(); }
+};
+let swallow = false;
+document.addEventListener('pointerup', release);
+document.addEventListener('pointercancel', () => { press = null; moving = null; });
+function click(r, button) {
+  if (!r || !clickable[r.kind] || r.p.disabled) return;
+  if (r.kind === 'DropdownButton') return openMenu(r);
+  fire(r, 'OnClick', button);
+}
+stage.addEventListener('click', e => { if (!swallow) click(regionAt(e.target), 'LeftButton'); });
+stage.addEventListener('contextmenu', e => { const r = regionAt(e.target); if (!r || r.kind === 'EditBox') return; e.preventDefault(); if (/Right|Any/.test(r.p.clicks || '')) click(r, 'RightButton'); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (!$('menu') && held) W.drop(); else if ($('menu')) closeMenu(); else { W.closeTop(); save(); } }
+  const r = e.target._r;
+  if (r && clickable[r.kind] && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); click(r, 'LeftButton'); }
+});
+const closeMenu = () => $('menu')?.remove();
+function openMenu(r) {
+  if ($('menu')) return closeMenu();
+  menuFns = []; W.openMenu(r.id);
+  const m = document.createElement('div'), b = fresh(r); m.id = 'menu';
+  m.style.left = b.x + 'px'; m.style.minWidth = b.w + 'px';
+  for (const [label, fn] of menuFns) {
+    const i = document.createElement('button'); i.type = 'button'; i.innerHTML = markup(label);
+    i.onclick = () => { closeMenu(); fn(); save(); r.el.focus(); }; m.append(i);
+  }
+  stage.append(m);
+  m.style.top = Math.min(b.y + b.h + 2, screenH - m.offsetHeight - 4) + 'px';
+  m.firstChild?.focus();
+}
+
+// A controller, with the button names the client uses.
+const pads = { 0: 'PAD1', 1: 'PAD2', 2: 'PAD3', 3: 'PAD4', 4: 'PADLSHOULDER', 5: 'PADRSHOULDER', 6: 'PADLTRIGGER', 7: 'PADRTRIGGER', 12: 'PADDUP', 13: 'PADDDOWN', 14: 'PADDLEFT', 15: 'PADDRIGHT' }, down = {};
+function poll() {
+  const p = window.twinReady && [...navigator.getGamepads()].find(Boolean);
+  if (p) {
+    W.stick(p.axes[2] || 0, -(p.axes[3] || 0));
+    for (const [i, name] of Object.entries(pads)) {
+      const on = !!p.buttons[i]?.pressed;
+      if (on !== !!down[name]) { down[name] = on; W.pad(name, on); save(); }
+    }
+  }
+  requestAnimationFrame(poll);
+}
+addEventListener('gamepadconnected', poll, { once: true });
+
+// Start ------------------------------------------------------------------------------------------------------------
+function fit() {
+  const w = world.clientWidth;
+  zoom = Math.min(1, Math.max(.6, w / 1100));
+  screenW = Math.max(1100, Math.floor(w / zoom)); screenH = Math.max(760, Math.floor((innerHeight - $('dock').offsetHeight - 2) / zoom));
+  stage.style.cssText = `width:${screenW}px;height:${screenH}px;transform:scale(${zoom})`;
+  $('fit').style.cssText = `width:${screenW * zoom}px;height:${screenH * zoom}px`;
+  const ui = [...R.values()].find(r => r.name === 'UIParent');
+  if (ui) { ui.p.w = screenW; ui.p.h = screenH; }
+  touch();
+}
+$('toggle').onclick = () => { W.toggleSettings(); save(); };
+$('combat').onchange = e => { W.setCombat(e.target.checked); save(); };
+$('reset').onclick = () => { try { localStorage.removeItem(KEY); } catch { } clearTimeout(saveTimer); W.save = () => ''; location.reload(); };
+fit();
+addEventListener('resize', fit);
+setTimeout(() => {
+  try {
+    const { lua, lauxlib, lualib, interop, to_luastring, L } = fengari;
+    interop.push(L, W); lua.lua_setglobal(L, to_luastring('W'));
+    const run = (name, source) => {
+      if (lauxlib.luaL_loadbuffer(L, to_luastring(source), null, to_luastring('@' + name))) throw Error(lua.lua_tojsstring(L, -1));
+      lua.lua_pushstring(L, to_luastring('m_utils'));
+      if (lua.lua_pcall(L, 1, 0, 0)) throw Error(lua.lua_tojsstring(L, -1));
+    };
+    for (const [name, source] of window.TWIN.files) run(name, source);
+    let saved = ''; try { saved = localStorage.getItem(KEY) || ''; } catch { }
+    W.saved = saved; run('start', 'StartTwin(W.saved or "")');
+    fit(); $('boot').remove();
+    setInterval(() => W.tick(.1), 100);
+    document.fonts?.ready.then(() => { sizes.clear(); touch(); });
+    document.fonts?.addEventListener?.('loadingdone', () => { sizes.clear(); touch(); });
+    window.twinReady = true;
+  } catch (error) { $('boot').textContent = 'The addon could not start: ' + error.message; console.error(error); }
+}, 30);
+}
+</script>
+</body>
+</html>

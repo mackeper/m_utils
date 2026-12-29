@@ -499,6 +499,13 @@ local function Run()
     inCombat = false
     assert(#picked == 2, "Bar 8 drag picked up a macro in combat")
 
+    ResetMacroMocks()
+    local secondDrag = assert(_G.m_utilsBar8WheelDrag2, "Second Macro Wheel has no drag icon")
+    secondDrag.scripts.OnDragStart(secondDrag)
+    assert(created[1].name == "Macro Wheel 2" and created[1].body == "/click m_utilsBar8WheelOpen Wheel2 1",
+        "The second wheel's macro opens another wheel")
+    ResetMacroMocks({}, { { name = "Macro Wheel", icon = 1, body = "/click m_utilsBar8WheelOpen LeftButton 1" } })
+
     local previousWheel = { name = "m Bar 8 Wheel", icon = characterMacros[1].icon, body = characterMacros[1].body }
     ResetMacroMocks({}, { previousWheel })
     EditMacro = function(index, name, icon, body)

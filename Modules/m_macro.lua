@@ -328,22 +328,22 @@ end
 function mod:BuildConfigUI(parent, offset)
     local page = parent
     local openMacros = CreateFrame("Button", "m_utilsMacroOpenWoW", page, "UIPanelButtonTemplate")
-    openMacros:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, 0)
-    openMacros:SetSize(200, 24)
+    openMacros:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, offset)
+    openMacros:SetSize(160, 28)
     openMacros:SetText("Open WoW macros")
     openMacros:SetScript("OnClick", function() ShowMacroFrame() end)
 
     local predefinedTab = CreateFrame("Button", "m_utilsMacroPredefinedTab", page, "UIPanelButtonTemplate")
     predefinedTab:SetPoint("TOPLEFT", 24, offset)
-    predefinedTab:SetSize(204, 28)
+    predefinedTab:SetSize(166, 28)
     predefinedTab:SetText("Predefined macros")
     local builderTab = CreateFrame("Button", "m_utilsMacroBuilderTab", page, "UIPanelButtonTemplate")
-    builderTab:SetPoint("TOPLEFT", 236, offset)
-    builderTab:SetSize(204, 28)
+    builderTab:SetPoint("TOPLEFT", 196, offset)
+    builderTab:SetSize(166, 28)
     builderTab:SetText("Macro builder")
     local transferTab = CreateFrame("Button", "m_utilsMacroTransferTab", page, "UIPanelButtonTemplate")
-    transferTab:SetPoint("TOPLEFT", 448, offset)
-    transferTab:SetSize(204, 28)
+    transferTab:SetPoint("TOPLEFT", 368, offset)
+    transferTab:SetSize(166, 28)
     transferTab:SetText("Import / Export")
     local contentOffset = offset - 38
     offset = contentOffset
@@ -454,7 +454,7 @@ function mod:BuildConfigUI(parent, offset)
         if selectedPreset and selectedPreset.argument then UpdatePreview() end
     end)
     local finder
-    finder = addon.SpellSearch.CreatePicker(page, "m_utilsMacroSpell", addon.SpellSearch.Search, function(_, spellName)
+    finder = addon.SpellSearch.CreatePicker(addon.configDialogs, "m_utilsMacroSpell", addon.SpellSearch.Search, function(_, spellName)
         spell:SetText(spellName)
         finder:Hide()
         status:SetText("Selected " .. spellName .. ".")
@@ -478,10 +478,10 @@ function mod:BuildConfigUI(parent, offset)
             -math.floor((groupIndex - 1) / 2) * 40)
         category:SetSize(buttonWidth, 28)
         category:SetText(group.name .. "  v")
-        local list = CreateFrame("Frame", "m_utilsMacroPresetList" .. groupIndex, page, "BackdropTemplate")
+        local list = CreateFrame("Frame", "m_utilsMacroPresetList" .. groupIndex, addon.configDialogs, "BackdropTemplate")
         list:SetPoint("TOPLEFT", category, "BOTTOMLEFT", 0, 0)
         list:SetSize(buttonWidth, #group.presets * 24 + 8)
-        list:SetFrameLevel(page:GetFrameLevel() + 30)
+        addon:RegisterConfigDialog(list)
         list:SetBackdrop({
             bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
             edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",

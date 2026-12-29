@@ -175,18 +175,20 @@ function mod:OnDisable()
 end
 
 function mod:BuildConfigUI(parent, offset)
-    for i, setting in ipairs({
-        { "m_utilsMinimapRightClickActivity", "rightClickActivity", "Right-click minimap icon to start an activity session" },
-        { "m_utilsMinimapShiftRightClickReload", "shiftRightClickReload", "Shift-right-click minimap icon to reload UI (outside combat)" },
+    for _, setting in ipairs({
+        { "m_utilsMinimapRightClickActivity", "rightClickActivity", "Right-click starts an activity session",
+            "Right-click the minimap icon to start an activity session." },
+        { "m_utilsMinimapShiftRightClickReload", "shiftRightClickReload", "Shift-right-click reloads the UI",
+            "Shift-right-click the minimap icon to reload the UI. Works outside combat." },
     }) do
         local check = CreateFrame("CheckButton", setting[1], parent, "UICheckButtonTemplate")
-        check:SetPoint("TOPLEFT", 24, offset - (i - 1) * 34)
-        check:SetSize(28, 28)
-        _G[setting[1] .. "Text"]:SetText(setting[3])
+        local label = _G[setting[1] .. "Text"]
+        label:SetText(setting[3])
         check:SetChecked(self.db[setting[2]] ~= false)
         check:SetScript("OnClick", function(button)
             self.db[setting[2]] = button:GetChecked() == true
             if setting[2] == "shiftRightClickReload" then self:SyncReloadButton() end
         end)
+        offset = addon:PlaceConfigCheck(parent, offset, check, label, setting[4])
     end
 end

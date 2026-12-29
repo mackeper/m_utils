@@ -112,7 +112,7 @@ InCombatLockdown = function() return false end
 local existing = { name = "Keep me", ids = { 1459 }, tracked = true,
     conditions = { enabled = true, expression = "not InCombat()" } }
 mod.db.groups = { existing }
-m_utilsConfigTab2.scripts.OnClick()
+addon:SelectConfigFeature("m_buffs")
 m_utilsBuffScopeSelf.scripts.OnClick()
 m_utilsBuffGroupsButton.scripts.OnClick()
 local function Sidebar(name)

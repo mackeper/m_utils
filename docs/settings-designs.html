@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>m_utils settings designs</title>
+<meta name="claude:search" content="Six clickable design prototypes for the settings window of m_utils, a World of Warcraft Classic addon: a grouped list with search, a quest-log card overview, an edit-on-screen view over a mock game scene, a controller-first menu, and two hybrids built for mouse and controller alike. Switch between them, toggle settings, fill a twelve-slot macro wheel. UI mock-up, wireframe or redesign comparison.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Marcellus&display=swap">
+<style>
+:root{color-scheme:dark;--head:Marcellus,Georgia,serif;--gold:#ffd25e;--ink:#f1e7d6;--dim:#b7a997;--line:#4a3d37;--panel:#1d1719;--lift:#2c2324;--on:#58b368;--hot:#c23b22}
+html{scrollbar-color:#8a6a48 #2a1b2a}
+*{box-sizing:border-box;min-width:0}
+.sc,.tabs,.dock{scrollbar-color:#8a6a48 transparent}
+body{margin:0;min-height:100vh;background:#2a1b2a linear-gradient(#241d3c,#6d3549 620px,#b8693f 1100px) no-repeat;background-color:#b8693f;color:var(--ink);font:17px/1.4 "Alegreya Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}h1,h2,h3{font-family:var(--head);font-weight:400;line-height:1.1}
+button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
+:focus-visible{outline:3px solid #8fd0ff;outline-offset:2px}
+header{max-width:1100px;margin:auto;padding:22px 16px 14px}
+header h1{font-size:32px}
+#pick{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:14px 0 12px}
+#pick button{min-height:48px;padding:8px 14px;border-radius:6px;background:#1b1322b3;font:19px var(--head)}
+#pick button:hover{background:#1b1322}
+#pick [aria-pressed=true]{background:var(--gold);color:#2a1408}
+#why{max-width:76ch}#why b{color:var(--gold);font-weight:700}
+#stage{max-width:1100px;margin:auto;padding:0 16px 20px}
+#note{max-width:1100px;margin:auto;padding:0 16px 30px;font-size:15px}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);max-width:90vw;padding:10px 18px;border-radius:6px;background:#0f0b0e;border:1px solid var(--gold);z-index:9}
+.win{position:relative;height:690px;background:var(--panel);color:var(--ink);border-radius:8px;overflow:hidden;box-shadow:0 14px 50px #1206;border:1px solid #000}
+.sc{overflow-y:auto}
+.ic{display:block;flex:none;width:36px;height:36px;border-radius:5px;background-size:cover}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:6px 16px;border-radius:5px;background:var(--hot);color:#fff;font-weight:700}
+.btn:hover{filter:brightness(1.15)}.btn.q{background:var(--lift);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+small,.dim{color:var(--dim);font-size:15px}
+/* shared controls */
+.row{display:flex;align-items:center;gap:18px;min-height:56px;padding:9px 0;border-bottom:1px solid var(--line)}
+.row>span:first-child{flex:1}.row b{display:block;font-weight:500;font-size:18px}.row small{display:block}
+label.row{cursor:pointer}
+.sw{appearance:none;flex:none;width:50px;height:28px;margin:0;border-radius:14px;background:#5a4f4b;position:relative;cursor:pointer}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff}
+.sw:checked{background:var(--on)}.sw:checked::after{left:25px}
+.rg{display:flex;align-items:center;gap:12px;width:min(270px,48%)}.rg input{flex:1;height:32px;accent-color:var(--gold)}.rg output{width:54px;text-align:right;font-weight:700}
+.seg{display:flex;flex-wrap:wrap;gap:4px}.seg button{min-height:38px;padding:4px 13px;border-radius:5px;background:var(--lift)}.seg [aria-pressed=true]{background:var(--gold);color:#2a1408;font-weight:700}
+.off{opacity:.45}
+.sub{font:19px var(--head);color:var(--gold);padding:20px 0 4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0}.chips button{min-height:38px;padding:4px 13px;border-radius:19px;background:var(--lift);color:var(--dim)}.chips [aria-pressed=true]{background:#2f5c3a;color:#e9ffe9}.chips [aria-pressed=true]::before{content:"✓ "}
+.fld{min-height:42px;padding:6px 12px;border:1px solid var(--line);border-radius:5px;background:#0006;width:100%}
+/* wheel editor */
+.wh{display:grid;grid-template-columns:300px 1fr;gap:24px;align-items:start;padding:14px 0}
+.dial{position:relative;width:300px;height:300px;border-radius:50%;background:radial-gradient(circle,var(--panel) 0 29%,#b18a4c 29.5% 31%,#0000 31.5%),repeating-conic-gradient(from -15deg,#5e4028 0 29.2deg,#a37b45 29.2deg 30deg);box-shadow:0 0 0 4px #b18a4c,0 0 0 6px #2b1a10}
+.dial button{position:absolute;width:48px;height:48px;margin:-24px;border-radius:7px;background:#0005 center/cover;color:#fff9;text-align:center;font-size:15px}
+.dial [aria-pressed=true]{box-shadow:0 0 0 3px var(--gold)}
+.dial p{position:absolute;inset:33%;display:grid;place-content:center;text-align:center;font-size:15px;line-height:1.15}
+.tray{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:5px}
+.tray button{display:flex;gap:9px;align-items:center;min-height:44px;padding:4px 8px 4px 4px;border-radius:6px;background:var(--lift);font-size:16px;line-height:1.1}.tray button:hover{filter:brightness(1.3)}
+/* macros */
+.mac{display:grid;grid-template-columns:230px 1fr;gap:20px;padding:12px 0}
+.lst button{display:block;width:100%;min-height:40px;padding:6px 12px;border-radius:5px}.lst button:hover{background:var(--lift)}.lst [aria-pressed=true]{background:var(--gold);color:#2a1408;font-weight:700}
+pre{margin:10px 0;padding:14px;border-radius:6px;background:#0007;color:#fff;font:15px/1.5 ui-monospace,monospace;white-space:pre-wrap;min-height:120px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 24px;padding:12px 0}.nums div{padding:8px 0;border-bottom:1px solid var(--line)}.nums b{display:block;font:26px var(--head);color:var(--gold)}
+/* 1 grouped list */
+.A{display:grid;grid-template-columns:270px 1fr}
+.A nav{background:#141012;padding:14px 10px}.A nav h3{font-size:15px;color:var(--dim);padding:9px 10px 2px}
+.A nav button{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:3px 10px;border-radius:5px}.A nav button:hover{background:var(--lift)}.A nav [aria-current]{background:#4a2a1f;color:#fff}
+.A nav .ic{width:26px;height:26px}.A nav i{margin-left:auto;font-style:normal;font-size:14px;color:var(--dim)}
+.A main{padding:22px 30px 30px}.top{display:flex;gap:16px;align-items:center;padding-bottom:14px}.top h2{font-size:29px}.top>div{flex:1}.top .ic{width:52px;height:52px}
+/* 2 quest log cards */
+.B{--panel:#e8d5ab;--lift:#d5bd8a;--ink:#2f1c0c;--dim:#6b4e2f;--line:#b99c67;--gold:#8f2413;--on:#3f7a35;--hot:#8f2413;background:#e8d5ab radial-gradient(circle at 20% 10%,#f5e8c8,#0000 60%)}
+.B .seg [aria-pressed=true],.B .lst [aria-pressed=true]{color:#fff}.B .sw{background-color:#a08a62}.B .sw:checked{background:var(--on)}.B pre{background:#2f1c0c}.B .fld{background:#fff6}.B .dial button{color:#fff}.B .chips [aria-pressed=true]{background:#3f7a35;color:#fff}
+.B>div{height:100%;padding:24px 30px}
+.quick{display:flex;flex-wrap:wrap;gap:8px;padding:14px 0 20px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.card{position:relative;display:flex;border-radius:8px;background:#f6ead0;box-shadow:0 1px 0 #a5834d,inset 0 0 0 1px #cdb07a}
+.card:hover{box-shadow:0 3px 9px #6b4e2f77,inset 0 0 0 1px #8f2413}
+.card>button{flex:1;display:grid;grid-template-columns:44px 1fr;gap:3px 12px;min-height:112px;padding:14px 72px 12px 14px;align-content:start;border-radius:8px}
+.card .ic{width:44px;height:44px;grid-row:span 2}.card h3{font-size:20px}.card .sw{position:absolute;right:14px;top:16px}.card small{line-height:1.25}.card.of .ic{filter:grayscale(1);opacity:.6}
+.now{color:var(--gold);font-weight:700;font-size:15px}
+/* 3 on screen */
+.C{background:none}
+.scene{position:absolute;inset:0 0 86px;background:linear-gradient(#6fa3c4,#cfd7b8 52%,#b98f3e 52.5%,#7d5a24)}
+.scene::before{content:"";position:absolute;left:0;right:0;top:36%;height:17%;background:#6f7f57;clip-path:polygon(0 60%,14% 20%,30% 65%,48% 10%,66% 60%,82% 25%,100% 62%,100% 100%,0 100%)}
+.hud{position:absolute;padding:8px;border-radius:6px;border:2px solid #56b4ff;background:#0d2b4466;color:#fff;font-size:15px;text-shadow:0 1px 2px #000}
+.hud:hover{background:#1b5a8f88}.hud[aria-pressed=true]{border-color:#ffd25e;background:#6b4a0a77;z-index:2}.hud.of{border-style:dashed;border-color:#ddd8;background:#0006}.hud.of>:not(em){opacity:.4}
+.hud em{display:block;font-style:normal;font-weight:700;white-space:nowrap}
+.hb{display:block;width:170px;height:16px;border-radius:3px;margin-top:4px;background:#2ca043}.hb.m{background:linear-gradient(90deg,#2d6cdf 77%,#0008 0);height:11px}
+.mm{display:block;width:104px;height:104px;border-radius:50%;background:radial-gradient(circle at 40% 60%,#c9a24d 0 30%,#7d8a45 31% 70%,#3f6a78 71%);border:4px solid #5b4630}
+.mini{display:block;width:120px;height:120px;border-radius:50%;background:radial-gradient(circle,#0009 0 29%,#c9a05a 30% 32%,#0000 33%),repeating-conic-gradient(from -15deg,#5e4028 0 28.5deg,#c9a05a 28.5deg 30deg)}
+.dock{position:absolute;left:0;right:0;bottom:0;height:86px;display:flex;align-items:center;gap:8px;padding:0 16px;background:#141012;overflow-x:auto}.dock>span{flex:none;width:110px;line-height:1.15;color:var(--dim);font-size:15px}
+.dock button{flex:none;display:flex;align-items:center;gap:9px;min-height:48px;padding:5px 14px 5px 6px;border-radius:6px;background:var(--lift)}.dock [aria-pressed=true]{box-shadow:0 0 0 2px var(--gold)}
+.pop{position:absolute;top:12px;bottom:98px;width:390px;padding:16px 20px;background:#1d1719f7;border-radius:8px;border:1px solid var(--gold);z-index:4}.pop.r{right:12px}.pop.l{left:12px}.pop .top h2{font-size:23px}.pop .top .ic{width:38px;height:38px}.pop .wh,.pop .mac{grid-template-columns:1fr}.pop .nums{grid-template-columns:1fr 1fr}.pop .rg{width:180px}.pop .row{flex-wrap:wrap}
+.x{width:40px;height:40px;text-align:center;font-size:24px;border-radius:5px;background:var(--lift)}
+.mana{position:absolute;inset:0;pointer-events:none}
+/* 4 controller */
+.D{--panel:#0f1419;--lift:#1f2a33;--line:#2b3842;--dim:#a2b3bf;--gold:#ffb347;--ink:#eef4f8;display:grid;grid-template-rows:auto 1fr auto}
+.tabs{display:flex;align-items:center;justify-content:center;gap:4px;padding:14px 14px 0;overflow-x:auto}.tabs button{flex:none;min-height:46px;padding:6px 18px;font:20px var(--head);color:var(--dim);border-bottom:3px solid #0000}.tabs [aria-pressed=true]{color:#fff;border-color:var(--gold)}
+kbd{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 7px;border-radius:14px;background:#e6edf2;color:#101820;font:700 14px "Alegreya Sans",sans-serif}
+.pad{display:grid;grid-template-columns:1.35fr 1fr;gap:26px;padding:16px 26px;min-height:0}
+.pad .it{display:flex;align-items:center;gap:14px;width:100%;min-height:54px;padding:6px 18px;border-radius:6px;font-size:20px}.pad .it span:not(.ic){flex:1}.pad .it strong{color:var(--dim);font-weight:500}
+.pad .hd{margin-top:12px;font:22px var(--head)}.pad .hd:first-child{margin-top:0}.pad .it:not(.hd){padding-left:64px}
+.pad [aria-current]{background:var(--gold);color:#1a1005}.pad [aria-current] strong{color:#1a1005}
+.info{align-self:start;padding:24px;border-radius:8px;background:#17212a}.info .ic{width:74px;height:74px;margin-bottom:14px}.info h2{font-size:27px;margin-bottom:8px}.info p{font-size:19px}.big{font:40px var(--head);color:var(--gold);padding-top:14px}
+.help{display:flex;flex-wrap:wrap;gap:6px 22px;padding:12px 26px;background:#0a0e12;font-size:16px}
+.full{padding:16px 30px}
+/* 5 and 6: mouse and controller */
+.E,.F{display:grid}.E{grid-template:1fr 54px/290px 1fr}.F{--panel:#12181a;--lift:#223033;--line:#2c3c40;--dim:#a5b8ba;grid-template:auto 1fr 54px/1fr 300px}
+.E nav{background:#141012;padding:12px 10px}.E nav h3{font-size:15px;color:var(--dim);padding:7px 10px 1px}
+.E nav div{display:flex;align-items:center;border-radius:6px;padding-right:8px}.E nav div:hover{background:var(--lift)}.E nav .cur{background:#4a2a1f}
+.E nav div button{flex:1;display:flex;align-items:center;gap:10px;min-height:35px;padding:2px 8px;border-radius:6px}.E nav .ic{width:28px;height:28px}
+.E nav .sw,.F .ft .sw{width:40px;height:22px}.E nav .sw::after,.F .ft .sw::after{width:16px;height:16px}.E nav .sw:checked::after,.F .ft .sw:checked::after{left:21px}
+.E main{padding:20px 28px 28px}
+.foot{grid-column:1/-1;display:flex;align-items:center;gap:22px;padding:0 20px;background:#0c0a0b;font-size:16px;color:var(--dim);white-space:nowrap;overflow:hidden}.foot kbd{margin-right:3px}
+.F .tabs{grid-column:1/-1;padding-bottom:8px}.F .list{padding:6px 8px 20px 22px}.F aside{padding:20px 24px 20px 14px}.F aside h2{font-size:25px;margin:12px 0 8px}.F aside .ic{width:60px;height:60px}
+.ft{display:flex;align-items:center;gap:12px;padding-right:14px;border-radius:7px;background:var(--lift);margin-top:8px}.ft button{flex:1;display:flex;align-items:center;gap:13px;min-height:56px;padding:6px 12px;border-radius:7px;font:20px var(--head)}.ft i{margin-left:auto;font:15px "Alegreya Sans",sans-serif;color:var(--dim)}.ft:hover{filter:brightness(1.15)}
+.ft b{width:12px;font-weight:400;transition:transform .12s}.ft [aria-expanded=true] b{transform:rotate(90deg)}
+.fb{padding:2px 14px 12px}.F .row small{display:none}.F .wh{grid-template-columns:300px 1fr;gap:18px}.F .tray{grid-template-columns:repeat(auto-fill,minmax(135px,1fr))}
+[data-mode=pad] :is(.E,.F) :focus,[data-mode=key] :is(.E,.F) :focus{outline:3px solid var(--gold);outline-offset:2px}
+:is([data-mode=pad],[data-mode=key]) :is(.E,.F) .row:has(:focus){background:#ffd25e24;box-shadow:-10px 0 0 #ffd25e24,10px 0 0 #ffd25e24}
+:is([data-mode=pad],[data-mode=key]) .win:is(.E,.F){cursor:none}
+@media(prefers-reduced-motion:reduce){.ft b{transition:none}}
+@media(max-width:1000px){#pick{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:800px){.E,.F{grid-template:auto auto auto/1fr}.E nav{max-height:240px}.E main{padding:16px}.F aside{display:none}.F .list{padding:6px 12px 16px}.F .wh{grid-template-columns:1fr}.foot{min-height:50px;flex-wrap:wrap;white-space:normal;gap:4px 16px}}
+@media(max-width:800px){#pick{grid-template-columns:1fr 1fr}.win{height:auto;min-height:600px}.A,.pad,.wh,.mac{grid-template-columns:1fr}.A nav{max-height:240px}.A main,.B>div,.full{padding:16px}.cards{grid-template-columns:1fr}.nums{grid-template-columns:1fr 1fr}.C.win{height:760px}.pop,.pop.l,.pop.r{left:8px;right:8px;width:auto;top:190px}.tabs{justify-content:flex-start}.pad{padding:12px}.pad .it{font-size:18px}.dial{margin:auto}.C .hud{zoom:.62}.rg{width:52%}}
+</style>
+</head>
+<body>
+<header>
+<h1>m_utils settings designs</h1>
+<div id="pick" role="group" aria-label="Design"></div>
+<p id="why"></p>
+</header>
+<div id="stage"></div>
+<p id="note">Prototypes with sample data. All six share settings, so a change in one shows in the others. <button id="reset" style="text-decoration:underline;min-height:32px">Reset</button></p>
+<div id="toast" role="status" hidden></div>
+<script>
+{
+const $ = id => document.getElementById(id), KEY = 'm_utils-designs';
+const shapes = {
+  bird: ['#5c86b8', 'M3 10q8-3 13 5 5-8 13-5-3 9-10 11l-3 6-3-6Q6 19 3 10Z'], paw: ['#b5793a', 'M16 15q8 3 7 9-3 4-7 1-4 3-7-1-1-6 7-9ZM8 10a3 4 0 1 0 .1 0ZM24 10a3 4 0 1 0 .1 0ZM13 4a3 4 0 1 0 .1 0ZM19 4a3 4 0 1 0 .1 0Z'],
+  drop: ['#4b9b52', 'M16 4q10 12 8 18-8 10-16 0-2-6 8-18Z'], star: ['#7a4fb3', 'M16 3l3.6 9L29 13l-7 6 2 10-8-5-8 5 2-10-7-6 9.4-1Z'],
+  arrow: ['#a3472e', 'M4 26 20 10l-4-4 12-2-2 12-4-4L6 28Z'], skull: ['#55606a', 'M16 4q12 0 11 12-1 5-5 6v6H10v-6q-4-1-5-6Q4 4 16 4ZM11 13a3 3 0 1 0 .1 0ZM21 13a3 3 0 1 0 .1 0Z'],
+  heart: ['#a82f4a', 'M16 28Q2 17 5 9q5-7 11 1 6-8 11-1 3 8-11 19Z'], leaf: ['#4c7f2f', 'M5 27Q3 6 27 5q2 22-17 19l8-10L6 28Z'],
+  snow: ['#3f8fc0', 'M14 3h4v8l7-4 2 3.5-7 4.5 7 4.5-2 3.5-7-4v10h-4V19l-7 4-2-3.5L12 15l-7-4.5L7 7l7 4Z'], fish: ['#2f7f94', 'M3 16q9-12 19-2l7-5v14l-7-5q-10 10-19-2ZM9 14a1.5 1.5 0 1 0 .1 0Z'],
+  shield: ['#b09a4a', 'M16 3l11 4q1 15-11 22Q4 22 5 7Z'], sword: ['#8b8f98', 'M27 3l1 5-14 14 3 3-2 2-4-4-5 6-3-3 6-5-4-4 2-2 3 3L22 4Z'],
+  gear: ['#8f7440', 'M14 3h4l1 4 4-2 3 3-2 4 5 2v4l-5 2 2 4-3 3-4-2-1 4h-4l-1-4-4 2-3-3 2-4-5-2v-4l5-2-2-4 3-3 4 2ZM16 11a5 5 0 1 0 .1 0Z'],
+  potion: ['#b8352c', 'M12 3h8v3h-1v6q9 5 7 13-1 4-5 4H11q-4 0-5-4-2-8 7-13V6h-1Z'], food: ['#b0673c', 'M6 20Q4 8 16 6q12 0 11 9-3 9-12 9l-4 4-4-1-2-3Z'],
+  stone: ['#4f87a8', 'M16 3l9 8-3 14-6 4-7-4-2-14Z'], horse: ['#7f5636', 'M9 29q0-10 3-13l-6 2-2-4 9-8 2-3 2 3q11 4 10 23Z'],
+  chat: ['#c9a13a', 'M4 6h24v15H15l-7 7v-7H4Z'], clock: ['#a4823c', 'M16 3a13 13 0 1 0 .1 0ZM15 8h3v8l5 3-2 2.5-6-4Z'], coin: ['#d9a927', 'M16 5a11 11 0 1 0 .1 0ZM16 10a6 6 0 1 0 .1 0Z'],
+  glass: ['#6b7f92', 'M14 4a10 10 0 1 0 .1 0ZM21 20l3-3 6 8-4 4Z'], ask: ['#6d3b3b', 'M9 11q0-8 8-8 7 1 7 8-1 5-6 7v3h-4v-6q6-1 6-4-1-4-3-4-4 0-4 4ZM14 24h4v5h-4Z'],
+};
+const icon = n => { const [bg, d] = shapes[n] || shapes.ask; return `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="${bg}"/><path fill="#0004" d="M0 32 32 0v32Z"/><path d="${d}" fill="#fff3d6" fill-rule="evenodd" stroke="#1a100c" stroke-width=".8"/></svg>`)}")`; };
+const ic = n => `<span class="ic" style='background-image:${icon(n)}'></span>`;
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+// The addon's modules, renamed by what they do and grouped by when you need them.
+const C = (k, n, v, h) => ({ t: 'c', k, n, v, h }), G = (k, n, v, min, max, u, h) => ({ t: 'r', k, n, v, min, max, u, h }), P = (k, n, v, o, h) => ({ t: 'p', k, n, v, o, h });
+const jobs = ['Ordinary loot', 'Fishing', 'Skinning', 'Mining', 'Herbalism', 'Alchemy', 'Blacksmithing', 'Enchanting', 'Engineering', 'Leatherworking', 'Tailoring', 'Cooking', 'First Aid', 'Disenchanting'];
+const mods = [
+  { id: 'wheels', old: 'm_gamepad', g: 'Controller', i: 'gear', n: 'Wheels & Quick Chat', d: 'Fill the macro wheels and choose what Quick Chat can say.', s: [C('release', 'Use on stick release', true, 'Let go of the stick to use the action. No press needed.')], x: 'wheels' },
+  { id: 'macros', old: 'm_macro', g: 'Controller', i: 'sword', n: 'Macros', d: 'Pick a ready-made macro and add it to your account or character.', s: [], x: 'macros' },
+  { id: 'buffs', old: 'm_buffs', g: 'Combat', i: 'shield', n: 'Buff reminders', d: 'Shows an icon when a buff you track is missing.', s: [G('buffSize', 'Icon size', 36, 16, 96, ' px'), C('buffLock', 'Lock position', false, 'Stops the icons from being dragged.')], x: 'buffs' },
+  { id: 'threat', old: 'm_aggro', g: 'Combat', i: 'skull', n: 'Threat', d: 'Shows how close you or your pet are to pulling a mob.', s: [C('threatNum', 'Threat on nameplates', true, '100% is the point where you pull.'), C('others', 'Mark mobs on party members', false, 'Red marker on enemies attacking someone else.'), C('portraits', 'Portrait panel', false, 'A movable panel of who is being attacked.'), C('self', 'Include yourself', false)] },
+  { id: 'health', old: 'm_userinterface', g: 'Combat', i: 'heart', n: 'Health & mana', d: 'Class-colored health bars and a low-mana warning.', s: [C('colPlayer', 'Color your health bar', true), C('colTarget', 'Color your target’s health bar', true, 'Players only. NPCs keep the default color.'), C('pulse', 'Low-mana glow', false, 'Blue pulse at the screen edges.'), G('manaAt', 'Warn when mana is below', 20, 1, 100, '%'), G('glow', 'Glow strength', 50, 0, 100, '%'), C('oom', 'Say /oom automatically', false, 'At most once every 30 seconds.')] },
+  { id: 'minimap', old: 'm_map_icon', g: 'World', i: 'stone', n: 'Minimap button', d: 'Opens these settings. Drag it around the minimap edge.', s: [C('mmRight', 'Right-click starts an activity session', true), C('mmReload', 'Shift-right-click reloads the UI', true, 'Outside combat only.')] },
+  { id: 'way', old: 'm_navigate', g: 'World', i: 'arrow', n: 'Waypoints', d: 'Pins on the map and minimap. You can also type /way 46, 74.', s: [], x: 'way' },
+  { id: 'flight', old: 'm_flight', g: 'World', i: 'bird', n: 'Flight timer', d: 'Counts down to landing. Drag the timer while flying to move it.', s: [] },
+  { id: 'prof', old: 'm_professions', g: 'Gold & skills', i: 'fish', n: 'Activity sessions', d: 'Tracks loot, gold and skill gains while you farm, fish or craft.', s: [G('font', 'Text size', 12, 10, 18, ''), G('scale', 'Window scale', 100, 50, 150, '%'), P('price', 'Auction prices from', 'TSM', ['TSM', 'Auctionator'])], x: 'prof' },
+  { id: 'stats', old: 'm_stats', g: 'Gold & skills', i: 'coin', n: 'Hourly stats', d: 'Gold, XP and kills per hour.', s: [P('win', 'Time span', '5 min', ['5 min', '15 min', '1 hour', 'Login'])], x: 'stats' },
+  { id: 'layer', old: 'm_addon_extender', g: 'Extras', i: 'paw', n: 'LayerSwap', d: 'Small additions to the LayerSwap addon.', s: [C('accept', 'Auto-accept invites', false, 'Accepts any invite for 10 seconds after a swap, including unrelated ones.')] },
+  { id: 'log', old: 'm_taint', g: 'Extras', i: 'glass', n: 'Error log', d: 'Records blocked UI actions for troubleshooting. View it with /mutilstaint.', s: [], off: 1 },
+];
+const by = Object.fromEntries(mods.map(m => [m.id, m])), groups = [...new Set(mods.map(m => m.g))];
+const tray = { hawk: ['Aspect of the Hawk', 'bird'], mark: ['Hunter’s Mark', 'arrow'], feign: ['Feign Death', 'skull'], mend: ['Mend Pet', 'heart'], sting: ['Serpent Sting', 'drop'], trap: ['Freezing Trap', 'snow'], hp: ['Healing Potion', 'potion'], ham: ['Cured Ham Steak', 'food'], hearth: ['Hearthstone', 'stone'], mount: ['Mount up', 'horse'], burst: ['Burst (macro)', 'sword'], fish: ['Fishing', 'fish'] };
+const macros = {
+  Hunter: { 'Pet Care': ['Revives, calls or heals your pet, whichever it needs.', '#showtooltip\n/cast [@pet,dead] Revive Pet; [nopet] Call Pet; Mend Pet'], 'Raptor Strike': ['Starts attacking, then Mongoose Bite or Raptor Strike.', '#showtooltip Raptor Strike\n/startattack\n/cast Mongoose Bite\n/cast Raptor Strike'], 'Arcane Shot': ['Sends an idle pet in, starts attacking and fires.', '#showtooltip\n/petattack [@pettarget,noexists]\n/startattack\n/cast Arcane Shot'], 'Aimed Shot': ['Starts attacking and casts Aimed Shot.', '#showtooltip\n/startattack\n/cast Aimed Shot'] },
+  Spells: { 'Mouseover (friendly)': ['Casts on a friendly mouseover, then target, then you.', '#showtooltip\n/cast [@mouseover,help,nodead][@target,help,nodead][@player] SPELL_NAME'], 'Mouseover (hostile)': ['Casts on a hostile mouseover, then your target.', '#showtooltip\n/cast [@mouseover,harm,nodead][@target,harm,nodead] SPELL_NAME'], 'Interrupt': ['Stops your cast, then interrupts.', '#showtooltip\n/stopcasting\n/cast [@mouseover,harm,nodead][@focus,harm,nodead][] SPELL_NAME'] },
+};
+const lines = ['Hello :)', 'Thanks :)', 'Okay', 'Ready!', 'Great!', 'gz :D', 'Yes', 'No', 'On my way!', 'Out of mana!', 'Goodbye!'];
+const tracked = ['Hunter aspects', 'Intellect', 'Fortitude', 'Mark of the Wild', 'Spirit', 'Well Fed', 'Paladin blessings'];
+const first = () => ({ on: Object.fromEntries(mods.map(m => [m.id, !m.off])), v: Object.fromEntries(mods.flatMap(m => m.s.map(s => [s.k, s.v]))),
+  wheels: [['hawk', 'mark', 'feign', 0, 'mend', 0, 'hp', 0, 'burst', 0, 0, 0], ['ham', 'hp', ...Array(10).fill(0)], Array(12).fill(0), Array(12).fill(0)], names: ['Combat', 'Food', 'Wheel 3', 'Wheel 4'],
+  w: 0, slot: 3, chat: lines.slice(0, 9), buffs: ['Hunter aspects', 'Well Fed'], jobs: [], ways: [['Westfall', 46, 74], ['Westfall', 30, 86]],
+  mod: 'wheels', open: '', hud: 'buffs', q: '', macro: 'Pet Care', tab: 0, sel: 0, full: '', exp: 'wheels' });
+let S = first();
+try { const o = JSON.parse(localStorage.getItem(KEY)); if (o?.on) S = { ...S, ...o, q: '' }; } catch { }
+
+const designs = {
+  list: ['Grouped list', '<b>Closest to what you have.</b> Plain names in five groups, one search box across every setting, and one short line of help beside the control it explains. Easiest to build.'],
+  cards: ['Quest log', '<b>Best for an overview.</b> Each feature is a card with its switch and current state, and the common jobs sit on top. Click a card to open it. Costs one extra click per change.'],
+  screen: ['On your screen', '<b>Most direct.</b> Like Edit Mode: click the thing you want to change where it appears in game, and watch it update as you do. Most work to build.'],
+  pad: ['Controller', '<b>Made for the couch.</b> Large rows, one selection, and all help in one place. Try the arrow keys, Enter, Esc, Q and E, or a connected gamepad.'],
+  panes: ['Two panes', '<b>Grouped list, playable with a pad.</b> Features on the left, settings on the right. The mouse clicks anything directly. A controller moves through the left side with a live preview, then steps in with A and back out with B.'],
+  one: ['One list', '<b>Controller layout, comfortable with a mouse.</b> Tabs on top and a single column that unfolds in place, so there is never a second pane to get lost in. Help on the right follows the pointer or the selection.'],
+};
+const view = () => designs[location.hash.slice(1)] ? location.hash.slice(1) : 'panes';
+
+// Controls shared by the designs. data-a holds "action:argument".
+const sw = (a, on, label) => `<input type="checkbox" class="sw" role="switch" data-a="${a}" ${on ? 'checked' : ''} aria-label="${esc(label)}">`;
+const seg = (act, list, cur) => `<span class="seg">${list.map(([v, n]) => `<button data-a="${act}:${esc(v)}" aria-pressed="${v == cur}">${esc(n)}</button>`).join('')}</span>`;
+const chips = (key, list) => `<div class="chips">${list.map(n => `<button data-a="has:${key}/${esc(n)}" aria-pressed="${S[key].includes(n)}">${esc(n)}</button>`).join('')}</div>`;
+const row = s => {
+  const name = `<span><b>${s.n}</b>${s.h ? `<small>${s.h}</small>` : ''}</span>`, v = S.v[s.k];
+  if (s.t === 'c') return `<label class="row" data-s="${s.k}">${name}${sw('set:' + s.k, v, s.n)}</label>`;
+  if (s.t === 'p') return `<div class="row" data-s="${s.k}">${name}${seg('opt:' + s.k, s.o.map(o => [o, o]), v)}</div>`;
+  return `<div class="row" data-s="${s.k}">${name}<span class="rg"><input type="range" data-a="num:${s.k}" min="${s.min}" max="${s.max}" value="${v}" aria-label="${s.n}"><output>${v}${s.u}</output></span></div>`;
+};
+const extra = {
+  wheels() {
+    const wheel = S.wheels[S.w], cur = tray[wheel[S.slot]];
+    return `<h3 class="sub">Macro wheels</h3>${seg('wheel', S.names.map((n, i) => [i, n]), S.w)}
+    <div class="wh"><div class="dial">${wheel.map((k, i) => { const a = (i * 30 - 90) * Math.PI / 180; return `<button data-a="slot:${i}" aria-pressed="${i === S.slot}" aria-label="Slot ${i + 1}: ${k ? esc(tray[k][0]) : 'empty'}" style='left:${50 + 39 * Math.cos(a)}%;top:${50 + 39 * Math.sin(a)}%;${k ? `background-image:${icon(tray[k][1])}` : ''}'>${k ? '' : '+'}</button>`; }).join('')}<p>Slot ${S.slot + 1}<br><b>${cur ? cur[0] : 'Empty'}</b></p></div>
+    <div><p style="padding-bottom:8px">Choose a slot, then what goes in it.</p><div class="tray">${Object.entries(tray).map(([k, [n, i]]) => `<button data-a="put:${k}">${ic(i)}${n}</button>`).join('')}</div>
+    <div class="acts" style="padding-top:10px"><button class="btn q" data-a="put:">Empty this slot</button></div>
+    <label style="display:block;padding-top:12px">Wheel name<input class="fld" id="wname" maxlength="16" data-a="wname:" value="${esc(S.names[S.w])}"></label></div></div>
+    <h3 class="sub">Quick Chat messages</h3><p class="dim">Ticked messages show on the chat wheel.</p>${chips('chat', lines)}`;
+  },
+  macros() {
+    const all = Object.values(macros).reduce((a, b) => ({ ...a, ...b })), [about, body] = all[S.macro];
+    return `<div class="mac"><div class="lst">${Object.entries(macros).map(([g, l]) => `<h3 class="sub">${g}</h3>${Object.keys(l).map(n => `<button data-a="macro:${esc(n)}" aria-pressed="${n === S.macro}">${esc(n)}</button>`).join('')}`).join('')}</div>
+    <div><h3 class="sub">${esc(S.macro)}</h3><p>${about}</p><pre>${esc(body)}</pre><div class="acts"><button class="btn" data-a="say:Added “${esc(S.macro)}” to this character.">Add to this character</button><button class="btn q" data-a="say:Added “${esc(S.macro)}” to your account.">Add to account</button></div></div></div>`;
+  },
+  buffs: () => `<h3 class="sub">Remind me about</h3><p class="dim">Any one buff from a group counts.</p>${chips('buffs', tracked)}`,
+  prof: () => `<h3 class="sub">Start a session by itself when I do</h3>${chips('jobs', jobs)}<div class="acts"><button class="btn" data-a="say:Session started.">Start a session now</button></div>`,
+  stats: () => `<div class="nums">${[['Net gold', '18.4 g'], ['From loot', '15.1 g'], ['Repairs', '1.2 g'], ['XP', '21,300'], ['Kills', '142'], ['Deaths', '1']].map(([n, v]) => `<div>${n}<b>${v}</b></div>`).join('')}</div><p class="dim">Per hour, over ${S.v.win === 'Login' ? 'this login' : 'the last ' + S.v.win}.</p>`,
+  way: () => `${S.ways.length ? S.ways.map(([z, x, y], i) => `<div class="row"><span><b>${esc(z)}</b><small>${x}, ${y}</small></span><button class="btn q" data-a="unway:${i}">Remove</button></div>`).join('') : '<p class="row">No waypoints yet.</p>'}
+    <form data-form="way" class="acts" style="padding-top:14px"><input class="fld" id="wayin" style="width:170px" placeholder="46, 74" aria-label="Coordinates"><button class="btn">Add in this zone</button></form>`,
+};
+const body = m => `<div class="${S.on[m.id] ? '' : 'off'}">${m.s.map(row).join('')}${m.x ? extra[m.x]() : ''}${!m.s.length && !m.x ? '<p class="row dim">Nothing to set up. Just turn it on or off.</p>' : ''}</div>`;
+const top = (m, end = '') => `<div class="top">${ic(m.i)}<div><h2>${m.n}</h2><p class="dim">${m.d}</p></div>${sw('mod:' + m.id, S.on[m.id], 'Turn on ' + m.n)}${end}</div>`;
+const count = m => m.s.filter(s => s.t === 'c' && S.v[s.k]).length;
+const state = m => !S.on[m.id] ? 'Off' : ({
+  wheels: () => `${S.wheels.filter(w => w.some(Boolean)).length} of 4 wheels in use`, macros: () => '7 presets ready', buffs: () => S.buffs.length ? `Tracking ${S.buffs.length} groups` : 'Nothing tracked yet',
+  way: () => `${S.ways.length} waypoint${S.ways.length === 1 ? '' : 's'}`, prof: () => S.jobs.length ? `Auto-start: ${S.jobs.length} activities` : 'Started by hand', stats: () => '18.4 g per hour', flight: () => 'Ready', log: () => 'Recording' }[m.id] || (() => `${count(m)} of ${m.s.filter(s => s.t === 'c').length} options on`))();
+
+const results = q => {
+  const hits = mods.map(m => [m, m.s.filter(s => (s.n + (s.h || '')).toLowerCase().includes(q)), (m.n + m.d + m.old).toLowerCase().includes(q)]).filter(h => h[1].length || h[2]);
+  return `<h2 style="font-size:26px">Results for “${esc(S.q)}”</h2>${hits.length ? hits.map(([m, s]) => `<h3 class="sub"><button data-a="go:${m.id}">${m.n} ›</button></h3>${s.length ? s.map(row).join('') : `<p>${m.d}</p>`}`).join('') : '<p style="padding-top:12px">No setting matches. Try “mana”, “pet” or “invite”.</p>'}`;
+};
+// A feature's quick switch: for the mouse and Tab. On a controller, X does the same.
+const quick = m => sw('mod:' + m.id, S.on[m.id], 'Turn on ' + m.n).replace('<input', '<input data-skip');
+const draw = {
+  panes() {
+    const q = S.q.trim().toLowerCase(), m = by[S.mod];
+    return `<div class="win E"><nav class="sc" aria-label="Features"><input class="fld" id="q" data-a="q:" type="search" placeholder="Search all settings" aria-label="Search all settings" value="${esc(S.q)}">
+    ${groups.map(g => `<h3>${g}</h3>${mods.filter(m => m.g === g).map(m => `<div class="${!q && m.id === S.mod ? 'cur' : ''}"><button data-a="go:${m.id}" ${!q && m.id === S.mod ? 'aria-current="page"' : ''} class="${S.on[m.id] ? '' : 'off'}">${ic(m.i)}${m.n}</button>${quick(m)}</div>`).join('')}`).join('')}</nav>
+    <main class="sc">${q ? results(q) : top(m).replace(/<input[^>]*>/, '') + body(m)}</main><div class="foot" id="foot"></div></div>`;
+  },
+  one() {
+    return `<div class="win F"><div class="tabs">${groups.map((g, i) => `<button data-skip data-a="tab:${i}" aria-pressed="${i === S.tab}">${g}</button>`).join('')}</div>
+    <div class="sc list">${mods.filter(m => m.g === groups[S.tab]).map(m => `<section data-m="${m.id}"><div class="ft"><button data-a="exp:${m.id}" aria-expanded="${S.exp === m.id}">${ic(m.i)}${m.n}<i>${state(m)}</i><b>›</b></button>${quick(m)}</div>${S.exp === m.id ? `<div class="fb">${body(m)}</div>` : ''}</section>`).join('')}</div>
+    <aside id="help" aria-live="polite"></aside><div class="foot" id="foot"></div></div>`;
+  },
+  list() {
+    const q = S.q.trim().toLowerCase(), m = by[S.mod];
+    const hits = q && mods.map(m => [m, m.s.filter(s => (s.n + (s.h || '')).toLowerCase().includes(q)), (m.n + m.d + m.old).toLowerCase().includes(q)]).filter(h => h[1].length || h[2]);
+    return `<div class="win A"><nav class="sc" aria-label="Features"><input class="fld" id="q" data-a="q:" type="search" placeholder="Search all settings" aria-label="Search all settings" value="${esc(S.q)}">
+    ${groups.map(g => `<h3>${g}</h3>${mods.filter(m => m.g === g).map(m => `<button data-a="go:${m.id}" ${!q && m.id === S.mod ? 'aria-current="page"' : ''} class="${S.on[m.id] ? '' : 'off'}">${ic(m.i)}${m.n}<i>${S.on[m.id] ? '' : 'Off'}</i></button>`).join('')}`).join('')}</nav>
+    <main class="sc">${q ? `<h2 style="font-size:26px">Results for “${esc(S.q)}”</h2>${hits.length ? hits.map(([m, s]) => `<h3 class="sub"><button data-a="go:${m.id}">${m.n} ›</button></h3>${s.length ? s.map(row).join('') : `<p>${m.d}</p>`}`).join('') : '<p style="padding-top:12px">No setting matches. Try “mana”, “pet” or “invite”.</p>'}` : top(m) + body(m)}</main></div>`;
+  },
+  cards() {
+    const m = by[S.open];
+    return `<div class="win B"><div class="sc">${m ? `<button class="btn q" data-a="open:" style="margin-bottom:16px">‹ All features</button>${top(m)}${body(m)}` : `<h2 style="font-size:32px">What do you want to do?</h2>
+    <div class="quick"><button class="btn" data-a="open:wheels">Fill a macro wheel</button><button class="btn" data-a="open:macros">Add a macro</button><button class="btn" data-a="open:buffs">Track a buff</button><button class="btn" data-a="open:prof">Start a farming session</button></div>
+    <div class="cards">${mods.map(m => `<div class="card ${S.on[m.id] ? '' : 'of'}"><button data-a="open:${m.id}">${ic(m.i)}<h3>${m.n}</h3><span class="now">${state(m)}</span><small style="grid-column:1/-1;margin-right:-56px">${m.d}</small></button>${sw('mod:' + m.id, S.on[m.id], 'Turn on ' + m.n)}</div>`).join('')}</div>`}</div></div>`;
+  },
+  screen() {
+    const m = by[S.hud], left = m && ['threat', 'minimap', 'way', 'prof'].includes(m.id), off = mods.filter(m => ['macros', 'stats', 'layer', 'log'].includes(m.id));
+    return `<div class="win C"><div class="scene" id="scene">${scene()}</div>
+    <div class="dock"><span>Not shown on screen</span>${off.map(m => `<button data-a="hud:${m.id}" aria-pressed="${m.id === S.hud}" class="${S.on[m.id] ? '' : 'off'}">${ic(m.i)}${m.n}</button>`).join('')}</div>
+    ${m ? `<section class="pop sc ${left ? 'l' : 'r'}" aria-label="${m.n}">${top(m, '<button class="x" data-a="hud:" aria-label="Close">×</button>')}${body(m)}</section>` : ''}</div>`;
+  },
+  pad() {
+    const full = by[S.full];
+    const tabs = `<div class="tabs"><kbd>LB</kbd>${groups.map((g, i) => `<button data-a="tab:${i}" aria-pressed="${i === S.tab}">${g}</button>`).join('')}<kbd>RB</kbd></div>`;
+    if (full) return `<div class="win D">${tabs}<div class="full sc">${top(full)}${body(full)}</div><div class="help"><button data-a="full:"><kbd>B</kbd> Back</button></div></div>`;
+    const list = items(), cur = list[S.sel = Math.min(S.sel, list.length - 1)];
+    return `<div class="win D">${tabs}<div class="pad"><div class="sc" id="padlist">${list.map((o, i) => `<button class="it ${o.s || o.more ? '' : 'hd'}" data-a="sel:${i}" ${i === S.sel ? 'aria-current="true"' : ''}>${o.s || o.more ? '' : ic(o.m.i)}<span>${o.more ? 'Open full page' : o.s ? o.s.n : o.m.n}</span><strong>${o.more ? '›' : val(o)}</strong></button>`).join('')}</div>
+    <div class="info">${ic(cur.m.i)}<h2>${cur.s ? cur.s.n : cur.m.n}</h2><p>${cur.s?.h || cur.m.d}</p><p class="big">${cur.more ? state(cur.m) : val(cur)}</p></div></div>
+    <div class="help"><span><kbd>↕</kbd> Move</span><span><kbd>↔</kbd> Change</span><span><kbd>A</kbd> ${cur.more ? 'Open' : 'Switch'}</span><span><kbd>LB</kbd> <kbd>RB</kbd> Next group</span></div></div>`;
+  },
+};
+const items = () => mods.filter(m => m.g === groups[S.tab]).flatMap(m => [{ m }, ...m.s.map(s => ({ m, s })), ...(m.x ? [{ m, more: 1 }] : [])]);
+const val = o => !o.s ? S.on[o.m.id] ? 'On' : 'Off' : o.s.t === 'c' ? S.v[o.s.k] ? 'On' : 'Off' : o.s.t === 'p' ? `‹ ${S.v[o.s.k]} ›` : `‹ ${S.v[o.s.k]}${o.s.u} ›`;
+function scene() {
+  const v = S.v, h = (id, css, html) => `<button class="hud ${S.on[id] ? '' : 'of'}" data-a="hud:${id}" aria-pressed="${id === S.hud}" style="${css}"><em>${by[id].n}${S.on[id] ? '' : ' (off)'}</em>${html}</button>`;
+  const glow = S.on.health && v.pulse ? `<div class="mana" style="box-shadow:inset 0 0 90px 20px rgba(40,110,255,${v.glow / 100})"></div>` : '';
+  return glow + h('health', 'left:14px;top:14px', `<span class="hb" style="${v.colPlayer ? 'background:#abd473' : ''}"></span><span class="hb m"></span>`)
+    + h('buffs', 'left:17%;top:33%', `<span style="display:flex;gap:4px;margin-top:4px">${(S.buffs.length ? S.buffs : ['']).slice(0, 3).map((b, i) => `<span class="ic" style='width:${v.buffSize}px;height:${v.buffSize}px;background-image:${icon(['bird', 'food', 'star'][i])}'></span>`).join('')}</span>`)
+    + h('threat', 'left:42%;top:24%', `<span class="hb" style="width:120px;background:linear-gradient(90deg,#c9302c 70%,#0008 0)"></span>${v.threatNum ? 'You 64%, Pet 100%' : 'Nameplate'}${v.others ? '<br>▼ on Tank' : ''}`)
+    + h('minimap', 'right:14px;top:14px', '<span class="mm"></span>') + h('way', 'right:14px;top:190px', S.ways.length ? `➤ ${S.ways[0][1]}, ${S.ways[0][2]}` : 'No waypoints')
+    + h('flight', 'left:38.5%;top:14px', 'Sentinel Hill 1:42') + h('wheels', 'left:44%;bottom:14px', '<span class="mini"></span>')
+    + h('prof', 'right:14px;bottom:14px', `<span style="display:block;font-size:${v.font + 2}px">12:40 elapsed<br>3 Light Leather<br>Skinning +4</span>`);
+}
+
+// Two panes and One list: mouse, keyboard and controller all act on the same focused element ------------------------
+const hybrid = () => ['panes', 'one'].includes(view());
+let mode = 'mouse';
+const setMode = m => { if (m === mode) return; mode = document.body.dataset.mode = m; guide(); };
+const focusOn = e => { if (!e) return; e.focus({ preventScroll: true }); (e.closest('.row') || e).scrollIntoView({ block: 'nearest' }); };
+const home = () => $('stage').querySelector('nav [aria-current], .ft button');
+const stops = root => [...root.querySelectorAll('[data-a]:not([data-skip]),form .btn')].filter(e => e.offsetParent);
+const box = (e, vertical) => ((vertical && e.closest('.row')) || e).getBoundingClientRect();
+function nearest(from, dir, list) {
+  const v = dir === 'up' || dir === 'down', a = box(from, v), line = from.closest('.row');
+  let best, low = 1e9;
+  for (const e of list) {
+    if (e === from || (v && line && e.closest('.row') === line)) continue;
+    const b = box(e, v), dx = (b.left + b.right - a.left - a.right) / 2, dy = (b.top + b.bottom - a.top - a.bottom) / 2;
+    const ahead = { up: -dy, down: dy, left: -dx, right: dx }[dir]; if (ahead < 5) continue;
+    const gap = v ? Math.max(0, b.left - a.right, a.left - b.right) : Math.max(0, b.top - a.bottom, a.top - b.bottom);
+    if (!v && gap > 30) continue;
+    const score = ahead + gap * (v ? .6 : 3) + Math.abs(v ? dx : dy) * .15;
+    if (score < low) { low = score; best = e; }
+  }
+  return best;
+}
+function steer(k) {
+  const stage = $('stage'), at = stage.contains(document.activeElement) && document.activeElement !== stage ? document.activeElement : null;
+  if (!at) return focusOn(home());
+  const nav = at.closest('nav'), main = stage.querySelector('main, .list'), panes = view() === 'panes', a = at.dataset.a || '';
+  if (k === 'lb' || k === 'rb') {
+    const d = k === 'lb' ? -1 : 1;
+    if (panes) { S.q = ''; S.mod = mods[(mods.findIndex(m => m.id === S.mod) + d + mods.length) % mods.length].id; } else act.tab((S.tab + d + groups.length) % groups.length);
+    render(); return focusOn(home());
+  }
+  if (k === 'y') return focusOn($('q'));
+  if (k === 'x') {
+    if (/^(slot|put):/.test(a)) act.put(''); else { const id = panes ? S.mod : at.closest('[data-m]').dataset.m; S.on[id] = !S.on[id]; }
+    return render();
+  }
+  if (k === 'a') {
+    if (at.id === 'q') return focusOn(S.q ? stops(main)[0] : home());
+    if (nav) { if (S.q) { at.click(); } return focusOn(stops(stage.querySelector('main'))[0]); }
+    at.click();
+    if (a.startsWith('slot:')) focusOn(stage.querySelector('.tray button'));
+    return;
+  }
+  if (k === 'b') {
+    if (at.closest('.tray')) return focusOn(stage.querySelector(`[data-a="slot:${S.slot}"]`));
+    if (panes) { if (S.q) { S.q = ''; render(); } return focusOn(home()); }
+    const head = at.closest('[data-m]').querySelector('.ft button');
+    if (at === head) { if (S.exp) { S.exp = ''; render(); } return; }
+    return focusOn(head);
+  }
+  if (at.type === 'range' && (k === 'left' || k === 'right')) {
+    at.value = +at.value + (k === 'left' ? -1 : 1) * (at.max > 50 ? 5 : 1);
+    return at.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  if (nav) {
+    if (k === 'right') return focusOn(stops(stage.querySelector('main'))[0]);
+    if (k === 'left') return;
+    const list = stops(nav), to = list[list.indexOf(at) + (k === 'up' ? -1 : 1)];
+    if (!to) return;
+    focusOn(to); if (to.id !== 'q' && !S.q) to.click(); // moving through the features previews each one
+    return;
+  }
+  const to = nearest(at, k, stops(main));
+  if (to) focusOn(to); else if (panes && k === 'left') focusOn(home());
+}
+// The footer names the buttons of whatever you used last; the help panel follows the pointer or the selection.
+function guide(from) {
+  const foot = $('foot'), at = from || document.activeElement;
+  if ($('help')) {
+    const s = mods.flatMap(m => m.s).find(s => s.k === at?.closest?.('[data-s]')?.dataset.s), m = by[at?.closest?.('[data-m]')?.dataset.m] || by[S.exp] || mods.find(m => m.g === groups[S.tab]);
+    $('help').innerHTML = `${ic(m.i)}<h2>${s ? s.n : m.n}</h2><p>${s ? s.h || `Part of ${m.n}. ${m.d}` : m.d}</p>`;
+  }
+  if (!foot) return;
+  if (mode === 'mouse') { foot.innerHTML = '<span>Changes save right away.</span><span>Press an arrow key or a controller button to switch to buttons.</span>'; return; }
+  const G = mode === 'key' ? { a: 'Enter', b: 'Esc', x: 'X', lb: 'Q', rb: 'E' } : { a: 'A', b: 'B', x: 'X', lb: 'L1', rb: 'R1' };
+  const f = document.activeElement, a = f?.dataset?.a || '', tip = (k, t) => `<span><kbd>${k}</kbd> ${t}</span>`, side = f?.closest?.('nav, .ft');
+  const tips = side ? [tip(G.a, a.startsWith('exp') && a.slice(4) === S.exp ? 'Close' : 'Open'), tip(G.x, 'Turn on or off')]
+    : a.startsWith('slot') ? [tip(G.a, 'Choose an action'), tip(G.x, 'Empty slot'), ...(mode === 'pad' ? [tip('R', 'Point at a slot')] : []), tip(G.b, 'Back')]
+    : a.startsWith('put') ? [tip(G.a, `Put in slot ${S.slot + 1}`), tip(G.x, 'Empty slot'), tip(G.b, 'Back to wheel')]
+    : f?.type === 'range' ? [tip('◂ ▸', 'Change'), tip(G.b, 'Back')] : [tip(G.a, f?.type === 'checkbox' ? 'Switch' : 'Select'), tip(G.b, 'Back')];
+  foot.innerHTML = tips.join('') + `<span style="margin-left:auto"><kbd>${G.lb}</kbd><kbd>${G.rb}</kbd> ${view() === 'panes' ? 'Next feature' : 'Next tab'}</span>` + (mode === 'key' && view() === 'panes' ? tip('/', 'Search') : '');
+}
+document.addEventListener('focusin', () => hybrid() && guide());
+document.addEventListener('pointerover', e => { if (mode === 'mouse' && $('help') && e.target.closest('[data-m]')) guide(e.target); });
+document.addEventListener('pointermove', e => { if (e.movementX || e.movementY) setMode('mouse'); });
+document.addEventListener('pointerdown', () => setMode('mouse'));
+
+let last = '';
+function render() {
+  const now = view(), a = document.activeElement, key = a?.dataset?.a, caret = a?.selectionStart, spot = [now, S.mod, S.open, S.hud, S.full, S.tab, S.exp].join();
+  const tops = spot === last ? [...document.querySelectorAll('#stage .sc')].map(e => e.scrollTop) : now === last.split(',')[0] && ['list', 'panes'].includes(now) ? [document.querySelector('#stage .sc').scrollTop] : [];
+  last = spot;
+  $('pick').innerHTML = Object.entries(designs).map(([k, [n]]) => `<button data-a="view:${k}" aria-pressed="${k === now}">${n}</button>`).join('');
+  $('why').innerHTML = designs[now][1];
+  $('stage').innerHTML = draw[now]();
+  document.querySelectorAll('#stage .sc').forEach((e, i) => { if (tops[i]) e.scrollTop = tops[i]; });
+  if (key) { const e = document.querySelector(`[data-a="${CSS.escape(key)}"]`); e?.focus({ preventScroll: true }); if (e?.type === 'search' || e?.id === 'wname') e.setSelectionRange(caret, caret); }
+  if (now === 'pad') document.querySelector('.pad [aria-current]')?.scrollIntoView({ block: 'nearest' });
+  if (hybrid() && mode !== 'mouse' && !$('stage').contains(document.activeElement)) focusOn(home());
+  guide();
+  save();
+}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } };
+let timer;
+const say = t => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(timer); timer = setTimeout(() => $('toast').hidden = true, 2600); };
+
+function change(o, dir) {
+  if (o.more) { if (!dir) S.full = o.m.id; return; }
+  if (!o.s) S.on[o.m.id] = !S.on[o.m.id];
+  else if (o.s.t === 'c') S.v[o.s.k] = !S.v[o.s.k];
+  else if (o.s.t === 'p') { const n = o.s.o.length; S.v[o.s.k] = o.s.o[(o.s.o.indexOf(S.v[o.s.k]) + (dir || 1) + n) % n]; }
+  else S.v[o.s.k] = Math.max(o.s.min, Math.min(o.s.max, S.v[o.s.k] + (dir || 1) * (o.s.max > 50 ? 5 : 1)));
+}
+const act = {
+  view: v => { location.hash = v; }, go: v => { S.mod = v; S.q = ''; }, open: v => S.open = v, hud: v => S.hud = v === S.hud ? '' : v, full: v => S.full = v,
+  tab: v => { S.tab = +v; S.sel = 0; S.full = ''; S.exp = mods.find(m => m.g === groups[v]).id; }, sel: v => { S.sel = +v; change(items()[S.sel], 0); },
+  opt: v => { const [k, o] = v.split(':'); S.v[k] = o; }, wheel: v => { S.w = +v; S.slot = 0; }, slot: v => S.slot = +v,
+  put: v => { const w = S.wheels[S.w]; w[S.slot] = v || 0; if (v) { const n = w.findIndex((k, i) => !k && i > S.slot); if (n > -1) S.slot = n; } },
+  has: v => { const [k, n] = v.split('/'), i = S[k].indexOf(n); i < 0 ? S[k].push(n) : S[k].splice(i, 1); },
+  exp: v => S.exp = S.exp === v ? '' : v,
+  macro: v => S.macro = v, say, unway: v => S.ways.splice(+v, 1),
+};
+const split = e => { const s = e.dataset.a, i = s.indexOf(':'); return [s.slice(0, i), s.slice(i + 1)]; };
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const [k, v] = split(b); act[k](v); render();
+});
+document.addEventListener('change', e => {
+  if (!e.target.dataset.a) return;
+  const [k, v] = split(e.target);
+  if (k === 'set') S.v[v] = e.target.checked; else if (k === 'mod') S.on[v] = e.target.checked; else return;
+  render();
+});
+document.addEventListener('input', e => {
+  if (!e.target.dataset.a) return;
+  const [k, v] = split(e.target);
+  if (k === 'num') { S.v[v] = +e.target.value; e.target.nextSibling.textContent = S.v[v] + mods.flatMap(m => m.s).find(s => s.k === v).u; if ($('scene')) $('scene').innerHTML = scene(); save(); }
+  if (k === 'q') { S.q = e.target.value; render(); }
+  if (k === 'wname') { S.names[S.w] = e.target.value; render(); }
+});
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  const n = $('wayin').value.match(/(\d+(?:\.\d+)?)[ ,]+(\d+(?:\.\d+)?)/);
+  if (!n || n[1] > 100 || n[2] > 100) return say('Type two numbers from 0 to 100, like 46, 74.');
+  S.ways.push(['Westfall', +n[1], +n[2]]); render();
+});
+
+// Controller design: arrow keys and real gamepads share these moves.
+const move = {
+  up: () => S.sel = Math.max(0, S.sel - 1), down: () => S.sel = Math.min(items().length - 1, S.sel + 1), left: () => change(items()[S.sel], -1), right: () => change(items()[S.sel], 1),
+  a: () => change(items()[S.sel], 0), b: () => S.full = '', lb: () => act.tab((S.tab + groups.length - 1) % groups.length), rb: () => act.tab((S.tab + 1) % groups.length),
+};
+const press = (k, how) => { if (hybrid()) { setMode(how); steer(k); return true; } if (!move[k]) return false; if (view() !== 'pad' || (S.full && !['b', 'lb', 'rb'].includes(k))) return false; document.activeElement?.blur(); move[k](); render(); return true; };
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('header,#note')) return;
+  if (/text|search/.test(e.target.type) && !(hybrid() && (/^(ArrowUp|ArrowDown|Escape)$/.test(e.key) || (e.key === 'Enter' && e.target.id === 'q')))) return;
+  const k = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'a', Escape: 'b', q: 'lb', e: 'rb', x: 'x', '/': 'y' }[e.key];
+  if (k && press(k, 'key')) e.preventDefault();
+});
+const held = {}, pads = { 0: 'a', 1: 'b', 2: 'x', 4: 'lb', 5: 'rb', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+const poll = () => {
+  let p; try { p = [...navigator.getGamepads()].find(Boolean); } catch { return; }
+  if (p) {
+    const [x = 0, y = 0, rx = 0, ry = 0] = p.axes, now = performance.now(), down = {};
+    for (const [i, k] of Object.entries(pads)) if (p.buttons[i]?.pressed) down[k] = 1;
+    if (Math.hypot(x, y) > .6) down[Math.abs(x) > Math.abs(y) ? x < 0 ? 'left' : 'right' : y < 0 ? 'up' : 'down'] = 1;
+    for (const k of Object.values(pads)) {
+      if (!down[k]) held[k] = 0;
+      else if (!held[k]) { held[k] = now + 380; press(k, 'pad'); }
+      else if (now > held[k] && /up|down|left|right/.test(k)) { held[k] = now + 90; press(k, 'pad'); } // hold to repeat
+    }
+    // The right stick points straight at a wheel slot, as it does in game.
+    if (hybrid() && Math.hypot(rx, ry) > .6 && document.querySelector('.dial')) {
+      const slot = (Math.round(Math.atan2(rx, -ry) / Math.PI * 6) + 12) % 12, e = document.querySelector(`[data-a="slot:${slot}"]`);
+      setMode('pad'); if (document.activeElement !== e || S.slot !== slot) { S.slot = slot; focusOn(e); render(); }
+    }
+  }
+  requestAnimationFrame(poll);
+};
+addEventListener('gamepadconnected', poll, { once: true });
+addEventListener('hashchange', render);
+$('reset').onclick = () => { S = first(); render(); };
+render();
+}
+</script>
+</body>
+</html>

@@ -8,7 +8,7 @@ local saved = {
     combat = InCombatLockdown,
     gamePad = C_GamePad,
     getNumMacros = GetNumMacros,
-    wheel = mod.db and mod.db.macroWheel,
+    wheel = mod.db and mod.db.macroWheels,
 }
 local owner, display
 local savedAttributes, savedShown
@@ -65,11 +65,11 @@ local ok, err = pcall(function()
 
     GetNumMacros = function() return 0, 0 end
     local entries = {}
-    mod.db.macroWheel = entries
+    mod.db.macroWheels = { entries }
     local function SetActions(list)
         for i = 1, 12 do entries[i] = nil end
         for _, i in ipairs(list) do entries[i] = { type = "macro", name = "Slot " .. i } end
-        for i = 1, 12 do owner:SetAttribute("kind" .. i, entries[i] and "macro" or nil) end
+        for i = 1, 12 do owner:SetAttribute("kind1-" .. i, entries[i] and "macro" or nil) end
     end
     SetActions({ 1, 3, 4, 6, 9, 12 })
     local stick = { x = 0, y = 0, len = 0 }
@@ -209,7 +209,7 @@ if display then
     if savedShown then display:Show() else display:Hide() end
 end
 C_GamePad, GetNumMacros = saved.gamePad, saved.getNumMacros
-if mod.db then mod.db.macroWheel = saved.wheel end
+if mod.db then mod.db.macroWheels = saved.wheel end
 InCombatLockdown = function() return false end
 if not saved.enabled and mod.enabled then
     assert(addon:DisableModule(mod, true))

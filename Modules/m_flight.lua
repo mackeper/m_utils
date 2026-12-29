@@ -206,10 +206,6 @@ function mod:OnDisable()
     self:ResetFlight()
 end
 
-function mod:BuildConfigUI(parent, offset)
-    local text = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    text:SetPoint("TOPLEFT", 24, offset)
-    text:SetWidth(parent:GetWidth() - 48)
-    text:SetJustifyH("LEFT")
-    text:SetText("Known routes show an estimated countdown; unknown routes show elapsed time. Estimates account for the Frequent Flier perk.\n\nThe timer position saves per character. Drag the timer during a flight to move it.\n\nReloading or enabling mid-flight starts an elapsed-only timer.")
-end
+mod.configHelp = "Known routes show an estimated countdown; unknown routes show elapsed time. Estimates account for the "
+    .. "Frequent Flier perk.\n\nThe timer position saves per character. Drag the timer during a flight to move it.\n\n"
+    .. "Reloading or enabling mid-flight starts an elapsed-only timer."

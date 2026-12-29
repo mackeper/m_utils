@@ -177,7 +177,8 @@ function mod:BuildActivityHistoryConfigUI(parent)
     self.historyList, self.historyRows = list, {}
     local help = list:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     help:SetPoint("TOPLEFT", 24, 0)
-    help:SetText("Completed sessions, newest first. Details are read-only; excluded items are gray. Prices are saved at session end.")
+    help:SetText("Completed sessions, newest first. Click one for its items.")
+    parent.configHelp = "Details are read-only; excluded items are gray. Prices are saved at session end."
     local headers = CreateFrame("Frame", nil, list)
     headers:SetPoint("TOPLEFT", 24, -34)
     headers:SetSize(width, 24)

@@ -275,7 +275,7 @@ function mod:BuildMacroBuilderUI(page, offset)
         SetMode("editing")
         SetStatus("Slot " .. slot .. ".")
     end
-    picker:SetupMenu(function(_, root)
+    addon:SetConfigMenu(picker, function(_, root)
         root:SetScrollMode(260)
         local capturedRevision = revision
         local macros = self:GetExistingMacros()
@@ -311,6 +311,7 @@ function mod:BuildMacroBuilderUI(page, offset)
     emptyGrid:SetPoint("TOPLEFT", 4, -4)
     emptyGrid:SetText("No existing macros.")
     local gridButtons = {}
+    addon:RegisterConfigDialog(grid)
     gridToggle:SetScript("OnClick", function()
         if mode ~= "creating" then return end
         if grid:IsShown() then grid:Hide(); return end
@@ -392,7 +393,7 @@ function mod:BuildMacroBuilderUI(page, offset)
         dropdown:HookScript("OnLeave", function()
             if pendingDropdown == dropdown then pendingDropdown, pendingCursor = nil, nil end
         end)
-        dropdown:SetupMenu(function(_, root)
+        addon:SetConfigMenu(dropdown, function(_, root)
             root:SetScrollMode(260)
             local cursor = pendingDropdown == dropdown and pendingCursor or nil
             pendingDropdown, pendingCursor = nil, nil

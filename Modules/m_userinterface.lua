@@ -198,70 +198,65 @@ end
 
 function mod:BuildConfigUI(parent, offset)
     local player = CreateFrame("CheckButton", "m_utilsFramesPlayer", parent, "UICheckButtonTemplate")
-    player:SetPoint("TOPLEFT", 18, offset)
-    player:SetSize(36, 36)
-    _G.m_utilsFramesPlayerText:SetText("Color player health bar")
+    _G.m_utilsFramesPlayerText:SetText("Color your health bar")
     player:SetChecked(self.db.colorPlayer ~= false)
     player:SetScript("OnClick", function(check)
         self.db.colorPlayer = check:GetChecked() == true
         self:Refresh()
     end)
 
+    offset = addon:PlaceConfigCheck(parent, offset, player, _G.m_utilsFramesPlayerText,
+        "Players get their class color. NPCs keep Blizzard's default colors.")
+
     local target = CreateFrame("CheckButton", "m_utilsFramesTarget", parent, "UICheckButtonTemplate")
-    target:SetPoint("TOPLEFT", 18, offset - 42)
-    target:SetSize(36, 36)
-    _G.m_utilsFramesTargetText:SetText("Color target health bar")
+    _G.m_utilsFramesTargetText:SetText("Color your target's health bar")
     target:SetChecked(self.db.colorTarget ~= false)
     target:SetScript("OnClick", function(check)
         self.db.colorTarget = check:GetChecked() == true
         self:Refresh()
     end)
 
-    local help = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    help:SetPoint("TOPLEFT", 24, offset - 90)
-    help:SetWidth(parent:GetWidth() - 48)
-    help:SetJustifyH("LEFT")
-    help:SetText("Players use their class color. NPCs keep Blizzard's default health bar appearance. "
-        .. "Changes save immediately and apply again after a reload.")
+    offset = addon:PlaceConfigCheck(parent, offset, target, _G.m_utilsFramesTargetText,
+        "Players get their class color. NPCs keep Blizzard's default colors.")
 
     local mana = CreateFrame("CheckButton", "m_utilsLowManaEnabled", parent, "UICheckButtonTemplate")
-    mana:SetPoint("TOPLEFT", 18, offset - 150)
-    mana:SetSize(36, 36)
-    _G.m_utilsLowManaEnabledText:SetText("Blue screen-edge pulse when mana is low")
+    _G.m_utilsLowManaEnabledText:SetText("Blue screen edge when mana is low")
     mana:SetChecked(self.db.lowManaWarning == true)
     mana:SetScript("OnClick", function(check)
         self.db.lowManaWarning = check:GetChecked() == true
         self:UpdateManaWarning()
     end)
 
+    offset = addon:PlaceConfigCheck(parent, offset, mana, _G.m_utilsLowManaEnabledText,
+        "A blue pulse around the screen while your mana is low.")
+
     local threshold = CreateFrame("Slider", "m_utilsLowManaThreshold", parent, "OptionsSliderTemplate")
-    threshold:SetPoint("TOPLEFT", 28, offset - 220)
-    threshold:SetSize(260, 16)
     threshold:SetMinMaxValues(1, 100)
     threshold:SetValueStep(1)
     threshold:SetObeyStepOnDrag(true)
-    _G.m_utilsLowManaThresholdLow:SetText("1%")
-    _G.m_utilsLowManaThresholdHigh:SetText("100%")
+    _G.m_utilsLowManaThresholdLow:SetText("")
+    _G.m_utilsLowManaThresholdHigh:SetText("")
     threshold:SetScript("OnValueChanged", function(_, value)
         value = math.floor(value + 0.5)
         self.db.lowManaThreshold = value
-        _G.m_utilsLowManaThresholdText:SetText("Low mana: below " .. value .. "%")
+        _G.m_utilsLowManaThresholdText:SetText("Low mana is below " .. value .. "%")
         self:UpdateManaWarning()
     end)
     threshold:SetValue(self.db.lowManaThreshold or 20)
 
+    offset = addon:PlaceConfigSlider(parent, offset, threshold, _G.m_utilsLowManaThresholdText,
+        "The blue screen edge and /oom both use this limit.")
+
     local intensity = CreateFrame("Slider", "m_utilsLowManaIntensity", parent, "OptionsSliderTemplate")
-    intensity:SetPoint("TOPLEFT", 28, offset - 280)
-    intensity:SetSize(260, 16)
     intensity:SetMinMaxValues(0, 100)
     intensity:SetValueStep(1)
     intensity:SetObeyStepOnDrag(true)
-    _G.m_utilsLowManaIntensityLow:SetText("0%")
-    _G.m_utilsLowManaIntensityHigh:SetText("100%")
+    _G.m_utilsLowManaIntensityLow:SetText("")
+    _G.m_utilsLowManaIntensityHigh:SetText("")
     intensity:SetScript("OnValueChanged", function(_, value)
         value = math.max(0, math.min(100, math.floor(value + 0.5)))
         self.db.lowManaIntensity = value * 2
-        _G.m_utilsLowManaIntensityText:SetText("Blue intensity: " .. value .. "% (hover to preview)")
+        _G.m_utilsLowManaIntensityText:SetText("Blue intensity: " .. value .. "%")
         self:UpdateManaWarning()
     end)
     intensity:SetValue((self.db.lowManaIntensity or 100) / 2)
@@ -276,13 +271,16 @@ function mod:BuildConfigUI(parent, offset)
     intensity:SetScript("OnLeave", StopPreview)
     intensity:SetScript("OnHide", StopPreview)
 
+    offset = addon:PlaceConfigSlider(parent, offset, intensity, _G.m_utilsLowManaIntensityText,
+        "How strong the blue edge is. It shows as a preview while you are on this setting.")
+
     local emote = CreateFrame("CheckButton", "m_utilsLowManaEmote", parent, "UICheckButtonTemplate")
-    emote:SetPoint("TOPLEFT", 18, offset - 325)
-    emote:SetSize(36, 36)
-    _G.m_utilsLowManaEmoteText:SetText("Automatic /oom when mana is low (30 sec cooldown)")
+    _G.m_utilsLowManaEmoteText:SetText("Say /oom when mana is low")
     emote:SetChecked(self.db.lowManaEmote == true)
     emote:SetScript("OnClick", function(check)
         self.db.lowManaEmote = check:GetChecked() == true
         self:UpdateManaWarning()
     end)
+    addon:PlaceConfigCheck(parent, offset, emote, _G.m_utilsLowManaEmoteText,
+        "Uses the /oom emote for you, at most once every 30 seconds.")
 end
