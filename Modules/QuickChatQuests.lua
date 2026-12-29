@@ -6,7 +6,7 @@ if not mod then return end
 local listRows, rowHeight, listWidth, textWidth = 15, 26, 370, 365
 local barWidth = 50
 local maxMessage = 255
-local sorts = { "Zone", "Progress", "Level" }
+local sorts = { "Zone", "Progress", "Level", "Distance" }
 local difficulties = {
     impossible = "Too hard", verydifficult = "Hard", difficult = "Right level", standard = "Easy", trivial = "Trivial",
 }
@@ -53,6 +53,14 @@ local function GetProgress(questID)
     return #objectives > 0 and total / #objectives or 0, false
 end
 
+-- Yards to the quest's place on the map, or nil when the client has none or it is on another continent.
+local function GetDistance(questID)
+    if type(C_QuestLog.GetDistanceSqToQuest) ~= "function" then return end
+    local ok, squared, onContinent = pcall(C_QuestLog.GetDistanceSqToQuest, questID)
+    if not ok or issecretvalue and (issecretvalue(squared) or issecretvalue(onContinent)) then return end
+    return type(squared) == "number" and squared >= 0 and onContinent ~= false and math.sqrt(squared) or nil
+end
+
 local function ByLevel(a, b)
     if a.level ~= b.level then return (a.level or 999) < (b.level or 999) end
     if a.title ~= b.title then return a.title < b.title end
@@ -76,6 +84,10 @@ local order = {
         if a.level ~= b.level then return (a.level or 0) > (b.level or 0) end
         return ByLevel(a, b)
     end,
+    Distance = function(a, b)
+        if a.distance ~= b.distance then return (a.distance or math.huge) < (b.distance or math.huge) end
+        return ByLevel(a, b)
+    end,
 }
 
 local group = {
@@ -84,6 +96,11 @@ local group = {
         return quest.ready and "Ready to hand in" or quest.progress > 0 and "In progress" or "Not started"
     end,
     Level = function(quest) return LevelGroup(quest.level) end,
+    Distance = function(quest)
+        local yards = quest.distance
+        return not yards and "Distance unknown" or yards <= 250 and "Within 250 yards"
+            or yards <= 1000 and "Within 1000 yards" or "Farther away"
+    end,
 }
 
 function mod:GetQuestSort()
@@ -129,6 +146,7 @@ function mod:RefreshQuests(preserveSelection)
                     here = zone ~= nil and zone == here,
                 }
                 quest.progress, quest.ready = GetProgress(quest.id)
+                quest.distance = GetDistance(quest.id)
                 quests[#quests + 1] = quest
             end
         end
@@ -265,6 +283,7 @@ end
 function mod:RefreshQuestList()
     local items, last = self.questItems, math.max(0, #self.questItems - listRows)
     self.questOffset = math.max(0, math.min(last, self.questOffset or 0))
+    local byDistance = self:GetQuestSort() == "Distance"
     for i, button in ipairs(self.questButtons) do
         local item = items[self.questOffset + i]
         local quest = item and item.index and self.quests[item.index]
@@ -272,9 +291,13 @@ function mod:RefreshQuestList()
         button.questIndex = quest and item.index or nil
         if quest then
             button:SetText(QuestTitle(quest))
-            button.status:SetText(quest.ready and "|cff7fe07fReady|r" or "")
-            if quest.ready then button.track:Hide() else button.track:Show() end
-            if quest.progress > 0 and not quest.ready then
+            -- Sorted by distance, a row shows that instead of its progress; green still means it can be handed in.
+            local status = byDistance and (quest.distance and string.format("%d yd", math.floor(quest.distance + 0.5)) or "")
+                or quest.ready and "Ready" or ""
+            button.status:SetText(quest.ready and status ~= "" and "|cff7fe07f" .. status .. "|r" or status)
+            local showBar = not byDistance and not quest.ready
+            if showBar then button.track:Show() else button.track:Hide() end
+            if showBar and quest.progress > 0 then
                 button.bar:SetWidth(barWidth * quest.progress)
                 button.bar:Show()
             else
@@ -468,11 +491,10 @@ function mod:CreateQuestPane(frame)
     self.questText:SetWordWrap(true)
     self.questText:SetTextColor(0.88, 0.82, 0.68)
 
-    local function PaneButton(text, y, withProgress)
+    local function PaneButton(y, withProgress)
         local button = addon:CreateButton("action", nil, pane)
         button:SetSize(388, 42)
         button:SetPoint("TOPLEFT", 412, y)
-        button:SetText(text)
         local title = button.GetFontString and button:GetFontString()
         if title then
             title:ClearAllPoints()
@@ -486,7 +508,13 @@ function mod:CreateQuestPane(frame)
         end
         return button
     end
-    self.questSendLink = PaneButton("A: Send link", -384, false)
-    self.questSendProgress = PaneButton("X: Send link and progress", -428, true)
-    self.questMapButton = PaneButton("View / M: Show on map", -472)
+    self.questSendLink = PaneButton(-384, false)
+    self.questSendProgress = PaneButton(-428, true)
+    self.questMapButton = PaneButton(-472)
+
+    local line = pane:CreateTexture(nil, "ARTWORK")
+    line:SetHeight(1)
+    line:SetPoint("BOTTOMLEFT", 20, 52)
+    line:SetPoint("BOTTOMRIGHT", -20, 52)
+    line:SetColorTexture(0.68, 0.53, 0.30, 0.4)
 end

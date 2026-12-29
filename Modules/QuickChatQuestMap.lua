@@ -169,7 +169,7 @@ function mod:FinishQuestMap()
         local follow = {}
         self.questMapFollow = follow
         Bind(self.questMapOpen)
-        self:Print("Press View or M again to open " .. (self.questMapTitle or "the quest") .. ".")
+        self:Print("Press " .. self:GetControlLabel("M", "PADBACK") .. " again to open " .. (self.questMapTitle or "the quest") .. ".")
         C_Timer.After(followTime, function()
             if self.questMapFollow == follow then self:ClearQuestMapAction() end
         end)

@@ -28,6 +28,7 @@ m_utils/
     m_addon_extender.lua   <- opt-in extensions for installed addons
     m_gamepad.lua          <- Quick Chat and gamepad, mouse, and keyboard wheels
     QuickChatBar8.lua      <- secure Macro Wheel with its own actions
+    QuickChatHints.lua     <- the controls shown in Quick Chat
     QuickChatQuests.lua    <- the Quests tab of Quick Chat
     QuickChatQuestMap.lua  <- its Show on map button
     m_macro.lua            <- account/character macro creation
@@ -107,9 +108,10 @@ Q/E to change tabs, Up/Down to select, Left/Right to page, Enter to
 use, C to change channel, and Escape to close. Mouse buttons and gamepad
 controls also work. **Slots** in settings sets how many entries (4 to 12) are on the wheel
 at a time; the rest go on further pages. Quick Chat consumes keyboard input while open.
+The controls at the bottom show your controller's own button icons, or key names after you press a key.
 
 The **Quests** tab lists your quest log beside the selected quest's objectives and full text.
-Left/Right on the D-pad or keyboard sorts by zone (your current zone first), progress or level;
+Left/Right on the D-pad or keyboard sorts by zone (your current zone first), progress, level or distance (nearest first, in yards);
 the choice is saved per character. LT/RT or Page Up/Page Down jump between groups, and the right
 stick or mouse wheel scrolls the text. A, R3 or Enter sends the quest link. X sends the link with
 your progress, leaving out objectives that do not fit in one chat message. A mouse click selects

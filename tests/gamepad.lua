@@ -1566,8 +1566,23 @@ local function RunQuestList()
         mod:HandleKeyboard("RIGHT")
         assert(mod.db.questSort == "Level" and Order() == "101 202 303 404")
         assert(Headers() == "Too hard, Right level, Easy, Unknown level", Headers())
+
+        -- Distance: nearest first, in yards; other continents and quests without a place go last.
+        local squared = { [101] = 90000, [202] = 4e6, [303] = 100, [404] = 2500 }
+        C_QuestLog.GetDistanceSqToQuest = function(id) return squared[id], id ~= 303 end
+        mod:HandlePadButton("PADDRIGHT")
+        assert(mod:GetQuestSort() == "Distance" and Order() == "404 101 202 303", Order())
+        assert(Headers() == "Within 250 yards, Within 1000 yards, Farther away, Distance unknown", Headers())
+        assert(mod.questButtons[2].status:GetText() == "|cff7fe07f50 yd|r"
+            and mod.questButtons[4].status:GetText() == "300 yd" and mod.questButtons[8].status:GetText() == "")
+        assert(not mod.questButtons[4].bar:IsShown() and not mod.questButtons[4].track:IsShown())
+        C_QuestLog.GetDistanceSqToQuest = function() error("unavailable") end
+        mod:RefreshQuests(false)
+        assert(Headers() == "Distance unknown" and Order() == "303 202 101 404", Order())
+        C_QuestLog.GetDistanceSqToQuest = nil
         mod:HandlePadButton("PADDRIGHT")
         assert(mod:GetQuestSort() == "Zone", "Sorting did not wrap")
+        assert(mod.questButtons[2].bar:IsShown(), "Progress did not return after sorting by distance")
         mod.questSortButtons.Level.scripts.OnClick()
         assert(mod:GetQuestSort() == "Level" and mod.questSortButtons.Level.highlighted
             and not mod.questSortButtons.Zone.highlighted)

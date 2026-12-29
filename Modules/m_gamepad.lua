@@ -370,9 +370,7 @@ function mod:RefreshSelection()
         self.wheelHighlight:Hide()
         self.wheelCenter:Hide()
         self.wheelDetail:Hide()
-        self.hint:SetWidth(780)
-        self.hint:SetText("L1/R1 or Q/E: tab   Y/C: chat   Left/Right: sort   Up/Down: quest   LT/RT or PgUp/PgDn: group\n"
-            .. "Right stick: scroll text   A/R3/Enter: send link   X: send link and progress   View/M: map   B/Esc: close")
+        self:RefreshHints()
         for _, button in ipairs(self.buttons) do button:Hide(); button:UnlockHighlight() end
         self.positionLabel:SetText("")
         self.previousPage:Hide()
@@ -389,11 +387,7 @@ function mod:RefreshSelection()
     self.wheelCenter:Show()
     self.wheelDetail:Show()
     self.questPane:Hide()
-    self.hint:SetWidth(310)
-    self.hint:SetText("L1/R1 or Q/E: tab"
-        .. (self.activeGrid ~= "console" and self.activeGrid ~= "emotes" and "   Y/C: chat" or "")
-        .. "\n" .. (self.db.sendOnRelease ~= false and "Stick: select/release" or "Stick: select")
-        .. "   LT/RT: page\nArrows: navigate A/R3/Enter: use B/Esc: close")
+    self:RefreshHints()
     local entries = WheelEntries(self)
     local count, wheelSlots = #entries, self:GetChatWheelSlots()
     if self.shownSlots ~= wheelSlots then
@@ -676,6 +670,7 @@ function mod:HandlePadStick(stick, x, y, len)
     if not self.enabled or not self.display:IsShown() then return true end
     if stick == "Camera" then return false end
     if stick ~= "Right" and stick ~= "RightStick" then return true end
+    if len and len >= 0.3 then self:SetPadInput(true) end
     if self.activeGrid == "quests" then
         self.questStick = len and len >= 0.3 and y or nil
         return false
@@ -929,10 +924,12 @@ function mod:CreateDisplay()
     end
     frame:SetScript("OnGamePadButtonDown", function(_, button)
         self:CaptureQuickChatKeys()
+        self:SetPadInput(true)
         return self:HandlePadButton(button)
     end)
     frame:SetScript("OnKeyDown", function(_, key)
         self:CaptureQuickChatKeys()
+        self:SetPadInput(false)
         if key ~= "ENTER" and key ~= "ESCAPE" then self:HandleKeyboard(key) end
     end)
     frame:SetScript("OnKeyUp", function(_, key)
@@ -975,16 +972,14 @@ function mod:CreateDisplay()
     self.gridLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     self:EnlargeWheelText(self.gridLabel)
     self.gridLabel:SetPoint("TOP", 0, -38)
-    local previousGrid = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    previousGrid:SetSize(42, 24)
-    previousGrid:SetPoint("TOPLEFT", 20, -32)
-    previousGrid:SetText("L1")
-    previousGrid:SetScript("OnClick", function() self:SwitchGrid(-1) end)
-    local nextGrid = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    nextGrid:SetSize(42, 24)
-    nextGrid:SetPoint("TOPRIGHT", -20, -32)
-    nextGrid:SetText("R1")
-    nextGrid:SetScript("OnClick", function() self:SwitchGrid(1) end)
+    self.previousGrid = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    self.previousGrid:SetSize(42, 24)
+    self.previousGrid:SetPoint("TOPLEFT", 20, -32)
+    self.previousGrid:SetScript("OnClick", function() self:SwitchGrid(-1) end)
+    self.nextGrid = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    self.nextGrid:SetSize(42, 24)
+    self.nextGrid:SetPoint("TOPRIGHT", -20, -32)
+    self.nextGrid:SetScript("OnClick", function() self:SwitchGrid(1) end)
     self.channelLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     self:EnlargeWheelText(self.channelLabel)
     self.channelLabel:SetPoint("TOP", 0, -59)
@@ -997,7 +992,7 @@ function mod:CreateDisplay()
     self.hint = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     self:EnlargeWheelText(self.hint)
     self.hint:SetPoint("BOTTOM", 0, 8)
-    self.hint:SetWidth(310)
+    if self.hint.SetSpacing then self.hint:SetSpacing(3) end
     self.hint:SetJustifyH("CENTER")
     self.hint:SetWordWrap(true)
     self.emptyLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -1050,6 +1045,7 @@ function mod:ToggleQuickChat()
         self.selected, self.firstRow = nil, 0
         self.staleWedge = self:GetStickWedge(self:GetChatWheelSlots())
         self.activeGrid = "messages"
+        self:DetectPadInput()
         self.channel, self.recipient, self.channelChosen, self.targetRecipient = GetChannel(), nil, false, false
         self.gridLabel:SetText("[ Messages ] | Emotes | Quests | Console")
         self:RefreshSelection()

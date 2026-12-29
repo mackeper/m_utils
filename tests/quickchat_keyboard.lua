@@ -28,6 +28,7 @@ local saved = {
     questOffset = mod.questOffset,
     shownQuestID = mod.shownQuestID,
     questDataRequests = mod.questDataRequests,
+    padInput = mod.padInput,
 }
 
 local chatInfo = saved.C_ChatInfo or {}
@@ -61,6 +62,7 @@ local ok, err = pcall(function()
     local function HintLines(hint)
         local text = hint:GetText()
         if type(text) ~= "string" or text == "" then return 1 end
+        text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A.-|a", "XXX")
         local charsPerLine = math.max(1, math.floor(hint:GetWidth() / 6))
         local lines = 0
         for line in (text .. "\n"):gmatch("(.-)\n") do
@@ -69,13 +71,13 @@ local ok, err = pcall(function()
         return lines
     end
     local function AssertHint(context, width)
-        width = width or 310
+        width = width or 420
         assert(mod.hint:GetWidth() == width,
             "Quick Chat " .. context .. " hint width is " .. tostring(mod.hint:GetWidth())
                 .. ", expected " .. width)
         local lines = HintLines(mod.hint)
-        assert(lines <= 3,
-            "Quick Chat " .. context .. " hint wraps to " .. tostring(lines) .. " lines, expected at most 3")
+        assert(lines <= 2,
+            "Quick Chat " .. context .. " hint wraps to " .. tostring(lines) .. " lines, expected at most 2")
     end
 
     mod.db.presets = testPresets
@@ -97,6 +99,32 @@ local ok, err = pcall(function()
         "Quick Chat channel button is missing its click handler")
     assert(mod.activeGrid == "messages", "Quick Chat did not open on Messages")
     AssertHint("normal wheel")
+
+    -- Hints follow the last input, with the client's icons for the controller in use.
+    local savedPad, savedTexture = C_GamePad, C_Texture
+    local style, known = "Shapes", true
+    local ok, problem = pcall(function()
+        C_GamePad = { GetDeviceMappedState = function() return { labelStyle = style } end }
+        C_Texture = { GetAtlasInfo = function() return known and {} or nil end }
+        KEY_PAD1_SHP, KEY_PAD1_LTR = "|A:Shp_Cross:14:14|a", "|A:Ltr_A:14:14|a"
+        mod:SetPadInput(false)
+        mod:RefreshHints()
+        assert(mod.hint:GetText():find("Enter|r Use", 1, true) and not mod.hint:GetText():find("RB", 1, true))
+        frame.scripts.OnGamePadButtonDown(frame, "PADLSTICK")
+        assert(mod.hint:GetText():find("|A:Shp_Cross:18:18|a Use", 1, true), mod.hint:GetText())
+        assert(mod.hint:GetText():find("LB", 1, true), "A button without an icon lost its name")
+        AssertHint("controller wheel")
+        style = "Generic"
+        mod:RefreshHints()
+        assert(mod.hint:GetText():find("|A:Ltr_A:18:18|a Use", 1, true), "Unknown controller has no lettered icons")
+        known = false
+        mod:RefreshHints()
+        assert(mod.hint:GetText():find("|cffffd100A|r Use", 1, true), "A missing icon was shown")
+        frame.scripts.OnKeyDown(frame, "F")
+        assert(mod.hint:GetText():find("Enter|r Use", 1, true), "Hints did not return to the keyboard")
+    end)
+    C_GamePad, C_Texture, KEY_PAD1_SHP, KEY_PAD1_LTR = savedPad, savedTexture, nil, nil
+    assert(ok, problem)
     assert(mod.channelButton:IsShown(), "Channel button is hidden on the normal wheel")
 
     local function KeyDown(key)
@@ -237,6 +265,7 @@ mod.questNeedsSelection = saved.questNeedsSelection
 mod.questOffset = saved.questOffset
 mod.shownQuestID = saved.shownQuestID
 mod.questDataRequests = saved.questDataRequests
+mod.padInput = saved.padInput
 IsInRaid, IsInGroup = saved.IsInRaid, saved.IsInGroup
 UnitExists = saved.UnitExists
 InCombatLockdown = saved.InCombatLockdown
