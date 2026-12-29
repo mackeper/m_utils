@@ -110,6 +110,13 @@ function Region:GetChildren()
     end
     return unpack(frames)
 end
+function Region:GetRegions()
+    local regions = {}
+    for _, child in ipairs(self.children) do
+        if child.kind == "Texture" or child.kind == "FontString" then regions[#regions + 1] = child end
+    end
+    return unpack(regions)
+end
 function Region:GetCenter() return Measure(self, "cx"), Measure(self, "cy") end
 function Region:ClearAllPoints() self.points = 0; W:clearPoints(self.twinID) end
 function Region:SetPoint(point, a, b, c, d)

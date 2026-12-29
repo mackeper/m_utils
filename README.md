@@ -54,9 +54,10 @@ Module names are case-insensitive. Settings persist per character in
 groups, conditions, and positions. Each character has independent settings.
 Existing account-wide settings from older versions are not automatically migrated;
 each character starts with defaults when switching to this version.
-The options window groups the modules under five tabs, with plain names:
+The options window has two panes: the features on the left, in five groups with plain names, and the
+selected feature's settings on the right.
 
-| Tab | Features |
+| Group | Features |
 | --- | --- |
 | Controller | Wheels & Quick Chat (`m_gamepad`), Macros (`m_macro`) |
 | Combat | Buff reminders (`m_buffs`), Threat (`m_aggro`), Health & mana (`m_userinterface`) |
@@ -64,12 +65,13 @@ The options window groups the modules under five tabs, with plain names:
 | Gold & skills | Fishing & activity sessions (`m_professions`), Hourly stats (`m_stats`) |
 | Extras | LayerSwap (`m_addon_extender`), Error log (`m_taint`) |
 
-Click a feature to unfold its settings; its checkbox turns the module on or off.
-The panel on the right explains the feature or setting under the pointer.
+Click a feature to see its settings; the checkbox beside it turns the module on or off. The search box
+finds a setting in any feature by its name or explanation.
 
-With a controller, press the D-pad to start. The D-pad moves, A selects, B goes back,
-X turns the feature on or off, L1/R1 change tab and L2/R2 scroll the help. Left/Right
-change a slider. Moving the mouse switches back. In combat the buttons control the game.
+With a controller, press the D-pad to start. Up/Down move through the features and show each one,
+A or Right goes to its settings, and B or Left comes back. X turns the feature on or off, L1/R1 go to the
+next feature and L2/R2 scroll. Left/Right change a slider. Moving the mouse switches back. In combat the
+buttons control the game.
 All production modules are enabled by default for new characters; existing saved
 on/off choices are preserved. This does not create
 macros, assign a fishing key, or enable Activity auto-start choices.

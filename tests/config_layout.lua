@@ -1,10 +1,10 @@
 local test = ...
 local addon, frames = test.addon, test.frames
 
--- Every feature's settings and its header fit the list without scrolling it.
+-- Every feature's settings fit the pane below the header without scrolling it.
 for i, mod in ipairs(addon:GetModules()) do
     local page = _G["m_utilsConfigPage" .. i]
-    assert(page.width == 748 and page.height + 44 <= m_utilsConfigScroll.height, mod.name .. " does not fit the list")
+    assert(page.width == 748 and page.height + 76 <= m_utilsConfigScroll.height, mod.name .. " does not fit the pane")
 end
 
 local buffsPage = m_utilsConfigPage1
@@ -69,6 +69,32 @@ for index, names in pairs({
         end
     end
 end
+
+-- The search finds features and settings by name or explanation, and opens the feature that has them.
+local function Search(text)
+    m_utilsConfigSearch:SetText(text)
+    m_utilsConfigSearch.scripts.OnTextChanged(m_utilsConfigSearch)
+    local found = {}
+    for _, button in ipairs(m_utilsConfigResults.buttons) do
+        if button:IsShown() then found[#found + 1] = button end
+    end
+    return found
+end
+addon:SelectConfigFeature("m_buffs")
+local found = Search(" PORTRAIT panel")
+assert(m_utilsConfigResults:IsShown() and not buffsPage:IsShown() and addon:GetConfigHome() == m_utilsConfigSearch)
+assert(#found == 2 and found[1].label:GetText() == "Threat" and found[2].label:GetText() == "Show portrait panel"
+    and found[2].feature:GetText() == "Threat")
+assert(#Search("no such setting") == 0)
+assert(#Search("a") == 16, "A long list of matches was not cut")
+found = Search("30 seconds")
+assert(#found == 1 and found[1].label:GetText() == "Say /oom when mana is low")
+found[1].scripts.OnClick()
+assert(m_utilsConfigPage5:IsShown() and not m_utilsConfigResults:IsShown() and m_utilsConfigSearch:GetText() == "")
+Search("buff")
+m_utilsConfigSearch.scripts.OnEscapePressed(m_utilsConfigSearch)
+Search("")
+assert(m_utilsConfigPage5:IsShown() and not m_utilsConfigResults:IsShown(), "Clearing the search lost the feature")
 
 -- A dialog closes when another feature opens.
 addon:SelectConfigFeature("m_buffs")

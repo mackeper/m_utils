@@ -53,6 +53,7 @@ function Frame:IsShown() return self.shown end
 function Frame:IsVisible()
     return self.shown and (not self.parent or not self.parent.IsVisible or self.parent:IsVisible())
 end
+function Frame:GetParent() return self.parent end
 function Frame:SetChecked(value) self.checked = value end
 function Frame:GetChecked() return self.checked end
 function Frame:SetEnabled(enabled) self.enabled = enabled end
@@ -364,26 +365,26 @@ end
 assert(configErrorReported, "Config failure was not reported")
 assert(addon:BuildConfigUI() == m_utilsConfigFrame)
 assert(m_utilsConfigFrame.width == 1064 and m_utilsConfigFrame.height == 728)
--- Features are grouped in tabs; modules without a group of their own go under Extras with their plain names.
-assert(m_utilsConfigGroup1.text == "Combat" and m_utilsConfigGroup2.text == "Extras" and not m_utilsConfigGroup3)
-assert(m_utilsConfigGroup1.highlighted and m_utilsConfigTab2:IsShown() and not m_utilsConfigTab1:IsShown())
+-- Every feature is in the left pane; modules without a group of their own go under Extras with their plain names.
 assert(m_utilsConfigTab2.fonts[1].text == "Buff reminders" and m_utilsConfigTab1.fonts[1].text == "Example")
-assert(m_utilsConfigTab1.fonts[2].text == "On" and m_utilsConfigTab2.fonts[2].text == "Off")
-assert(m_utilsConfigPage2:IsShown(), "A tab did not open its first feature")
-assert(m_utilsConfigCheck1.parent == m_utilsConfigTab1 and m_utilsConfigPage1.parent == m_utilsConfigList)
-assert(m_utilsConfigScroll.child == m_utilsConfigList)
-m_utilsConfigGroup2.scripts.OnClick()
-assert(m_utilsConfigGroup2.highlighted and not m_utilsConfigGroup1.highlighted)
-assert(not m_utilsConfigPage2:IsShown() and not m_utilsConfigTab2:IsShown() and m_utilsConfigPage1:IsShown())
--- One feature is unfolded at a time, below its own header and above the next one.
+for i = 1, 4 do
+    assert(_G["m_utilsConfigTab" .. i].parent == m_utilsConfigNav and m_utilsConfigTab2:IsShown())
+    assert(_G["m_utilsConfigPage" .. i].parent == m_utilsConfigPane)
+    assert(_G["m_utilsConfigCheck" .. i].parent == _G["m_utilsConfigTab" .. i])
+end
+assert(m_utilsConfigScroll.child == m_utilsConfigPane)
+assert(m_utilsConfigTab2.highlighted and m_utilsConfigPage2:IsShown(), "The first feature is not selected")
+assert(m_utilsConfigTab2.point[3] > m_utilsConfigTab1.point[3], "Combat is not above Extras")
+-- One feature's settings show at a time; clicking it again keeps them.
 m_utilsConfigTab3.scripts.OnClick()
-assert(m_utilsConfigPage3:IsShown() and not m_utilsConfigPage1:IsShown() and m_utilsConfigTab1:IsShown())
-assert(m_utilsConfigPage3.point[3] == m_utilsConfigTab3.point[3] - m_utilsConfigTab3.height)
-assert(m_utilsConfigTab4.point[3] < m_utilsConfigPage3.point[3] - m_utilsConfigPage3.height)
+assert(m_utilsConfigPage3:IsShown() and not m_utilsConfigPage2:IsShown() and not m_utilsConfigTab2.highlighted)
 m_utilsConfigTab3.scripts.OnClick()
-assert(not m_utilsConfigPage3:IsShown() and m_utilsConfigTab3:IsShown(), "The open feature did not fold")
-addon:StepConfigGroup(1)
-assert(m_utilsConfigGroup1.highlighted and m_utilsConfigPage2:IsShown(), "The tabs do not wrap around")
+assert(m_utilsConfigPage3:IsShown() and addon:GetConfigHome() == m_utilsConfigTab3)
+m_utilsConfigTab2.scripts.OnClick()
+addon:StepConfigFeature(-1)
+assert(not m_utilsConfigPage2:IsShown(), "L1 did not wrap around")
+addon:StepConfigFeature(1)
+assert(m_utilsConfigPage2:IsShown())
 
 fire("PLAYER_LEVEL_UP", 12)
 lastMessageContains("You reached level 12!")

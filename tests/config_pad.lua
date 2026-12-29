@@ -30,6 +30,7 @@ function Control:GetValueStep() return 1 end
 function Control:GetValue() return self.value end
 function Control:SetValue(value) self.value = value end
 function Control:SetText(text) self.text = text end
+function Control:GetText() return self.text or "" end
 function Control:SetPropagateKeyboardInput(propagate) self.propagate = propagate end
 for _, name in ipairs({ "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "EnableMouse", "SetParent",
     "SetFrameLevel", "SetFrameStrata", "ClearAllPoints", "SetPoint", "SetSize", "EnableGamePadButton", "RegisterEvent",
@@ -37,29 +38,36 @@ for _, name in ipairs({ "SetBackdrop", "SetBackdropColor", "SetBackdropBorderCol
 
 local frame = New("Frame", nil, 0, 600, 800, 600)
 frame.footer = New("FontString", nil, 0, 0, 1, 1)
-local list = New("Frame", frame, 0, 500, 700, 500)
-local header = New("Button", list, 0, 500, 700, 40)
-header.configFeature = "One"
-local quick = New("CheckButton", header, 660, 495, 30, 30)
+local nav = New("Frame", frame, -250, 540, 240, 500)
+local search = New("EditBox", nav, -250, 540, 240, 30)
+local header = New("Button", nav, -250, 500, 240, 40)
+local second = New("Button", nav, -250, 460, 240, 40)
+header.configFeature, second.configFeature = "One", "Two"
+search.configNav, header.configNav, second.configNav = true, true, true
+local quick = New("CheckButton", header, -40, 495, 30, 30)
 quick.configSkip = true
+local list = New("Frame", frame, 0, 500, 700, 500)
 local check = New("CheckButton", list, 660, 450, 30, 30)
 check.configRow = New("Texture", nil, 0, 455, 700, 36)
+check.configRow.shown = false
+check.scripts.OnEnter = function() check.configRow:Show() end
 local slider = New("Slider", list, 400, 410, 260, 16)
 local box = New("EditBox", list, 10, 370, 200, 30)
 local slot = New("Button", list, 300, 370, 40, 40)
 local disabled = New("Button", list, 350, 370, 40, 40)
 disabled.disabled = true
 local action = New("Button", list, 400, 370, 40, 40)
-local second = New("Button", list, 0, 300, 700, 40)
-second.configFeature = "Two"
 
-local toggled, steps, scrolled = {}, 0, 0
+local toggled, steps, scrolled, selected = {}, 0, 0, header
 local addon = {
     ToggleConfigFeature = function(_, name) toggled[#toggled + 1] = name end,
-    StepConfigGroup = function(_, step) steps = steps + step end,
-    GetConfigRow = function() return { tab = header } end,
-    ShowConfigHelp = function() end,
-    ScrollConfigHelp = function(_, distance) scrolled = scrolled + distance end,
+    StepConfigFeature = function(_, step) steps = steps + step end,
+    GetConfigHome = function() return search:GetText() ~= "" and search or selected end,
+    SelectConfigFeature = function(_, name)
+        search:SetText("")
+        selected = name == "One" and header or second
+    end,
+    ScrollConfigPage = function(_, distance) scrolled = scrolled + distance end,
 }
 local saved = { m_utils, CreateFrame, GetCursorPosition, GetTime, InCombatLockdown }
 local savedNames = { "m_utils", "CreateFrame", "GetCursorPosition", "GetTime", "InCombatLockdown" }
@@ -72,7 +80,7 @@ InCombatLockdown = function() return combat end
 local ok, err = pcall(function()
     assert(loadfile("ConfigPad.lua"))("m_utils")
     local pad = addon.ConfigPad
-    pad:Attach(frame, list)
+    pad:Attach(frame, nav, list)
     local function Press(button)
         local passedOn = frame.scripts.OnGamePadButtonDown(frame, button)
         frame.scripts.OnGamePadButtonUp(frame, button)
@@ -83,11 +91,24 @@ local ok, err = pcall(function()
     -- Until the D-pad is used, the game keeps every press, so its own cursor still clicks.
     assert(not Press("PAD1") and not pad.active)
     assert(Press("PADDDOWN") and pad.active and pad.focus == header)
-    assert(Press("PAD1") and header.clicks == 1)
+    -- The left pane previews each feature on the way; A or right goes to its settings, left or B comes back.
+    Press("PADDDOWN")
+    assert(pad.focus == second and selected == second)
+    Press("PADDDOWN")
+    assert(pad.focus == second)
+    Press("PADDUP")
+    assert(pad.focus == header and selected == header)
+    assert(Press("PAD1") and header.clicks == 0 and pad.focus == check)
+    Press("PADDLEFT")
+    assert(pad.focus == header, "Left at the edge did not return to the features")
+    Press("PADDRIGHT")
+    assert(pad.focus == check)
+    Press("PAD2")
+    assert(pad.focus == header)
     assert(not Press("PADLSTICK"), "An unused button did not reach the game")
 
-    -- Settings rows are reached by row; the quick switch in the header and disabled buttons are left out.
-    Press("PADDDOWN")
+    -- Settings rows are reached by row; the switch in the left pane and disabled buttons are left out.
+    Press("PAD1")
     assert(pad.focus == check and check.configRow:IsShown())
     Press("PAD3")
     assert(toggled[1] == "One", "X did not turn the feature on or off")
@@ -111,15 +132,16 @@ local ok, err = pcall(function()
     assert(pad.focus == header, "B did not go back to the feature")
 
     -- Holding a direction repeats it.
+    pad:Focus(check)
     frame.scripts.OnGamePadButtonDown(frame, "PADDDOWN")
-    assert(pad.focus == check)
+    assert(pad.focus == slider)
     now = 0.4
     frame.scripts.OnUpdate()
-    assert(pad.focus == slider)
+    assert(pad.focus == action)
     frame.scripts.OnGamePadButtonUp(frame, "PADDDOWN")
     now = 1
     frame.scripts.OnUpdate()
-    assert(pad.focus == slider)
+    assert(pad.focus == action)
 
     -- Wheel slots: A goes on to the actions, an action returns, X empties, and the right stick points at a slot.
     local cleared, pointed = 0, nil
@@ -151,7 +173,7 @@ local ok, err = pcall(function()
     Press("PAD1")
     assert(pad.focus == close)
     Press("PADRSHOULDER")
-    assert(steps == 0, "The tabs changed behind a dialog")
+    assert(steps == 0, "The feature changed behind a dialog")
     Press("PAD2")
     assert(not dialog.shown and pad.focus == action)
     Press("PADRSHOULDER")
@@ -186,7 +208,19 @@ local ok, err = pcall(function()
     assert(not Press("PADDUP") and not pad.active)
     combat = false
     Press("PADDUP")
+    -- Text in the search box: down goes to the matches, B returns to the box and then clears it.
     pad:Focus(header)
+    Press("PADDUP")
+    assert(pad.focus == search)
+    search:SetText("mana")
+    Press("PADDDOWN")
+    assert(pad.focus == check)
+    Press("PAD3")
+    assert(#toggled == 1, "X switched a feature that is not in view")
+    Press("PAD2")
+    assert(pad.focus == search)
+    Press("PAD2")
+    assert(search:GetText() == "" and pad.focus == header and frame.shown)
     Press("PAD2")
     assert(not frame.shown, "B on a feature did not close the settings")
 end)

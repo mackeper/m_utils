@@ -2,7 +2,8 @@ local addon = _G.m_utils
 if not addon then return end
 
 -- Controller navigation for the settings frame. It finds the visible controls and moves between them by position, so
--- module pages need nothing special. Optional hints on a control:
+-- module pages need nothing special. The left pane previews each feature as you move;
+-- A or right goes to its settings, and B comes back. Optional hints on a control:
 --   configRow    region to highlight and to move by, instead of the control itself
 --   configNext   function returning the control to go to after A
 --   configBack   function returning the control to go to on B
@@ -10,6 +11,7 @@ if not addon then return end
 --   configStick  function returning the control the right stick points at
 --   configMenu   a dropdown's menu generator, shown as a list
 --   configSkip   leave the control out
+--   configNav    the control is in the left pane; configFeature there names the feature it selects
 -- A visible frame with configDialog = true takes over until it closes; B closes it.
 local pad = { active = false }
 addon.ConfigPad = pad
@@ -18,7 +20,7 @@ local REPEAT_AFTER, REPEAT_EVERY = 0.35, 0.09
 local FOOTER = "Changes save right away.  Controller: press the D-pad to start."
 local kinds = { Button = true, CheckButton = true, Slider = true, EditBox = true, DropdownButton = true }
 local directions = { PADDUP = "up", PADDDOWN = "down", PADDLEFT = "left", PADDRIGHT = "right" }
-local frame, list, glow, menu
+local frame, nav, pane, glow, menu
 
 local function Collect(root, found)
     for _, child in ipairs({ root:GetChildren() }) do
@@ -53,22 +55,20 @@ end
 
 local function Controls()
     local dialog = FindDialog(frame)
-    return Collect(dialog or list, {}), dialog
+    return Collect(dialog or pad.focus and not pad.focus.configNav and pane or nav, {}), dialog
 end
 
 local function Contains(controls, control)
     for _, other in ipairs(controls) do if other == control then return true end end
 end
 
-local function Nearest(from, direction, controls)
+local function Nearest(from, direction, controls, sameRowOnly)
     local vertical = direction == "up" or direction == "down"
     local function Box(control)
         local region = vertical and control.configRow or control
         return region:GetLeft(), region:GetRight(), region:GetBottom(), region:GetTop()
     end
     local left, right, bottom, top = Box(from)
-    -- A header is as wide as the list; start at its left, where the controls below it begin.
-    if vertical and from.configFeature then right = left + 60 end
     local best, lowest
     for _, control in ipairs(controls) do
         if control ~= from then
@@ -78,7 +78,7 @@ local function Nearest(from, direction, controls)
             local gap = vertical and math.max(0, l - right, left - r) or math.max(0, b - top, bottom - t)
             -- Left and right stay on the same row, unless there is nothing more on it.
             local sameRow = vertical or b < top and t > bottom
-            if ahead > 4 and (sameRow or gap < 20) then
+            if ahead > 4 and (sameRow or not sameRowOnly and gap < 20) then
                 local score = ahead + gap * 2 + math.abs(vertical and x or y) * 0.15 + (sameRow and 0 or 5000)
                 if not lowest or score < lowest then best, lowest = control, score end
             end
@@ -108,7 +108,7 @@ local function Hints()
     if not pad.active or not control then return FOOTER end
     local tips = {}
     if control.configFeature then
-        tips = { Tip("A", "Open or close"), Tip("X", "Turn on or off"), Tip("B", "Back") }
+        tips = { Tip("A", "Settings"), Tip("X", "Turn on or off"), Tip("B", "Close") }
     elseif control:GetObjectType() == "Slider" then
         tips = { Tip("Left/Right", "Change"), Tip("B", "Back") }
     else
@@ -117,8 +117,8 @@ local function Hints()
         if control.configStick then tips[#tips + 1] = Tip("Right stick", "Point at a slot") end
         tips[#tips + 1] = Tip("B", "Back")
     end
-    tips[#tips + 1] = Tip("L1/R1", "Next tab")
-    tips[#tips + 1] = Tip("L2/R2", "Scroll the help")
+    tips[#tips + 1] = Tip("L1/R1", "Next feature")
+    tips[#tips + 1] = Tip("L2/R2", "Scroll")
     return table.concat(tips, "     ")
 end
 
@@ -142,9 +142,9 @@ function pad:Focus(control)
     glow:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", 0, 0)
     glow:Show()
     ScrollIntoView(control)
-    -- The tooltip and the help panel follow the selection as they follow the pointer.
+    -- The tooltip and the row highlight follow the selection as they follow the pointer.
     local onEnter = control:GetScript("OnEnter")
-    if onEnter then onEnter(control) else addon:ShowConfigHelp() end
+    if onEnter then onEnter(control) end
     frame.footer:SetText(Hints())
 end
 
@@ -155,6 +155,15 @@ function pad:SetActive(active)
     if active then self:Settle() else self.held = nil; self:Focus(nil) end
 end
 
+local function First(controls)
+    local first
+    for _, control in ipairs(controls) do
+        if not first or control:GetTop() > first:GetTop() + 4
+            or control:GetTop() > first:GetTop() - 4 and control:GetLeft() < first:GetLeft() then first = control end
+    end
+    return first
+end
+
 -- Keeps the selection on something visible after a page, list or dialog changed.
 function pad:Settle()
     local controls, dialog = Controls()
@@ -163,34 +172,17 @@ function pad:Settle()
         self.dialog = dialog
     end
     if self.focus and Contains(controls, self.focus) then return self:Focus(self.focus) end
-    if not dialog and self.opener and Contains(controls, self.opener) then
+    if not dialog and self.opener then
         local opener = self.opener
         self.opener = nil
-        return self:Focus(opener)
+        if Contains(controls, opener) then return self:Focus(opener) end
     end
-    if not dialog then
-        for _, control in ipairs(controls) do
-            if control.configFeature and control.configFeature == self.feature then return self:Focus(control) end
-        end
-    end
-    local first
-    for _, control in ipairs(controls) do
-        if not first or control:GetTop() > first:GetTop() + 4
-            or control:GetTop() > first:GetTop() - 4 and control:GetLeft() < first:GetLeft() then first = control end
-    end
-    self:Focus(first)
+    self:Focus((dialog or self.focus) and First(controls) or addon:GetConfigHome())
 end
 
-local function FeatureHeader()
-    -- The nearest header above the selection owns it.
-    local control, best = pad.focus, nil
-    if control.configFeature then return control end
-    for _, other in ipairs(Collect(list, {})) do
-        if other.configFeature and other:GetTop() >= control:GetTop() and (not best or other:GetTop() < best:GetTop()) then
-            best = other
-        end
-    end
-    return best
+function pad:EnterPane()
+    local first = First(Collect(pane, {}))
+    if first then self:Focus(first) end
 end
 
 function pad:OpenMenu(dropdown)
@@ -240,9 +232,15 @@ end
 
 function pad:Activate()
     local control = self.focus
+    if control.configFeature then return self:EnterPane() end
     if control.configMenu then self:OpenMenu(control)
     elseif control:GetObjectType() == "EditBox" then
-        if control:HasFocus() then control:ClearFocus() else control:SetFocus() end
+        if control:HasFocus() then
+            control:ClearFocus()
+            if control.configNav and control:GetText() ~= "" then return self:EnterPane() end
+        else
+            control:SetFocus()
+        end
     elseif control:GetObjectType() ~= "Slider" then
         control:Click("LeftButton")
     end
@@ -260,8 +258,10 @@ function pad:Back()
     end
     local target = control.configBack and control.configBack()
     if target then return self:Focus(target) end
-    if control.configFeature then return frame:Hide() end
-    self:Focus(FeatureHeader())
+    if not control.configNav then return self:Focus(addon:GetConfigHome()) end
+    if control.configFeature or control:GetText() == "" then return frame:Hide() end
+    control:SetText("")
+    self:Focus(addon:GetConfigHome())
 end
 
 function pad:Move(direction)
@@ -273,8 +273,16 @@ function pad:Move(direction)
         control:SetValue(control:GetValue() + (direction == "left" and -step or step))
         return self:Focus(control)
     end
-    local target = Nearest(control, direction, (Controls()))
-    if target then self:Focus(target) end
+    if control.configNav then
+        local results = not control.configFeature and control:GetText() ~= ""
+        if direction == "right" or results and direction == "down" then return self:EnterPane() end
+    end
+    -- Left from the first control in a row leaves the settings.
+    local leaving = direction == "left" and not control.configNav and not self.dialog
+    local target = Nearest(control, direction, (Controls()), leaving)
+    if target and target.configFeature then addon:SelectConfigFeature(target.configFeature) end
+    if target then self:Focus(target)
+    elseif leaving then self:Focus(addon:GetConfigHome()) end
 end
 
 -- Returns true if the press was used; anything else goes on to the game.
@@ -291,8 +299,8 @@ function pad:Press(button)
     if not self.focus then return false end
     if step then
         if self.dialog then return true end
-        addon:StepConfigGroup(step)
-        self:Focus(addon:GetConfigRow(1).tab)
+        addon:StepConfigFeature(step)
+        self:Focus(addon:GetConfigHome())
     elseif direction then
         self:Settle()
         self:Move(direction)
@@ -305,15 +313,16 @@ function pad:Press(button)
         self:Back()
     elseif button == "PAD3" then
         if self.focus.configClear then self.focus.configClear()
-        elseif not self.dialog then addon:ToggleConfigFeature(FeatureHeader().configFeature) end
+        elseif not self.dialog then
+            local feature = addon:GetConfigHome().configFeature
+            if feature then addon:ToggleConfigFeature(feature) end
+        end
         self:Settle()
     elseif button == "PADLTRIGGER" or button == "PADRTRIGGER" then
-        addon:ScrollConfigHelp(button == "PADLTRIGGER" and -150 or 150)
+        addon:ScrollConfigPage(button == "PADLTRIGGER" and -150 or 150)
     else
         return false
     end
-    local header = self.focus and not self.dialog and FeatureHeader()
-    if header then self.feature = header.configFeature end
     return true
 end
 
@@ -329,8 +338,8 @@ function pad:Update()
     if target and target ~= self.focus then self:Focus(target) end
 end
 
-function pad:Attach(owner, content)
-    frame, list = owner, content
+function pad:Attach(owner, left, right)
+    frame, nav, pane = owner, left, right
     frame.footer:SetText(FOOTER)
     glow = CreateFrame("Frame", nil, frame, "BackdropTemplate")
     glow:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14 })
