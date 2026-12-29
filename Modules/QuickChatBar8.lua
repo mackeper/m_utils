@@ -151,7 +151,7 @@ function mod:ApplyMacroWheel()
             local entry, kind, value = i <= slots and entries[i] or nil, nil, nil
             if i <= slots then
                 local x, y = self:GetWheelPosition(i, slots)
-                owner:GetFrameRef("mouse" .. (wheel - 1) * maxSlots + i):SetPoint("CENTER", UIParent, "CENTER", x, y)
+                self.bar8Mouse[(wheel - 1) * maxSlots + i]:SetPoint("CENTER", UIParent, "CENTER", x, y)
             end
             if entry and entry.type == "macro" then
                 local index = FindMacro(entry)
@@ -859,12 +859,15 @@ function mod:EnableBar8Prototype()
         end
         PrepareAction(action)
         owner:SetFrameRef("action", action)
+        -- GetFrameRef works only in secure snippets, so the code outside them keeps its own references.
+        self.bar8Action, self.bar8Mouse = action, {}
         owner:SetAttribute("wheel", 1)
         for i, wheel in ipairs(wheels) do owner:SetAttribute("opener-" .. wheel.button, i) end
         local ticker = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
         ticker:SetFrameRef("owner", owner)
         ticker:SetAttribute("_onstate-tick", tickSnippet)
         owner:SetFrameRef("ticker", ticker)
+        self.bar8Ticker = ticker
         owner:SetFrameRef("driver", SecureStateDriverManager)
         owner:SetAttribute("aim", aimSnippet)
         owner:SetAttribute("close", closeSnippet)
@@ -882,6 +885,7 @@ function mod:EnableBar8Prototype()
             button:SetAttribute("position", (i - 1) % maxSlots + 1)
             button:Hide()
             owner:SetFrameRef("mouse" .. i, button)
+            self.bar8Mouse[i] = button
             owner:WrapScript(button, "OnClick", mouseSnippet, [[control:RunAttribute("close")]])
         end
         local frame = CreateDisplay(owner)
@@ -927,11 +931,10 @@ function mod:DisableBar8Prototype()
     owner:SetAttribute("stale", nil)
     ClearOverrideBindings(owner)
     -- "updatetime" is not reset here: plain Lua would taint every state driver. The next wheel close resets it.
-    UnregisterStateDriver(owner:GetFrameRef("ticker"), "tick")
-    owner:GetFrameRef("action"):SetAttribute("type", nil)
+    UnregisterStateDriver(self.bar8Ticker, "tick")
+    self.bar8Action:SetAttribute("type", nil)
     owner:SetAttribute("keyboard-selected", 0)
-    for i = 1, #wheels * maxSlots do
-        local mouse = owner:GetFrameRef("mouse" .. i)
+    for _, mouse in ipairs(self.bar8Mouse) do
         mouse:SetAttribute("type", nil)
         mouse:Hide()
     end

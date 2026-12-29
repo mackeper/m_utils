@@ -284,7 +284,6 @@ function Region:SetupMenu(generator) self.menu = generator end
 function Region:SetAttribute(name, value) self.attributes[name] = value end
 function Region:GetAttribute(name) return self.attributes[name] end
 function Region:SetFrameRef(name, frame) self.attributes["ref-" .. name] = frame end
-function Region:GetFrameRef(name) return self.attributes["ref-" .. name] end
 for _, name in ipairs({ "SetMovable", "SetClampedToScreen", "SetHighlightTexture", "SetTexCoord",
     "SetBlendMode", "SetDrawLayer", "AddMaskTexture", "RemoveMaskTexture", "WrapScript", "EnableKeyboard", "EnableGamePadButton",
     "EnableGamePadStick", "SetPropagateKeyboardInput", "SetPassThroughButtons", "SetNonSpaceWrap", "SetShadowOffset",

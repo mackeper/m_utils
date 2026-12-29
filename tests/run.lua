@@ -92,7 +92,11 @@ function Frame:SetFrameRef(name, frame)
     self.frameRefs = self.frameRefs or {}
     self.frameRefs[name] = frame
 end
-function Frame:GetFrameRef(name) return self.frameRefs[name] end
+-- In the client this works only inside secure snippets, which the tests load under their own chunk names.
+function Frame:GetFrameRef(name)
+    assert(not debug.getinfo(2, "S").source:find("Modules/", 1, true), "GetFrameRef was called outside a secure snippet")
+    return self.frameRefs[name]
+end
 function Frame:WrapScript(frame, script, pre, post)
     frame.secureWrap = { header = self, script = script, pre = pre, post = post }
 end
