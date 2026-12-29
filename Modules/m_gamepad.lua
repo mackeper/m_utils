@@ -1340,6 +1340,17 @@ function mod:BuildConfigUI(parent, offset)
     drag:RegisterForDrag("LeftButton")
     drag:SetScript("OnDragStart", function() self:PickupQuickChat() end)
     drag:SetScript("OnClick", function() self:PickupQuickChat() end)
+    drag.configHint = "Put it on a button"
+    drag.configActivate = function()
+        self:AssignWheel("Quick Chat", macroName, function() self:PickupQuickChat() end)
+    end
+    drag:SetScript("OnEnter", function()
+        GameTooltip:SetOwner(drag, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Quick Chat")
+        GameTooltip:AddLine("Drag it to an action bar. With a controller, press A to put it on a button.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    drag:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     local sendOnRelease = CreateFrame("CheckButton", "m_utilsQuickChatSendOnRelease", parent, "UICheckButtonTemplate")
     sendOnRelease:SetPoint("TOPLEFT", 540, offset)

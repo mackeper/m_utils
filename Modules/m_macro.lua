@@ -337,6 +337,23 @@ function mod:AddMacroToCursor(scope, name, body, iconPath)
     return index, message
 end
 
+-- The controller's way to add a macro: saves it, then asks which button to put it on.
+function mod:AddMacroToButton(scope, name, body, iconPath)
+    local index, message = self:AddMacro(scope, name, body, iconPath)
+    if not index then return nil, message end
+    self:RefreshConsumableMacros()
+    self:RefreshEquipmentMacros()
+    local added = GetMacroInfo(index)
+    local ok, problem = addon:AssignToButton(added, function()
+        -- Slots are sorted by name, so the macro can have moved. A name is used once per scope when added here.
+        for _, macro in ipairs(self:GetExistingMacros()) do
+            if macro.scope == scope and macro.name == added then PickupMacro(macro.index); return end
+        end
+        return added .. " is no longer in your " .. scope .. " macros."
+    end)
+    return index, message .. " " .. (ok and "Choose a button for it, or close to only keep the macro." or problem)
+end
+
 function mod:BuildConfigUI(parent, offset)
     local page = parent
     local openMacros = addon:CreateButton("action", "m_utilsMacroOpenWoW", page)
@@ -524,18 +541,22 @@ function mod:BuildConfigUI(parent, offset)
             presetRows[#presetRows + 1] = entry
         end
     end
-    local function Add(scope)
+    local function Add(scope, toButton)
         local text = body:GetText()
         local iconPath = selectedPreset and text == selectedPreset.body and selectedPreset.icon
-        local _, message = self:AddMacroToCursor(scope, name:GetText(), text, iconPath)
+        local add = toButton and self.AddMacroToButton or self.AddMacroToCursor
+        local _, message = add(self, scope, name:GetText(), text, iconPath)
         status:SetText(message)
         self:Print(message)
     end
     local addWidth = (inputWidth - 12) / 2
-    Button("m_utilsMacroAddAccount", "Add to account", 28, fieldOffset - bodyHeight - 144,
+    local addAccount = Button("m_utilsMacroAddAccount", "Add to account", 28, fieldOffset - bodyHeight - 144,
         addWidth, function() Add("account") end, "primary")
-    Button("m_utilsMacroAddCharacter", "Add to character", 40 + addWidth, fieldOffset - bodyHeight - 144,
-        addWidth, function() Add("character") end, "primary")
+    local addCharacter = Button("m_utilsMacroAddCharacter", "Add to character", 40 + addWidth,
+        fieldOffset - bodyHeight - 144, addWidth, function() Add("character") end, "primary")
+    addAccount.configHint, addCharacter.configHint = "Add and put on a button", "Add and put on a button"
+    addAccount.configActivate = function() Add("account", true) end
+    addCharacter.configActivate = function() Add("character", true) end
     spell:SetText("")
     name:SetText("")
     body:SetText("")

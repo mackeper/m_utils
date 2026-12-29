@@ -90,6 +90,9 @@ A goes to the list and X empties the slot.
 Actions on Action Bar 8 are copied to the first wheel once; the bar itself is not changed.
 Each wheel opens separately: bind **Open Macro Wheel** (2, 3 or 4) in WoW's key bindings, or drag
 its macro from settings. Wheels can be named in the settings tab.
+With a controller, press A on a wheel's icon (or the Quick Chat icon) in settings, then the button it should be on:
+a D-pad or face button with LT, RT or both held, or the D-pad alone. It goes into that slot of the game's controller
+bars, on the page shown. A slot that is in use asks for a second press first. Outside combat only.
 **Slots** sets how many slots each wheel has: 4, 6, 8, 10 or 12. Actions in removed slots are kept and return
 when the slots do. Up/Down select occupied slots, Enter uses the selection,
 and Escape cancels. Click an icon with the mouse. Tilt the right stick and let it go to use
@@ -405,8 +408,10 @@ an action bar. **Cancel** restores your previous creation draft without saving.
 Saving is unavailable in combat or while **m_macro** is disabled.
 
 You can also drag an icon from the grid onto an action bar without editing the macro.
-Dragging is unavailable in combat or while **m_macro** is disabled. If the macro list
-changes while the grid is open, close and reopen it before dragging.
+With a controller, press X on an icon in the grid to put that macro on a button, or A on **Add to account** or
+**Add to character** to save the macro and then choose its button. It works as described for the wheels.
+Both are unavailable in combat or while **m_macro** is disabled. If the macro list
+changes while the grid is open, close and reopen it first.
 
 If the macro list changes while you are editing, your draft stays visible for copying,
 but saving is disabled. Choose **Cancel**, reopen **Edit Existing**, and select the

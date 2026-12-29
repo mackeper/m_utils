@@ -44,6 +44,13 @@ function mod:SetMacroWheelSlots(wheel, slots)
     self:ApplyMacroWheel()
 end
 
+-- Asks which controller button the wheel should be on.
+function mod:AssignWheel(name, macro, pickup)
+    if not self.enabled then self:Print("Enable m_gamepad first."); return end
+    local ok, message = addon:AssignToButton(name, pickup, macro)
+    if not ok then self:Print(message) end
+end
+
 function mod:PickupBar8Wheel(wheel)
     local info = wheels[wheel or 1]
     self:PickupWheelMacro(info.name, "/click " .. openerName .. " " .. info.button .. " 1", info.icon, info.name,
@@ -63,9 +70,13 @@ function mod:CreateBar8Drag(parent, offset)
         local function PickupMacroWheel() self:PickupBar8Wheel(i) end
         drag:SetScript("OnDragStart", PickupMacroWheel)
         drag:SetScript("OnClick", PickupMacroWheel)
+        drag.configHint = "Put it on a button"
+        drag.configActivate = function() self:AssignWheel(self:GetMacroWheelName(i), wheel.name, PickupMacroWheel) end
         drag:SetScript("OnEnter", function(icon)
             GameTooltip:SetOwner(icon, "ANCHOR_RIGHT")
             GameTooltip:SetText(self:GetMacroWheelName(i))
+            GameTooltip:AddLine("Drag it to an action bar. With a controller, press A to put it on a button.",
+                1, 1, 1, true)
             GameTooltip:Show()
         end)
         drag:SetScript("OnLeave", function() GameTooltip:Hide() end)

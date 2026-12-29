@@ -172,6 +172,17 @@ local ok, err = pcall(function()
     frame.scripts.OnUpdate()
     assert(pad.focus == box)
 
+    -- A control can have its own action for A, and pad.capture gets every press first.
+    local activated, got = 0, nil
+    box.configActivate = function() activated = activated + 1 end
+    pad:Focus(box)
+    Press("PAD1")
+    assert(activated == 1 and not box.focused)
+    box.configActivate = nil
+    pad.capture = function(button) got = button; return true end
+    assert(Press("PADDUP") and got == "PADDUP" and pad.focus == box, "A captured press still moved the selection")
+    pad.capture = nil
+
     -- An open dialog takes over; closing it returns to the control that opened it.
     local dialog = New("Frame", New("Frame", frame, 0, 600, 800, 600), 100, 500, 400, 400)
     dialog.configDialog, dialog.shown = true, false

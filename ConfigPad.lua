@@ -9,9 +9,11 @@ if not addon then return end
 --   configBack   function returning the control to go to on B
 --   configClear  function to run on X (elsewhere X turns the feature on or off); configClearHint names it
 --   configStick  function returning the control the right stick points at
+--   configActivate  function to run on A instead of a click; configHint names it
 --   configMenu   a dropdown's menu generator, shown as a list
 --   configSkip   leave the control out
 --   configNav    the control is in the left pane; configFeature there names the feature it selects
+-- pad.capture, when set, gets every press first and returns true if it used it.
 -- A visible frame with configDialog = true takes over until it closes; B closes it.
 local pad = { active = false }
 addon.ConfigPad = pad
@@ -109,6 +111,7 @@ local function IsSearching(control) return control:GetObjectType() == "EditBox" 
 local function Hints()
     local control = pad.focus
     if not pad.active or not control then return FOOTER end
+    if pad.capture then return Tip("A/B", "Close") .. "     Any other button is used as your choice." end
     local tips = {}
     if control.configFeature then
         tips = { Tip("A", "Settings"), Tip("X", "Turn on or off"), Tip("B", "Close") }
@@ -236,7 +239,8 @@ end
 function pad:Activate()
     local control = self.focus
     if control.configFeature then return self:EnterPane() end
-    if control.configMenu then self:OpenMenu(control)
+    if control.configActivate then control.configActivate()
+    elseif control.configMenu then self:OpenMenu(control)
     elseif control:GetObjectType() == "EditBox" then
         if control:HasFocus() then
             control:ClearFocus()
@@ -353,7 +357,8 @@ function pad:Attach(owner, left, right)
     frame:SetScript("OnGamePadButtonDown", function(_, button)
         -- Whether a press also reaches the game can be changed only outside combat, so in combat they all do.
         if InCombatLockdown() then return true end
-        local used = addon.ConfigShortcut:Capture(button, true) or self:Press(button)
+        local used = addon.ConfigShortcut:Capture(button, true)
+            or self.capture and self.capture(button) or self:Press(button)
         frame:SetPropagateKeyboardInput(not used)
         return not used
     end)

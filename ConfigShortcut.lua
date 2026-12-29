@@ -47,14 +47,20 @@ local function Describe(buttons)
     return table.concat(names, " + ")
 end
 
+-- The label of the button the player holds, and whether a button is down, both from the button the game gets.
+function shortcut.Name(button) return NAMES[Held(button)] or button end
+
+function shortcut.IsDown(button)
+    local state = C_GamePad and C_GamePad.GetDeviceMappedState and C_GamePad.GetDeviceMappedState()
+    local index = state and state.buttons and C_GamePad.ButtonBindingToIndex(button)
+    return index and state.buttons[index + 1] or false
+end
+
 function shortcut:Matches(button)
     local buttons = self:Get()
-    if button ~= Sent(buttons[#buttons]) or not C_GamePad or not C_GamePad.GetDeviceMappedState then return false end
-    local state = C_GamePad.GetDeviceMappedState()
-    if not state or not state.buttons then return false end
+    if button ~= Sent(buttons[#buttons]) then return false end
     for i = 1, #buttons - 1 do
-        local index = C_GamePad.ButtonBindingToIndex(Sent(buttons[i]))
-        if not index or not state.buttons[index + 1] then return false end
+        if not self.IsDown(Sent(buttons[i])) then return false end
     end
     return true
 end

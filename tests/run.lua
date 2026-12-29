@@ -1019,6 +1019,7 @@ assert(loadfile("tests/wheel_art.lua"))()
 assert(loadfile("tests/gamepad.lua"))({ mod = m_utils:GetModule("m_gamepad"), addon = m_utils })
 assert(loadfile("tests/gamepad_bar8.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
 assert(loadfile("tests/gamepad_bar8_visual.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
+assert(loadfile("tests/button_assign.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
 assert(loadfile("tests/quickchat_keyboard.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
 assert(loadfile("tests/addon_extender.lua"))({
     addon = m_utils, mod = m_utils:GetModule("m_addon_extender"), fire = fire,

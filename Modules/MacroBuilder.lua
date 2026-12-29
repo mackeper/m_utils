@@ -331,11 +331,13 @@ function mod:BuildMacroBuilderUI(page, offset)
                 button.nameLabel:SetWidth(34)
                 button.nameLabel:SetJustifyH("CENTER")
                 button.nameLabel:SetWordWrap(false)
+                button.configHint, button.configClearHint = "Edit", "Put it on a button"
                 button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square")
                 button:SetScript("OnEnter", function(self)
                     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                     GameTooltip:SetText(self.macroLabel)
-                    GameTooltip:AddLine("Drag to an action bar; click to edit.", 1, 1, 1, true)
+                    GameTooltip:AddLine("Drag to an action bar; click to edit. With a controller, X puts it on a button.",
+                        1, 1, 1, true)
                     GameTooltip:Show()
                 end)
                 button:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -347,13 +349,23 @@ function mod:BuildMacroBuilderUI(page, offset)
             button.nameLabel:SetText(snapshot.name)
             button.macroLabel = snapshot.label
             button:SetScript("OnClick", function() SelectExisting(snapshot, capturedRevision) end)
-            button:SetScript("OnDragStart", function()
+            local function CanPickUp()
                 if mode ~= "creating" or not grid:IsVisible() then return end
                 if not self.enabled then SetStatus("Enable m_macro first."); return end
                 if InCombatLockdown() then SetStatus("Cannot pick up macros in combat. Try again afterward."); return end
-                if not IsCurrent(snapshot, capturedRevision) then return end
-                PickupMacro(snapshot.index)
+                return IsCurrent(snapshot, capturedRevision)
+            end
+            button:SetScript("OnDragStart", function()
+                if CanPickUp() then PickupMacro(snapshot.index) end
             end)
+            button.configClear = function()
+                if not CanPickUp() then return end
+                local ok, message = addon:AssignToButton(snapshot.name, function()
+                    if not CanPickUp() then return "The macro list changed. Close this and open the icon grid again." end
+                    PickupMacro(snapshot.index)
+                end)
+                if not ok then SetStatus(message) end
+            end
             button:Show()
         end
         if #macros == 0 then emptyGrid:Show() else emptyGrid:Hide() end
@@ -440,12 +452,15 @@ function mod:BuildMacroBuilderUI(page, offset)
         button:SetSize(addWidth, 24)
         button:SetText("Add to " .. scope)
         addButtons[i] = button
-        button:SetScript("OnClick", function()
+        local function Add(add)
             if mode ~= "creating" then return end
-            local _, message = self:AddMacroToCursor(scope, name:GetText(), body:GetText())
+            local _, message = add(self, scope, name:GetText(), body:GetText())
             SetStatus(message)
             self:Print(message)
-        end)
+        end
+        button:SetScript("OnClick", function() Add(self.AddMacroToCursor) end)
+        button.configHint = "Add and put on a button"
+        button.configActivate = function() Add(self.AddMacroToButton) end
     end
     save = addon:CreateButton("primary", "m_utilsMacroBuilderSave", builder)
     save:SetPoint("TOPLEFT", 28, -height + 64)

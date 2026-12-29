@@ -429,6 +429,8 @@ EditMacro = function(index, name, icon, body)
     return index
 end
 
+GetFileIDFromPath = function(path) return path end
+
 -- What the pointer carries, as in the client: { kind, id, subtype, spellID }.
 local cursor
 local function Carry(kind, id, icon, a, b) cursor = { kind, id, a, b }; W:carry(icon or "", true) end
@@ -524,6 +526,19 @@ C_GamePad = Quiet({
     StickIndexToConfigName = function(index) return ({ [0] = "Left", "Right" })[index] end,
 })
 
+-- The controller bars: 28 slots a page, since the top bar's face buttons have none.
+local padSlots = {}
+GamepadActionBarBindingUtil = {
+    GetGamepadStorageSlotIndexFromPageAndPageUnitSlotID = function(page, unitSlot)
+        return 200 + (page - 1) * 28 + (unitSlot > 8 and unitSlot - 4 or unitSlot)
+    end,
+}
+PlaceAction = function(slot)
+    local kind, id = GetCursorInfo()
+    padSlots[slot] = kind and { kind, id } or nil
+end
+GetActionInfo = function(slot) if padSlots[slot] then return unpack(padSlots[slot]) end end
+C_ActionBar.GetActionText = function(slot) return padSlots[slot] and (GetMacroInfo(padSlots[slot][2])) end
 UnitName = function(unit) return unit == "player" and "Brackenwolf" or nil end
 GetUnitName = UnitName
 UnitClass = function(unit) if unit == "player" then return "Hunter", "HUNTER", 3 end end
@@ -553,7 +568,7 @@ LOOT_ITEM_SELF, LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %s.", "You receive 
 LOOT_ITEM_CREATED_SELF, LOOT_ITEM_CREATED_SELF_MULTIPLE = "You create: %s.", "You create: %sx%d."
 PlayerFrame, TargetFrame = CreateFrame("Frame", "PlayerFrame", UIParent), CreateFrame("Frame", "TargetFrame", UIParent)
 hooksecurefunc = function() end
--- Unset on purpose (the addon checks for them): Auctionator, TSM_API, WorldMapFrame, GetActionInfo.
+-- Unset on purpose (the addon checks for them): Auctionator, TSM_API, WorldMapFrame.
 for _, name in ipairs({ "IsInGroup", "IsInRaid", "IsShiftKeyDown", "IsControlKeyDown", "IsAltKeyDown", "UnitIsDeadOrGhost", "UnitOnTaxi",
     "UnitCanAttack", "UnitThreatSituation", "UnitDetailedThreatSituation", "UnitThreatLeadSituation", "UnitThreatPercentageOfLead",
     "UnitChannelInfo", "UnitBuff", "GetInventoryItemID", "GetInventoryItemLink", "PickupInventoryItem", "EquipCursorItem", "GetPlayerFacing",
