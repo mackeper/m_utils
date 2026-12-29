@@ -55,12 +55,54 @@ local consoleActions = {
 local macroName = "m Quick Chat"
 local macroBody = "/quickchat"
 local icon = "UI_Chat"
-local wheelSlots = 12
+local maxSlots = 12
 local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
 
-function mod:GetWheelPosition(slot)
-    local angle = (slot - 1) * 2 * math.pi / wheelSlots
+-- Wheels have 4, 6, 8, 10 or 12 slots; each number has its own artwork.
+function mod:NormalizeWheelSlots(value)
+    if type(value) ~= "number" or value ~= value then return maxSlots end
+    return math.max(4, math.min(maxSlots, math.floor(value / 2 + 0.5) * 2))
+end
+
+function mod:GetWheelTexture(name, slots)
+    return "Interface\\AddOns\\m_utils\\Textures\\Wheel" .. name .. (slots == maxSlots and "" or slots)
+end
+
+function mod:SetWheelHighlight(texture, slots)
+    texture:SetTexture(self:GetWheelTexture("Highlight", slots), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+end
+
+function mod:GetWheelPosition(slot, slots)
+    local angle = (slot - 1) * 2 * math.pi / slots
     return 150 * math.sin(angle), 150 * math.cos(angle)
+end
+
+-- Shared by messages, emotes and Console; more entries than slots go on further pages.
+function mod:GetChatWheelSlots()
+    return self:NormalizeWheelSlots(self.db.chatWheelSlots)
+end
+
+function mod:SetChatWheelSlots(slots)
+    slots = self:NormalizeWheelSlots(slots)
+    if slots == self:GetChatWheelSlots() then return end
+    self.db.chatWheelSlots = slots
+    self.selected, self.firstRow, self.stickSelection = nil, 0, nil
+    if self.display and self.display:IsShown() then self:RefreshSelection() end
+end
+
+function mod:CreateWheelSizeSlider(name, parent, callback)
+    local slider = CreateFrame("Slider", name, parent, "OptionsSliderTemplate")
+    slider:SetMinMaxValues(4, maxSlots)
+    slider:SetValueStep(2)
+    slider:SetObeyStepOnDrag(true)
+    _G[name .. "Low"]:SetText("")
+    _G[name .. "High"]:SetText("")
+    slider:SetScript("OnValueChanged", function(_, value)
+        value = self:NormalizeWheelSlots(value)
+        _G[name .. "Text"]:SetText("Slots: " .. value)
+        callback(value)
+    end)
+    return slider
 end
 
 function mod:EnlargeWheelText(font)
@@ -434,7 +476,22 @@ function mod:RefreshSelection()
     self.questObjectivesScroll:Hide()
     for _, button in ipairs(self.questButtons) do button:Hide(); button:UnlockHighlight() end
     local entries = WheelEntries(self)
-    local count = #entries
+    local count, wheelSlots = #entries, self:GetChatWheelSlots()
+    if self.shownSlots ~= wheelSlots then
+        self.shownSlots = wheelSlots
+        self.wheelBackground:SetTexture(self:GetWheelTexture("Background", wheelSlots))
+        self:SetWheelHighlight(self.wheelHighlight, wheelSlots)
+        -- Fewer slots leave wider wedges, so labels get more room.
+        local width = math.min(96, math.floor(300 * math.sin(math.pi / wheelSlots)) - 9)
+        local lines = wheelSlots <= 8 and 3 or 2
+        for i, button in ipairs(self.buttons) do
+            local x, y = self:GetWheelPosition(i, wheelSlots)
+            button:SetPoint("CENTER", self.display, "CENTER", x, y)
+            button:SetSize(width, lines * 18 + 2)
+            button.label:SetSize(width - 2, lines * 18)
+            if button.label.SetMaxLines then button.label:SetMaxLines(lines) end
+        end
+    end
     if count == 0 then
         self.selected, self.firstRow = nil, 0
     else
@@ -446,7 +503,7 @@ function mod:RefreshSelection()
     end
     for i, button in ipairs(self.buttons) do
         local index = self.firstRow * wheelSlots + i
-        button.presetIndex = index <= count and index or nil
+        button.presetIndex = i <= wheelSlots and index <= count and index or nil
         if button.presetIndex then
             local entry = entries[index]
             local label = WheelEntryText(self.activeGrid, entry)
@@ -455,7 +512,7 @@ function mod:RefreshSelection()
         else
             button:Hide()
         end
-        if index == self.selected then button:LockHighlight() else button:UnlockHighlight() end
+        if button.presetIndex and index == self.selected then button:LockHighlight() else button:UnlockHighlight() end
     end
     local selected = self.selected and entries[self.selected]
     local selectedText = selected and WheelEntryText(self.activeGrid, selected) or ""
@@ -535,7 +592,7 @@ function mod:RefreshPresetEditor(preserveEdit)
         for _, widget in ipairs({ self.editorScroll, self.presetPosition, self.presetEdit, self.emoteTokenLabel,
             self.emotePrivacy, self.emoteTokenDropdown, self.emoteTokenEdit,
             self.savePresetButton, self.addPresetButton, self.removePresetButton, self.resetQuickChatButton,
-            self.showOnWheelCheck }) do
+            self.showOnWheelCheck, self.chatSlotsSlider }) do
             widget:Hide()
         end
         self.presetStatus:SetText("")
@@ -545,6 +602,7 @@ function mod:RefreshPresetEditor(preserveEdit)
     end
     self.bar8Settings:Hide()
     self.bar8EditorTab:UnlockHighlight()
+    self.chatSlotsSlider:Show()
     self.editorScroll:Show()
     self.presetPosition:Show()
     local isEmote = self.editorGrid == "emotes"
@@ -730,7 +788,7 @@ function mod:MoveSelection(dx, dy)
         self:RefreshSelection()
         return
     end
-    local count = #WheelEntries(self)
+    local count, wheelSlots = #WheelEntries(self), self:GetChatWheelSlots()
     if count == 0 then return end
     if dx ~= 0 then
         local page = math.max(0, math.min(math.floor((count - 1) / wheelSlots), self.firstRow + dx))
@@ -750,7 +808,7 @@ function mod:HandlePadStick(stick, x, y, len)
     if stick ~= "Right" and stick ~= "RightStick" then return true end
     local selected
     if len and len >= 0.3 then
-        local angle = atan2(x, y)
+        local angle, wheelSlots = atan2(x, y), self:GetChatWheelSlots()
         local slot = math.floor((angle / (2 * math.pi) * wheelSlots) + 0.5) % wheelSlots + 1
         -- Already pointed at when Quick Chat opened: letting go must not send it.
         if slot == self.staleWedge then return false end
@@ -1003,7 +1061,6 @@ function mod:CreateDisplay()
     table.insert(UISpecialFrames, "m_utilsQuickChatFrame")
 
     self.wheelBackground = frame:CreateTexture(nil, "BACKGROUND")
-    self.wheelBackground:SetTexture("Interface\\AddOns\\m_utils\\Textures\\WheelBackground")
     self.wheelBackground:SetSize(440, 440)
     self.wheelBackground:SetPoint("CENTER")
     self.wheelHeader = frame:CreateTexture(nil, "BACKGROUND")
@@ -1013,8 +1070,6 @@ function mod:CreateDisplay()
     self.wheelFooter:SetAtlas("gamepad-radial-menu-bottomtext", true)
     self.wheelFooter:SetPoint("TOP", frame, "CENTER", 0, -225)
     self.wheelHighlight = frame:CreateTexture(nil, "ARTWORK")
-    self.wheelHighlight:SetTexture("Interface\\AddOns\\m_utils\\Textures\\WheelHighlight",
-        "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     self.wheelHighlight:SetSize(440, 440)
     self.wheelHighlight:SetPoint("CENTER", self.wheelBackground, "CENTER")
     self.wheelHighlight:SetVertexColor(1, 0.72, 0.18, 0.9)
@@ -1106,18 +1161,14 @@ function mod:CreateDisplay()
         if self.activeGrid == "quests" then self:MoveSelection(0, 3) else self:MoveSelection(1, 0) end
     end)
     self.buttons = {}
-    for i = 1, wheelSlots do
+    for i = 1, maxSlots do
+        -- RefreshSelection places and sizes these for the chosen number of slots.
         local button = CreateFrame("Button", nil, frame)
-        button:SetSize(68, 38)
-        local x, y = self:GetWheelPosition(i)
-        button:SetPoint("CENTER", frame, "CENTER", x, y)
         button.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         self:EnlargeWheelText(button.label)
-        button.label:SetSize(66, 36)
         button.label:SetPoint("CENTER")
         button.label:SetJustifyH("CENTER")
         button.label:SetWordWrap(true)
-        if button.label.SetMaxLines then button.label:SetMaxLines(2) end
         button:SetFontString(button.label)
         button:SetScript("OnClick", function(button)
             self.selected = button.presetIndex
@@ -1161,7 +1212,7 @@ function mod:ToggleQuickChat()
         self.display:Hide()
     else
         self.selected, self.firstRow = nil, 0
-        self.staleWedge = self:GetStickWedge()
+        self.staleWedge = self:GetStickWedge(self:GetChatWheelSlots())
         self.activeGrid = "messages"
         self.channel, self.recipient, self.channelChosen, self.targetRecipient = GetChannel(), nil, false, false
         self.gridLabel:SetText("[ Messages ] | Emotes | Quests | Console")
@@ -1326,6 +1377,13 @@ function mod:BuildConfigUI(parent, offset)
     self.consoleEditorTab:SetPoint("TOPLEFT", 384, offset - 42)
     self.consoleEditorTab:SetText("Console")
     self.consoleEditorTab:SetScript("OnClick", function() self:SelectEditorGrid("console") end)
+    self.chatSlotsSlider = self:CreateWheelSizeSlider("m_utilsQuickChatSlots", parent,
+        function(slots) self:SetChatWheelSlots(slots) end)
+    self.chatSlotsSlider:SetPoint("TOPLEFT", 550, offset - 53)
+    self.chatSlotsSlider:SetSize(150, 16)
+    self.chatSlotsSlider:SetValue(self:GetChatWheelSlots())
+    addon:SetConfigHelp(self.chatSlotsSlider, "Slots on the chat wheels",
+        "How many messages, emotes or Console actions are on the wheel at a time. The rest go on further pages.")
     self.editorScroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
     self.editorScroll:SetPoint("TOPLEFT", 24, offset - 78)
     self.editorScroll:SetSize(parent:GetWidth() - 70, 240)

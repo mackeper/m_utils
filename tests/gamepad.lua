@@ -782,6 +782,27 @@ local function RunCustomPresets()
         assert(HasLabel("Preset 01") and HasLabel("Preset 12") and not HasLabel("Preset 13"),
             "First wheel page did not show the first twelve messages")
 
+        -- Fewer slots put the same messages on more pages.
+        mod:SetChatWheelSlots(6)
+        assert(#GridButtons() == 6 and HasLabel("Preset 06") and not HasLabel("Preset 07"))
+        assert(mod.positionLabel:GetText() == "Page 1 / 3"
+            and mod.wheelBackground.textureID:find("WheelBackground6", 1, true))
+        for slot = 1, 6 do
+            local angle = (slot - 1) * math.pi / 3
+            FireStick("Right", math.sin(angle), math.cos(angle), 1)
+            assert(mod.selected == slot, "Six-slot wheel selected " .. tostring(mod.selected) .. " for " .. slot)
+            assert(math.abs(mod.wheelHighlight.rotation + angle) < 0.000001)
+        end
+        mod:MoveSelection(1, 0)
+        mod:MoveSelection(1, 0)
+        assert(mod.firstRow == 2 and #GridButtons() == 3 and HasLabel("Preset 15"))
+        mod:SetChatWheelSlots(12)
+        mod.db.chatWheelSlots = nil
+        assert(mod.firstRow == 0 and #GridButtons() == 12)
+        for value, slots in pairs({ [0] = 4, [7] = 8, [99] = 12, bad = 12 }) do
+            assert(mod:NormalizeWheelSlots(value) == slots)
+        end
+
         mod:MoveSelection(0, 1)
         assert(mod.selected == 1, "Down movement from no selection did not select the first preset")
         mod:MoveSelection(0, 1)

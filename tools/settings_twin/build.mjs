@@ -8,7 +8,7 @@ const here = fileURLToPath(new URL('.', import.meta.url)), root = fileURLToPath(
 const read = path => readFileSync(path, 'utf8');
 const lua = read(root + 'm_utils.toc').split(/\r?\n/).filter(line => /^[^#].*\.lua$/.test(line)).map(line => line.replace(/\\/g, '/'));
 const files = [['wow.lua', read(here + 'wow.lua')], ...lua.map(name => [name, read(root + name)])];
-const art = Object.fromEntries(['WheelBackground', 'WheelHighlight', 'AggroChevron'].map(name => [name, 'data:image/png;base64,'
+const art = Object.fromEntries(['AggroChevron', ...['', 4, 6, 8, 10].flatMap(slots => ['WheelBackground' + slots, 'WheelHighlight' + slots])].map(name => [name, 'data:image/png;base64,'
   + execFileSync('magick', [`${root}Textures/${name}.tga`, '-resize', '256x256>', 'png:-'], { maxBuffer: 1e8 }).toString('base64')]));
 const data = JSON.stringify({ files, art }).replace(/</g, '\\u003c');
 // Fengari 0.1.4 is the Lua 5.3 engine (MIT, see fengari-LICENSE).

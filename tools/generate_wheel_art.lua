@@ -1,7 +1,8 @@
 -- Run from the addon root: lua tools/generate_wheel_art.lua
--- Generate original 12-segment wheel textures without external dependencies.
+-- Generate original wheel textures for each number of slots, without external dependencies.
 local size, extent, samples = 512, 440, 2
 local pi = math.pi
+local half -- half the angle of one wedge
 
 local function clamp(value)
     return math.max(0, math.min(255, math.floor(value + 0.5)))
@@ -10,8 +11,8 @@ end
 local function background(x, y)
     local r = math.sqrt(x * x + y * y)
     local angle = math.atan(x, -y)
-    local sector = (angle + pi / 12) % (pi / 6) - pi / 12
-    local seam = math.abs(math.abs(sector) - pi / 12) * r
+    local sector = (angle + half) % (2 * half) - half
+    local seam = math.abs(math.abs(sector) - half) * r
     local light = 0.5 + 0.5 * math.max(-1, math.min(1, (-x - y) / 260))
 
     if r > 210 then return 0, 0, 0, 0 end
@@ -37,8 +38,8 @@ end
 local function highlight(x, y)
     local r = math.sqrt(x * x + y * y)
     local angle = math.abs(math.atan(x, -y))
-    if r < 93 or r > 194 or angle > pi / 12 - 0.008 then return 0, 0, 0, 0 end
-    local edge = math.min(r - 93, 194 - r, (pi / 12 - 0.008 - angle) * r)
+    if r < 93 or r > 194 or angle > half - 0.008 then return 0, 0, 0, 0 end
+    local edge = math.min(r - 93, 194 - r, (half - 0.008 - angle) * r)
     local alpha = edge < 2.5 and 165 or 65 + 35 * (r - 93) / 101
     return 255, 255, 255, alpha
 end
@@ -69,5 +70,9 @@ local function writeTexture(path, pixel)
     file:close()
 end
 
-writeTexture("Textures/WheelBackground.tga", background)
-writeTexture("Textures/WheelHighlight.tga", highlight)
+for _, count in ipairs({ 4, 6, 8, 10, 12 }) do
+    half = pi / count
+    local suffix = count == 12 and "" or count
+    writeTexture("Textures/WheelBackground" .. suffix .. ".tga", background)
+    writeTexture("Textures/WheelHighlight" .. suffix .. ".tga", highlight)
+end

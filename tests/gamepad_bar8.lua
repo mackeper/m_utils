@@ -4,6 +4,7 @@ if not wasEnabled then assert(addon:EnableModule(mod, true)) end
 local owner, display = mod.bar8Owner, mod.bar8Display
 local action = owner:GetFrameRef("action")
 local savedGamePad, savedActionBar = C_GamePad, C_ActionBar
+local savedSlots = mod.db.macroWheelSlots
 local savedWheel, savedRelease = mod.db.macroWheels, mod.db.sendOnRelease
 local saved = {}
 for _, name in ipairs({ "GetCursorInfo", "ClearCursor", "PickupMacro", "GetNumMacros", "GetMacroInfo", "GetActionInfo",
@@ -80,9 +81,9 @@ local function AssertNoSelection(context)
 end
 
 local function AssertMouseTargetsCleared(context)
-    for i = 1, 12 do
+    for i = 1, 48 do
         local mouse = owner:GetFrameRef("mouse" .. i)
-        assert(mouse:GetAttribute("type") == nil,
+        assert(mouse:GetAttribute("type") == nil and not mouse:IsShown(),
             (context or "Macro Wheel") .. " left mouse target " .. i .. " armed")
     end
 end
@@ -653,6 +654,51 @@ local ok, err = pcall(function()
     assert(Press("PAD1", false) == 8, "Wheel 1 did not keep its own action")
     CenterStickAndHide()
 
+    -- Each wheel has its own number of slots; the stick, keyboard, mouse and settings follow it.
+    local slider = settings.slotsSlider
+    assert(slider.value == 12)
+    slider:SetValue(6)
+    assert(mod.db.macroWheelSlots[1] == 6 and owner:GetAttribute("slots1") == 6 and owner:GetAttribute("slots2") == 12)
+    AssertSlot(12, nil, nil)
+    assert(mod.db.macroWheels[1][12].id == 5, "Removing slots deleted an action")
+    assert(buttons[6]:IsShown() and not buttons[7]:IsShown() and settings.status:GetText():find("hidden", 1, true)
+        and settings.dial.textureID:find("WheelBackground6", 1, true), "Settings do not show six slots")
+    for i = 1, 6 do mod.db.macroWheels[1][i] = { type = "spell", id = 100 + i } end
+    mod:ApplyMacroWheel()
+    InCombatLockdown = function() return true end
+    for i = 1, 6 do
+        local angle = (i - 1) * math.pi / 3
+        Click("LeftButton", true)
+        stick.x, stick.y, stick.len = math.sin(angle), math.cos(angle), 1
+        assert(Press("PAD1", false) == 100 + i, "Six-slot stick target " .. i .. " used the wrong action")
+        CenterStickAndHide()
+        Click("LeftButton", true)
+        local mouse = owner:GetFrameRef("mouse" .. i)
+        assert(mouse:IsShown() and math.abs(mouse.point[4] - 150 * math.sin(angle)) < 0.001
+            and math.abs(mouse.point[5] - 150 * math.cos(angle)) < 0.001, "Click target " .. i .. " is misplaced")
+        assert(ClickAction(mouse, "LeftButton", false) == 100 + i)
+        CenterStickAndHide()
+    end
+    Click("LeftButton", true)
+    assert(not owner:GetFrameRef("mouse7"):IsShown())
+    SendOwnerClick("KeyPrevious")
+    assert(owner:GetAttribute("keyboard-selected") == 6)
+    SendOwnerClick("KeyNext")
+    assert(owner:GetAttribute("keyboard-selected") == 1, "Keyboard selection did not wrap at six slots")
+    Click("Wheel2", true)
+    assert(not owner:GetFrameRef("mouse1"):IsShown() and owner:GetFrameRef("mouse13"):IsShown()
+        and owner:GetFrameRef("mouse24"):IsShown(), "Another wheel kept the click targets of the first")
+    Click("Wheel2", true)
+    mod:SetMacroWheelSlots(1, 8)
+    assert(mod:GetMacroWheelSlots(1) == 6, "Slots changed in combat")
+    InCombatLockdown = function() return false end
+    settings.wheelTabs[2].scripts.OnClick(settings.wheelTabs[2])
+    assert(slider.value == 12 and mod:GetMacroWheelSlots(1) == 6, "Selecting a wheel changed its slots")
+    settings.wheelTabs[1].scripts.OnClick(settings.wheelTabs[1])
+    assert(slider.value == 6)
+    slider:SetValue(12)
+    AssertSlot(12, "spell", 5)
+
     -- Settings saved with a single wheel become the first of four.
     mod.db.macroWheels, mod.db.macroWheel = nil, { { type = "spell", id = 30 } }
     mod:ImportBar8(false)
@@ -682,10 +728,12 @@ owner.ClearBindings, owner.ClearBinding, owner.SetBindingClick, owner.RunAttribu
 C_GamePad, C_ActionBar, InCombatLockdown = savedGamePad, savedActionBar, savedCombat
 for name, value in pairs(saved) do _G[name] = value or nil end
 mod.db.macroWheels, mod.db.sendOnRelease = savedWheel, savedRelease
+mod.db.macroWheelSlots = savedSlots
 mod:ApplyMacroWheel()
 mod.db.macros = savedLegacyMacros
 if mod.editorGrid ~= savedEditorGrid then mod:SelectEditorGrid(savedEditorGrid or "messages") end
 owner:SetAttribute("right-stick-index", savedStickIndex)
+owner:SetAttribute("wheel", 1)
 if not wasEnabled then assert(addon:DisableModule(mod, true)) end
 mod.db.enabled = savedOptIn
 assert(ok, err)

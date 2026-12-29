@@ -76,14 +76,15 @@ macros, assign a fishing key, or enable Activity auto-start choices.
 
 ### m_gamepad
 
-The Macro Wheel replaces `m_action_ring` and has four wheels per character with 12 actions each,
+The Macro Wheel replaces `m_action_ring` and has four wheels per character with up to 12 actions each,
 without using action bar slots. In settings, choose a slot on the wheel and then a spell, item or macro
 from the list beside it, or drag one onto the wheel. With a controller, the right stick points at a slot,
 A goes to the list and X empties the slot.
 Actions on Action Bar 8 are copied to the first wheel once; the bar itself is not changed.
 Each wheel opens separately: bind **Open Macro Wheel** (2, 3 or 4) in WoW's key bindings, or drag
 its macro from settings. Wheels can be named in the settings tab.
-All 12 slots appear on one wheel. Up/Down select occupied slots, Enter uses the selection,
+**Slots** sets how many slots each wheel has: 4, 6, 8, 10 or 12. Actions in removed slots are kept and return
+when the slots do. Up/Down select occupied slots, Enter uses the selection,
 and Escape cancels. Click an icon with the mouse. Tilt the right stick and let it go to use
 an action, or press A/R3; B cancels. **Use on stick release** turns the release off.
 Release needs the game's `GamePadStickAxisButtons` setting, which is on only while the wheel is open. Wheel bindings temporarily
@@ -92,7 +93,8 @@ override their normal bindings. Action use is designed to work in combat.
 Quick Chat opens with `/quickchat`, its binding, or its draggable macro. Use
 Q/E to change tabs, Up/Down to select, Left/Right to page or scroll, Enter to
 use, C to change channel, and Escape to close. Mouse buttons and gamepad
-controls also work. Quick Chat consumes keyboard input while open.
+controls also work. **Slots** in settings sets how many entries (4 to 12) are on the wheel
+at a time; the rest go on further pages. Quick Chat consumes keyboard input while open.
 
 ### m_addon_extender
 

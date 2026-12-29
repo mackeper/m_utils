@@ -3,7 +3,8 @@ local mod = addon and addon:GetModule("m_gamepad")
 if not mod then return end
 
 -- Frame names keep "Bar8" because existing key bindings and macros refer to them.
-local legacyFirstSlot, slotsPerPage = 169, 12
+-- Every wheel keeps 12 actions; it shows the first 4 to 12 of them.
+local legacyFirstSlot, maxSlots = 169, 12
 local deadzone = 0.3
 -- After use, the wheel blocks the camera until the stick is this close to center, for at most centerTimeout seconds.
 local centered, centerTimeout = 0.2, 1
@@ -29,6 +30,18 @@ end
 
 function mod:GetMacroWheelActions(wheel)
     return (self.db.macroWheels or {})[wheel] or {}
+end
+
+function mod:GetMacroWheelSlots(wheel)
+    return self:NormalizeWheelSlots((self.db.macroWheelSlots or {})[wheel])
+end
+
+function mod:SetMacroWheelSlots(wheel, slots)
+    slots = self:NormalizeWheelSlots(slots)
+    if InCombatLockdown() or slots == self:GetMacroWheelSlots(wheel) then return end
+    self.db.macroWheelSlots = self.db.macroWheelSlots or {}
+    self.db.macroWheelSlots[wheel] = slots
+    self:ApplyMacroWheel()
 end
 
 function mod:PickupBar8Wheel(wheel)
@@ -132,9 +145,14 @@ function mod:ApplyMacroWheel()
     local owner = self.bar8Owner
     if not owner or InCombatLockdown() then return end
     for wheel = 1, #wheels do
-        local entries = self:GetMacroWheelActions(wheel)
-        for i = 1, slotsPerPage do
-            local entry, kind, value = entries[i], nil, nil
+        local entries, slots = self:GetMacroWheelActions(wheel), self:GetMacroWheelSlots(wheel)
+        owner:SetAttribute("slots" .. wheel, slots)
+        for i = 1, maxSlots do
+            local entry, kind, value = i <= slots and entries[i] or nil, nil, nil
+            if i <= slots then
+                local x, y = self:GetWheelPosition(i, slots)
+                owner:GetFrameRef("mouse" .. (wheel - 1) * maxSlots + i):SetPoint("CENTER", UIParent, "CENTER", x, y)
+            end
             if entry and entry.type == "macro" then
                 local index = FindMacro(entry)
                 if index then
@@ -170,7 +188,7 @@ function mod:ImportBar8(final)
     end
     if self.db.macroWheels or type(GetActionInfo) ~= "function" then return end
     local entries = {}
-    for i = 1, slotsPerPage do
+    for i = 1, maxSlots do
         local slot = legacyFirstSlot + i - 1
         local kind, id = GetActionInfo(slot)
         if kind == "spell" or kind == "item" then
@@ -301,17 +319,33 @@ function mod:SelectWheelSlot(slot)
 end
 
 function mod:RefreshBar8Settings()
-    if not self.bar8Settings then return end
-    local locked = InCombatLockdown()
-    self.bar8Settings.status:SetText(locked and "The Macro Wheel cannot be edited in combat."
-        or "Slot " .. self.editSlot .. ": choose an action below, or drag one onto the wheel.")
-    for i, button in ipairs(self.bar8Settings.buttons) do
-        local entry = self:GetMacroWheelActions(self.editWheel)[i]
+    local frame = self.bar8Settings
+    if not frame then return end
+    local locked, slots = InCombatLockdown(), self:GetMacroWheelSlots(self.editWheel)
+    local entries, hidden = self:GetMacroWheelActions(self.editWheel), 0
+    self.editSlot = math.min(self.editSlot, slots)
+    frame.dial:SetTexture(self:GetWheelTexture("Background", slots))
+    for i, button in ipairs(frame.buttons) do
+        local entry = entries[i]
+        if i <= slots then
+            local angle = (i - 1) * 2 * math.pi / slots
+            button:SetPoint("CENTER", frame.dial, "CENTER", math.sin(angle) * 143, math.cos(angle) * 143)
+            button:Show()
+        else
+            button:Hide()
+            if entry then hidden = hidden + 1 end
+        end
         button.icon:SetTexture(EntryIcon(entry))
         button.nameLabel:SetText(entry and EntryName(entry) or "")
         button.icon:SetDesaturated(locked)
         if i == self.editSlot then button:LockHighlight() else button:UnlockHighlight() end
     end
+    frame.status:SetText(locked and "The Macro Wheel cannot be edited in combat."
+        or "Slot " .. self.editSlot .. ": choose an action below, or drag one onto the wheel."
+            .. (hidden > 0 and " Add slots to get " .. hidden .. " hidden "
+                .. (hidden == 1 and "action" or "actions") .. " back." or ""))
+    frame.slotsSlider:SetValue(slots)
+    frame.slotsSlider:SetEnabled(not locked)
     for i, tab in ipairs(self.bar8Settings.wheelTabs) do
         tab:SetText(self:GetMacroWheelName(i))
         if i == self.editWheel then tab:LockHighlight() else tab:UnlockHighlight() end
@@ -342,24 +376,21 @@ function mod:CreateBar8Settings(parent, offset)
     self.editWheel, self.editSlot, self.wheelSource = 1, 1, 1
 
     -- The wheel as it looks in use, with slot 1 at the top.
-    local centerX, centerY, radius = 174, -216, 143
     local dial = frame:CreateTexture(nil, "BACKGROUND")
-    dial:SetPoint("CENTER", frame, "TOPLEFT", centerX, centerY)
+    dial:SetPoint("CENTER", frame, "TOPLEFT", 174, -216)
     dial:SetSize(366, 366)
-    dial:SetTexture("Interface\\AddOns\\m_utils\\Textures\\WheelBackground")
+    frame.dial = dial
     local function PointedSlot()
-        local wedge = self:GetStickWedge()
+        local wedge = self:GetStickWedge(self:GetMacroWheelSlots(self.editWheel))
         return wedge and frame.buttons[wedge]
     end
     local function EmptySlot(slot)
         if not InCombatLockdown() then self:SetMacroWheelSlot(self.editWheel, slot, nil) end
     end
 
-    for i = 1, slotsPerPage do
+    for i = 1, maxSlots do
         local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
         button:SetSize(40, 40)
-        local angle = (i - 1) * 2 * math.pi / slotsPerPage
-        button:SetPoint("CENTER", frame, "TOPLEFT", centerX + math.sin(angle) * radius, centerY + math.cos(angle) * radius)
         button.configHint = "Choose an action"
         button.configNext = function() return frame.actions[1] end
         button.configClear = function() EmptySlot(i) end
@@ -415,8 +446,8 @@ function mod:CreateBar8Settings(parent, offset)
     nameLabel:SetPoint("TOPLEFT", 360, -44)
     nameLabel:SetText("Wheel name")
     local nameEdit = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
-    nameEdit:SetSize(180, 28)
-    nameEdit:SetPoint("TOPLEFT", 460, -37)
+    nameEdit:SetSize(125, 28)
+    nameEdit:SetPoint("TOPLEFT", 440, -37)
     nameEdit:SetAutoFocus(false)
     if nameEdit.SetMaxLetters then nameEdit:SetMaxLetters(16) end
     nameEdit:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
@@ -429,6 +460,12 @@ function mod:CreateBar8Settings(parent, offset)
     frame.nameEdit = nameEdit
     nameEdit:SetText((self.db.macroWheelNames or {})[1] or "")
 
+    frame.slotsSlider = self:CreateWheelSizeSlider("m_utilsMacroWheelSlots", frame,
+        function(slots) self:SetMacroWheelSlots(self.editWheel, slots) end)
+    frame.slotsSlider:SetPoint("TOPLEFT", 585, -51)
+    frame.slotsSlider:SetSize(110, 16)
+    addon:SetConfigHelp(frame.slotsSlider, "Slots on this wheel",
+        "Each Macro Wheel has its own number. Actions in slots you remove are kept, and return when you add the slots again.")
     frame.status = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     frame.status:SetPoint("TOPLEFT", 360, -78)
     frame.status:SetWidth(330)
@@ -480,12 +517,13 @@ local aimSnippet = ([[
         self:SetAttribute("stale", nil)
         return len
     end
-    local slot = math.floor(math.atan2(stick.x, stick.y) / (2 * math.pi) * %d + 0.5) %% %d + 1
+    local slots = self:GetAttribute("slots" .. self:GetAttribute("wheel"))
+    local slot = math.floor(math.atan2(stick.x, stick.y) / (2 * math.pi) * slots + 0.5) %% slots + 1
     if slot == self:GetAttribute("stale") then return len end
     self:SetAttribute("stale", nil)
     if len >= 0.45 then self:SetAttribute("aimed", slot) end
     return len, slot
-]]):format(tostring(deadzone), slotsPerPage, slotsPerPage)
+]]):format(tostring(deadzone))
 
 -- Moving between two slots may send no key event, so while the wheel is open the state driver polls the stick: it sets
 -- state-tick to 1 on each pass and this sets it back. Technique from ControllerForever's Healing Stick.
@@ -512,7 +550,7 @@ local closeSnippet = [[
     local driver, was = self:GetFrameRef("driver"), self:GetAttribute("driver-was")
     if was and driver:GetAttribute("updatetime") == 0.05 then driver:SetAttribute("updatetime", was) end
     self:SetAttribute("driver-was", nil)
-    for i = 1, 12 do
+    for i = 1, 48 do
         local mouse = self:GetFrameRef("mouse" .. i)
         mouse:SetAttribute("type", nil)
         mouse:Hide()
@@ -565,8 +603,9 @@ local controlSnippet = [[
         self:SetBindingClick(true, "LEFT", self, "Noop")
         self:SetBindingClick(true, "RIGHT", self, "Noop")
         self:SetBindingClick(true, "ENTER", action, "Keyboard")
-        for i = 1, 12 do
-            self:GetFrameRef("mouse" .. i):Show()
+        -- Each wheel has 12 click targets of its own, already in place for its number of slots.
+        for i = 1, self:GetAttribute("slots" .. wheel) do
+            self:GetFrameRef("mouse" .. (wheel - 1) * 12 + i):Show()
         end
     elseif not self:GetAttribute("open") then
         return
@@ -641,10 +680,10 @@ local mouseSnippet = [[
 
 local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
 
-local function PreviewSlot(stick)
+local function PreviewSlot(stick, slots)
     if not stick or stick.len < deadzone then return end
     local turns = atan2(stick.x, stick.y) / (2 * math.pi)
-    return math.floor(turns * slotsPerPage + 0.5) % slotsPerPage + 1
+    return math.floor(turns * slots + 0.5) % slots + 1
 end
 
 local function GetRightStick(owner)
@@ -652,9 +691,9 @@ local function GetRightStick(owner)
     return state and state.sticks and state.sticks[owner:GetAttribute("right-stick-index")]
 end
 
--- The wedge the right stick points at now, or nil near the center.
-function mod:GetStickWedge()
-    return self.bar8Owner and PreviewSlot(GetRightStick(self.bar8Owner))
+-- The wedge the right stick points at now on a wheel with that many slots, or nil near the center.
+function mod:GetStickWedge(slots)
+    return self.bar8Owner and PreviewSlot(GetRightStick(self.bar8Owner), slots)
 end
 
 -- The game sends stick directions as keys, which a secure stick release needs, only while this CVar is on. It is on only
@@ -706,19 +745,14 @@ local function CreateDisplay(owner)
     frame:HookScript("OnHide", function() C_Timer.After(0, function() mod:RestoreStickKeys() end) end)
 
     local wheel = frame:CreateTexture(nil, "BACKGROUND")
-    wheel:SetTexture("Interface\\AddOns\\m_utils\\Textures\\WheelBackground")
     wheel:SetSize(440, 440)
     wheel:SetPoint("CENTER")
     local highlight = frame:CreateTexture(nil, "ARTWORK")
-    highlight:SetTexture("Interface\\AddOns\\m_utils\\Textures\\WheelHighlight",
-        "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     highlight:SetSize(440, 440)
     highlight:SetPoint("CENTER", wheel, "CENTER")
     highlight:SetVertexColor(1, 0.72, 0.18, 0.9)
     highlight:Hide()
     local keyboardHighlight = frame:CreateTexture(nil, "ARTWORK")
-    keyboardHighlight:SetTexture("Interface\\AddOns\\m_utils\\Textures\\WheelHighlight",
-        "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     keyboardHighlight:SetSize(440, 440)
     keyboardHighlight:SetPoint("CENTER", wheel, "CENTER")
     keyboardHighlight:SetVertexColor(0.4, 0.7, 1, 0.9)
@@ -735,15 +769,14 @@ local function CreateDisplay(owner)
     hint:SetPoint("BOTTOM", 0, 25)
 
     local icons = {}
-    for wedge = 1, slotsPerPage do
+    for wedge = 1, maxSlots do
         local icon = frame:CreateTexture(nil, "OVERLAY")
-        local x, y = mod:GetWheelPosition(wedge)
-        icon:SetPoint("CENTER", frame, "CENTER", x, y)
         icon:SetSize(44, 44)
         icons[wedge] = icon
     end
 
     local previewSlot, previewKeyboardSlot, waited
+    local slots = maxSlots
     local function RefreshPreview(_, elapsed)
         local stick = GetRightStick(owner)
         if not owner:GetAttribute("open") then
@@ -754,7 +787,7 @@ local function CreateDisplay(owner)
         end
         waited = 0
         -- Show what a release would use; before the secure side has aimed, what the stick points at.
-        local slot = owner:GetAttribute("aimed") or PreviewSlot(stick)
+        local slot = owner:GetAttribute("aimed") or PreviewSlot(stick, slots)
         if slot == owner:GetAttribute("stale") then slot = nil end
         local keyboardSlot = owner:GetAttribute("keyboard-selected")
         local prefix = "kind" .. owner:GetAttribute("wheel") .. "-"
@@ -764,7 +797,7 @@ local function CreateDisplay(owner)
         previewSlot, previewKeyboardSlot = slot, keyboardSlot
         local function UpdateHighlight(texture, selected)
             if not selected then texture:Hide(); return end
-            texture:SetRotation(-(selected - 1) * 2 * math.pi / slotsPerPage)
+            texture:SetRotation(-(selected - 1) * 2 * math.pi / slots)
             texture:Show()
         end
         UpdateHighlight(highlight, slot)
@@ -786,8 +819,19 @@ local function CreateDisplay(owner)
         hint:SetText((owner:GetAttribute("release") and "Stick: select, release to use" or "Stick: select")
             .. "   Up / Down: select (blue = keyboard)\n"
             .. "A / R3 / Enter or click: use   B / Escape: close")
+        slots = owner:GetAttribute("slots" .. owner:GetAttribute("wheel")) or maxSlots
+        wheel:SetTexture(mod:GetWheelTexture("Background", slots))
+        mod:SetWheelHighlight(highlight, slots)
+        mod:SetWheelHighlight(keyboardHighlight, slots)
         for wedge, icon in ipairs(icons) do
-            icon:SetTexture(EntryIcon(mod:GetMacroWheelActions(owner:GetAttribute("wheel"))[wedge]))
+            if wedge <= slots then
+                local x, y = mod:GetWheelPosition(wedge, slots)
+                icon:SetPoint("CENTER", frame, "CENTER", x, y)
+                icon:SetTexture(EntryIcon(mod:GetMacroWheelActions(owner:GetAttribute("wheel"))[wedge]))
+                icon:Show()
+            else
+                icon:Hide()
+            end
         end
         previewSlot, previewKeyboardSlot = false, false
         RefreshPreview()
@@ -827,17 +871,15 @@ function mod:EnableBar8Prototype()
         owner:SetAttribute("_onclick", controlSnippet)
         owner:WrapScript(action, "OnClick", confirmSnippet,
             [[control:RunAttribute("close", button ~= "Keyboard")]])
-        for i = 1, slotsPerPage do
+        for i = 1, #wheels * maxSlots do
             local button = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
-            local x, y = self:GetWheelPosition(i)
             button:SetSize(48, 48)
-            button:SetPoint("CENTER", UIParent, "CENTER", x, y)
             button:SetFrameStrata("DIALOG")
             button:SetFrameLevel(100)
             button:EnableMouse(true)
             button:RegisterForClicks("LeftButtonDown", "LeftButtonUp")
             PrepareAction(button)
-            button:SetAttribute("position", i)
+            button:SetAttribute("position", (i - 1) % maxSlots + 1)
             button:Hide()
             owner:SetFrameRef("mouse" .. i, button)
             owner:WrapScript(button, "OnClick", mouseSnippet, [[control:RunAttribute("close")]])
@@ -888,7 +930,7 @@ function mod:DisableBar8Prototype()
     UnregisterStateDriver(owner:GetFrameRef("ticker"), "tick")
     owner:GetFrameRef("action"):SetAttribute("type", nil)
     owner:SetAttribute("keyboard-selected", 0)
-    for i = 1, slotsPerPage do
+    for i = 1, #wheels * maxSlots do
         local mouse = owner:GetFrameRef("mouse" .. i)
         mouse:SetAttribute("type", nil)
         mouse:Hide()

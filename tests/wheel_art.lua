@@ -17,21 +17,23 @@ local function LoadTexture(path)
     end
 end
 
-local background = LoadTexture("Textures/WheelBackground.tga")
-local highlight = LoadTexture("Textures/WheelHighlight.tga")
-
-for slot = 1, 12 do
-    local angle = (slot - 1) * math.pi / 6
-    local red, _, _, alpha = background(150, angle)
-    local seamRed = background(150, angle + math.pi / 12)
-    assert(alpha > 200 and red > seamRed + 10, "Wheel sector " .. slot .. " lacks a dark separator")
-    local _, _, _, highlightAlpha = highlight(150, angle)
-    if slot == 1 then
-        assert(highlightAlpha > 40, "Highlight does not cover the top wedge")
-    else
-        assert(highlightAlpha == 0, "Highlight overlaps wedge " .. slot)
+for _, slots in ipairs({ 4, 6, 8, 10, 12 }) do
+    local suffix, half = slots == 12 and "" or slots, math.pi / slots
+    local background = LoadTexture("Textures/WheelBackground" .. suffix .. ".tga")
+    local highlight = LoadTexture("Textures/WheelHighlight" .. suffix .. ".tga")
+    for slot = 1, slots do
+        local angle = (slot - 1) * 2 * half
+        local red, _, _, alpha = background(150, angle)
+        local seamRed = background(150, angle + half)
+        assert(alpha > 200 and red > seamRed + 10, slots .. "-slot wheel sector " .. slot .. " lacks a dark separator")
+        local _, _, _, highlightAlpha = highlight(150, angle)
+        if slot == 1 then
+            assert(highlightAlpha > 40, "Highlight does not cover the top wedge")
+        else
+            assert(highlightAlpha == 0, "Highlight overlaps wedge " .. slot)
+        end
     end
+    local _, _, _, hubAlpha = highlight(60, 0)
+    local _, _, _, outerAlpha = highlight(210, 0)
+    assert(hubAlpha == 0 and outerAlpha == 0, "Highlight covers the wheel hub or outer border")
 end
-local _, _, _, hubAlpha = highlight(60, 0)
-local _, _, _, outerAlpha = highlight(210, 0)
-assert(hubAlpha == 0 and outerAlpha == 0, "Highlight covers the wheel hub or outer border")
