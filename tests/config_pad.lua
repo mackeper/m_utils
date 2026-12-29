@@ -61,6 +61,7 @@ local action = New("Button", list, 400, 370, 40, 40)
 local capturing = false
 local toggled, steps, scrolled, selected = {}, 0, 0, header
 local addon = {
+    CreateButton = function(_, _, _, parent) return CreateFrame("Button", nil, parent) end,
     ConfigShortcut = { Capture = function() return capturing end },
     ToggleConfigFeature = function(_, name) toggled[#toggled + 1] = name end,
     StepConfigFeature = function(_, step) steps = steps + step end,

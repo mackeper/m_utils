@@ -147,7 +147,7 @@ function mod:Refresh()
             row.label:SetPoint("LEFT", 0, 0)
             row.label:SetWidth(row:GetWidth() - 110)
             row.label:SetJustifyH("LEFT")
-            row.remove = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+            row.remove = addon:CreateButton("danger", nil, row)
             row.remove:SetPoint("RIGHT", 0, 0)
             row.remove:SetSize(90, 26)
             row.remove:SetText("Remove")
@@ -189,7 +189,7 @@ end
 
 function mod:BuildConfigUI(parent, offset)
     self.rows = {}
-    self.removeAll = CreateFrame("Button", "m_utilsNavigateRemoveAll", parent, "UIPanelButtonTemplate")
+    self.removeAll = addon:CreateButton("danger", "m_utilsNavigateRemoveAll", parent)
     self.removeAll:SetPoint("TOPRIGHT", -24, offset)
     self.removeAll:SetSize(120, 28)
     self.removeAll:SetText("Remove all")

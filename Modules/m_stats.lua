@@ -439,7 +439,7 @@ function mod:BuildConfigUI(parent, offset)
         self.rowValues[i] = value
     end
 
-    local reset = CreateFrame("Button", "m_utilsStatsReset", parent, "UIPanelButtonTemplate")
+    local reset = addon:CreateButton("danger", "m_utilsStatsReset", parent)
     reset:SetSize(140, 28)
     reset:SetPoint("TOPLEFT", 18, resetY)
     reset:SetText("Reset stats")
@@ -450,13 +450,13 @@ function mod:BuildConfigUI(parent, offset)
     longTermLabel:SetWidth(width - 260)
     longTermLabel:SetText("Long-term snapshots (every 2 days; kept forever)")
 
-    local prev = CreateFrame("Button", "m_utilsStatsPrev", parent, "UIPanelButtonTemplate")
+    local prev = addon:CreateButton("action", "m_utilsStatsPrev", parent)
     prev:SetSize(64, 26)
     prev:SetPoint("TOPRIGHT", -92, longTermY + 4)
     prev:SetText("Prev")
     prev:SetScript("OnClick", function() self:ShiftSnapshot(-1) end)
 
-    local nextButton = CreateFrame("Button", "m_utilsStatsNext", parent, "UIPanelButtonTemplate")
+    local nextButton = addon:CreateButton("action", "m_utilsStatsNext", parent)
     nextButton:SetSize(64, 26)
     nextButton:SetPoint("TOPRIGHT", -18, longTermY + 4)
     nextButton:SetText("Next")

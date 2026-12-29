@@ -64,7 +64,7 @@ function mod:BuildMacroTransferUI(page, offset)
     panel:SetSize(width, height)
 
     local function Button(suffix, text, x, y, buttonWidth)
-        local button = CreateFrame("Button", "m_utilsMacroTransfer" .. suffix, panel, "UIPanelButtonTemplate")
+        local button = addon:CreateButton("primary", "m_utilsMacroTransfer" .. suffix, panel)
         button:SetPoint("TOPLEFT", x, y)
         button:SetSize(buttonWidth, 24)
         button:SetText(text)

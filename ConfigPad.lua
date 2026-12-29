@@ -216,7 +216,7 @@ function pad:OpenMenu(dropdown)
         count = count + 1
         local button = menu.buttons[count]
         if not button then
-            button = CreateFrame("Button", nil, menu.content, "UIPanelButtonTemplate")
+            button = addon:CreateButton("row", nil, menu.content)
             button:SetSize(300, 26)
             button:SetPoint("TOPLEFT", 3, -3 - (count - 1) * 30)
             menu.buttons[count] = button

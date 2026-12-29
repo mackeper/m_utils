@@ -189,7 +189,7 @@ function mod:BuildActivityHistoryConfigUI(parent)
     local details = CreateFrame("Frame", nil, parent)
     details:SetAllPoints()
     self.historyDetails, self.historyDetailRows = details, {}
-    local back = CreateFrame("Button", "m_utilsActivityHistoryBack", details, "UIPanelButtonTemplate")
+    local back = addon:CreateButton("action", "m_utilsActivityHistoryBack", details)
     back:SetPoint("TOPLEFT", 24, 0)
     back:SetSize(150, 26)
     back:SetText("Back to history")

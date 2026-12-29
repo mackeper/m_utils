@@ -92,7 +92,7 @@ function shortcut:Capture(button, down)
 end
 
 function shortcut:CreateButton(parent, width)
-    local button = CreateFrame("Button", "m_utilsConfigShortcut", parent, "UIPanelButtonTemplate")
+    local button = addon:CreateButton("action", "m_utilsConfigShortcut", parent)
     button:SetSize(width, 26)
     button.configNav, button.configHint, button.configClearHint = true, "Change", "Default"
     button.configClear = function()

@@ -649,7 +649,7 @@ function mod:RefreshPresetEditor(preserveEdit)
     for i, item in ipairs(entries) do
         local button = self.editorButtons[i]
         if not button then
-            button = CreateFrame("Button", nil, self.editorContent, "UIPanelButtonTemplate")
+            button = addon:CreateButton("choice", nil, self.editorContent)
             button:SetSize(buttonWidth, 34)
             button:SetPoint("TOPLEFT", ((i - 1) % 3) * (buttonWidth + 8), -math.floor((i - 1) / 3) * 40)
             if button.GetFontString then
@@ -1325,7 +1325,7 @@ end
 
 function mod:BuildConfigUI(parent, offset)
     self:InitPresets()
-    local open = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    local open = addon:CreateButton("action", nil, parent)
     open:SetSize(140, 32)
     open:SetPoint("TOPLEFT", 24, offset)
     open:SetText("Open Quick Chat")
@@ -1447,8 +1447,8 @@ function mod:BuildConfigUI(parent, offset)
     end)
     self.presetStatus = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     self.presetStatus:SetPoint("TOPLEFT", 24, offset - 430)
-    local function action(label, x, callback)
-        local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    local function action(look, label, x, callback)
+        local button = addon:CreateButton(look, nil, parent)
         button:SetSize(110, 28)
         button:SetPoint("TOPLEFT", x, offset - 392)
         button:SetText(label)
@@ -1462,23 +1462,23 @@ function mod:BuildConfigUI(parent, offset)
         end)
         return button
     end
-    self.savePresetButton = action("Save changes", 24, function()
+    self.savePresetButton = action("primary", "Save changes", 24, function()
         if self.editorGrid == "emotes" then
             return self:UpdateEmote(self.editIndex, self.presetEdit:GetText(), self.emoteTokenEdit:GetText())
         end
         return self:UpdatePreset(self.editIndex, self.presetEdit:GetText(), self.emoteTokenEdit:GetText())
     end)
-    self.addPresetButton = action("Add message", 144, function()
+    self.addPresetButton = action("action", "Add message", 144, function()
         if self.editorGrid == "emotes" then
             return self:AddEmote(self.presetEdit:GetText(), self.emoteTokenEdit:GetText())
         end
         return self:AddPreset(self.presetEdit:GetText(), self.emoteTokenEdit:GetText())
     end)
-    self.removePresetButton = action("Remove", 264, function()
+    self.removePresetButton = action("danger", "Remove", 264, function()
         if self.editorGrid == "emotes" then return self:RemoveEmote(self.editIndex) end
         return self:RemovePreset(self.editIndex)
     end)
-    self.resetQuickChatButton = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    self.resetQuickChatButton = addon:CreateButton("danger", nil, parent)
     self.resetQuickChatButton:SetSize(150, 28)
     self.resetQuickChatButton:SetPoint("TOPLEFT", 384, offset - 392)
     self.resetQuickChatButton:SetText("Reset both grids")

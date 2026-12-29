@@ -291,6 +291,7 @@ const apply = {
   justifyV: (r, v) => r.el.style.justifyContent = { TOP: 'flex-start', BOTTOM: 'flex-end' }[v] || 'center',
   wrap: (r, v) => { r.el.style.whiteSpace = v ? 'pre-wrap' : 'pre'; touch(); }, lines: r => { r.el.style.justifyContent = 'flex-start'; touch(); },
   texture: (r, v) => { r.el.style.backgroundImage = texture(v); r.el.style.backgroundSize = '100% 100%'; r.el.classList.add('icon'); },
+  shadow: (r, v) => { r.el.style.textShadow = v ? '' : 'none'; },
   fill: (r, v) => r.el.style.background = v,
   tint: (r, v) => { if (/WHITE8X8|^$/.test(r.p.texture || '')) r.el.style.background = v; else r.el.style.opacity = v.match(/([\d.]+)\)$/)[1]; },
   rotation: (r, v) => r.el.style.transform = `rotate(${v}rad)`,

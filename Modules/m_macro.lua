@@ -339,7 +339,7 @@ end
 
 function mod:BuildConfigUI(parent, offset)
     local page = parent
-    local openMacros = CreateFrame("Button", "m_utilsMacroOpenWoW", page, "UIPanelButtonTemplate")
+    local openMacros = addon:CreateButton("action", "m_utilsMacroOpenWoW", page)
     openMacros:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, offset)
     openMacros:SetSize(160, 24)
     openMacros:SetText("Open WoW macros")
@@ -386,8 +386,8 @@ function mod:BuildConfigUI(parent, offset)
         label:SetText(text)
         return label
     end
-    local function Button(name, text, x, y, width, callback)
-        local button = CreateFrame("Button", name, parent, "UIPanelButtonTemplate")
+    local function Button(name, text, x, y, width, callback, look)
+        local button = addon:CreateButton(look or "action", name, parent)
         button:SetPoint("TOPLEFT", x, y)
         button:SetSize(width, 24)
         button:SetText(text)
@@ -533,9 +533,9 @@ function mod:BuildConfigUI(parent, offset)
     end
     local addWidth = (inputWidth - 12) / 2
     Button("m_utilsMacroAddAccount", "Add to account", 28, fieldOffset - bodyHeight - 144,
-        addWidth, function() Add("account") end)
+        addWidth, function() Add("account") end, "primary")
     Button("m_utilsMacroAddCharacter", "Add to character", 40 + addWidth, fieldOffset - bodyHeight - 144,
-        addWidth, function() Add("character") end)
+        addWidth, function() Add("character") end, "primary")
     spell:SetText("")
     name:SetText("")
     body:SetText("")

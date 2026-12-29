@@ -354,18 +354,18 @@ end
 
 function mod:BuildActivityConfigUI(parent, offset)
     if type(self.db.autoStart) ~= "table" then self.db.autoStart = {} end
-    local start = CreateFrame("Button", "m_utilsActivityStart", parent, "UIPanelButtonTemplate")
+    local start = addon:CreateButton("primary", "m_utilsActivityStart", parent)
     start:SetPoint("TOPLEFT", 24, offset)
     start:SetSize(150, 28)
     start:SetText("Start session")
     start:SetScript("OnClick", function() self:StartActivitySession() end)
-    local finish = CreateFrame("Button", "m_utilsActivityEnd", parent, "UIPanelButtonTemplate")
+    local finish = addon:CreateButton("danger", "m_utilsActivityEnd", parent)
     finish:SetPoint("TOPLEFT", 182, offset)
     finish:SetSize(150, 28)
     finish:SetText("End session")
     finish:SetScript("OnClick", function() self:EndActivitySession() end)
     self.activityStartButton, self.activityEndButton = start, finish
-    local pause = CreateFrame("Button", "m_utilsActivityPause", parent, "UIPanelButtonTemplate")
+    local pause = addon:CreateButton("action", "m_utilsActivityPause", parent)
     pause:SetPoint("TOPLEFT", 24, offset - 40)
     pause:SetSize(150, 28)
     pause:SetScript("OnClick", function() self:ToggleActivityPause() end)

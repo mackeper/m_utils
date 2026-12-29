@@ -203,6 +203,7 @@ function Region:SetText(value)
 end
 function Region:SetFormattedText(...) self:SetText(string.format(...)) end
 function Region:GetText() return self.text or (self.kind == "EditBox" and "" or nil) end
+function Region:SetShadowColor(_, _, _, a) Set(self, "shadow", (a or 1) > 0) end
 function Region:SetJustifyH(value) Set(self, "justify", value) end
 function Region:SetJustifyV(value) Set(self, "justifyV", value) end
 function Region:SetWordWrap(value) Set(self, "wrap", value and true or false) end
@@ -295,7 +296,7 @@ for _, name in ipairs({ "SetMovable", "SetClampedToScreen", "SetHighlightTexture
     "SetBlendMode", "SetDrawLayer", "AddMaskTexture", "RemoveMaskTexture", "WrapScript", "EnableKeyboard", "EnableGamePadButton",
     "EnableGamePadStick", "SetPropagateKeyboardInput", "SetPassThroughButtons", "SetNonSpaceWrap", "SetShadowOffset",
     "SetSpacing", "SetTextInsets", "SetToplevel", "SetUserPlaced", "SetIgnoreParentAlpha",
-    "SetShadowColor", "SetStatusBarDesaturated", "SetStatusBarTexture", "SetType" }) do Region[name] = function() end end
+    "SetPushedTextOffset", "SetStatusBarDesaturated", "SetStatusBarTexture", "SetType" }) do Region[name] = function() end end
 
 function CreateFrame(kind, name, parent, template)
     local frame = New(kind, name, parent, template)

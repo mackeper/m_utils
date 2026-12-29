@@ -10,7 +10,7 @@ local function CreateLabel(button)
     return label
 end
 
--- LockHighlight and UnlockHighlight mark the open tab, as on any button.
+-- LockHighlight and UnlockHighlight mark the open or picked one, as on any button.
 local function PaintSelection(button, paint)
     local lock, unlock = button.LockHighlight, button.UnlockHighlight
     function button:LockHighlight() lock(self); paint(true) end
@@ -68,6 +68,62 @@ local function SetBox(frame)
         bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
         edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
     })
+end
+
+-- What a button does decides its look:
+--   primary  what the page is for, such as Save: gold
+--   action   anything else you can do: gray
+--   danger   removes or resets something: red edge
+--   choice   one of several, the picked one red like the selected feature
+--   slot     holds an icon, the picked one with a gold edge
+--   row      an entry in a list: no box, text on the left
+local LOOKS = {
+    primary = { fill = { 0.80, 0.58, 0.14 }, edge = { 1, 0.84, 0.42 }, text = { 0.10, 0.06, 0 } },
+    action = { fill = { 0.19, 0.23, 0.25 }, edge = { 0.52, 0.60, 0.63 }, text = { 1, 1, 1 } },
+    danger = { fill = { 0.17, 0.10, 0.10 }, edge = { 0.66, 0.25, 0.20 }, text = { 1, 0.62, 0.55 } },
+    choice = { fill = { 0.10, 0.13, 0.14 }, edge = { 0.26, 0.31, 0.33 }, text = { 0.80, 0.83, 0.84 },
+        pickedFill = { 0.45, 0.13, 0.07 }, pickedEdge = { 0.85, 0.50, 0.20 }, pickedText = PICKED },
+    slot = { fill = { 0.03, 0.04, 0.05 }, edge = { 0.38, 0.44, 0.46 }, text = { 1, 1, 1 },
+        pickedFill = { 0.30, 0.20, 0.03 }, pickedEdge = GOLD, pickedText = { 1, 1, 1 } },
+    row = { text = { 0.92, 0.93, 0.93 }, pickedText = PICKED },
+}
+
+function addon:CreateButton(look, name, parent)
+    local colors = LOOKS[look]
+    local button = CreateFrame("Button", name, parent, "BackdropTemplate")
+    local label = CreateLabel(button)
+    local hover = button:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetPoint("TOPLEFT", 3, -3)
+    hover:SetPoint("BOTTOMRIGHT", -3, 3)
+    hover:SetColorTexture(1, 1, 1, 0.12)
+    button:SetPushedTextOffset(1, -1)
+    button:SetScript("OnEnable", function() button:SetAlpha(1) end)
+    button:SetScript("OnDisable", function() button:SetAlpha(0.4) end)
+    local fill
+    if colors.fill then
+        SetBox(button)
+        label:SetPoint("CENTER")
+    else
+        label:SetPoint("LEFT", 10, 0)
+        label:SetPoint("RIGHT", -10, 0)
+        label:SetJustifyH("LEFT")
+        label:SetWordWrap(false)
+        fill = button:CreateTexture(nil, "BACKGROUND")
+        fill:SetAllPoints()
+        fill:SetColorTexture(0.55, 0.16, 0.08, 0.65)
+    end
+    if look == "primary" then label:SetShadowColor(0, 0, 0, 0) end -- dark text
+    local function Paint(on)
+        label:SetTextColor(unpack(on and colors.pickedText or colors.text))
+        if fill then
+            if on then fill:Show() else fill:Hide() end
+        else
+            button:SetBackdropColor(unpack(on and colors.pickedFill or colors.fill))
+            button:SetBackdropBorderColor(unpack(on and colors.pickedEdge or colors.edge))
+        end
+    end
+    if colors.pickedText then PaintSelection(button, Paint) else Paint(false) end
+    return button
 end
 
 local function CreateIcon(button, size)

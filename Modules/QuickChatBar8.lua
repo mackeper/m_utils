@@ -389,7 +389,7 @@ function mod:CreateBar8Settings(parent, offset)
     end
 
     for i = 1, maxSlots do
-        local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+        local button = addon:CreateButton("slot", nil, frame)
         button:SetSize(40, 40)
         button.configHint = "Choose an action"
         button.configNext = function() return frame.actions[1] end
@@ -487,7 +487,7 @@ function mod:CreateBar8Settings(parent, offset)
     frame.actionScroll:SetScrollChild(frame.actionContent)
     frame.actionEmpty = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     frame.actionEmpty:SetPoint("TOPLEFT", 366, -156)
-    frame.emptyButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    frame.emptyButton = addon:CreateButton("danger", nil, frame)
     frame.emptyButton:SetSize(150, 26)
     frame.emptyButton:SetPoint("TOPLEFT", 360, -364)
     frame.emptyButton:SetText("Empty this slot")

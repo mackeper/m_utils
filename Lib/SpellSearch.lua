@@ -120,7 +120,7 @@ function search.CreatePicker(parent, prefix, searchSpells, selectSpell)
         for i, spell in ipairs(results) do
             local row = rows[i]
             if not row then
-                row = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+                row = addon:CreateButton("row", nil, content)
                 row:SetSize(listWidth - 10, 28)
                 row:SetPoint("TOPLEFT", 0, -(i - 1) * 32)
                 row:SetScript("OnClick", function(button)
@@ -143,7 +143,7 @@ function search.CreatePicker(parent, prefix, searchSpells, selectSpell)
         status:SetText(#results > 0 and (#results .. " results. Each entry includes all ranks.")
             or "Search by name or spell ID. Results depend on available spell data.")
     end
-    local close = CreateFrame("Button", prefix .. "SearchClose", finder, "UIPanelButtonTemplate")
+    local close = addon:CreateButton("action", prefix .. "SearchClose", finder)
     close:SetPoint("BOTTOMRIGHT", -20, 14)
     close:SetSize(140, 28)
     close:SetText("Done")
