@@ -147,6 +147,7 @@ function mod:RefreshQuests(preserveSelection)
                 }
                 quest.progress, quest.ready = GetProgress(quest.id)
                 quest.distance = GetDistance(quest.id)
+                quest.partyHaving, quest.partyMembers = self:GetQuestPartyCount(quest.id)
                 quests[#quests + 1] = quest
             end
         end
@@ -249,6 +250,18 @@ function mod:ScrollQuestText(distance)
     scroll:SetVerticalScroll(math.max(0, math.min(maximum, scroll:GetVerticalScroll() + distance)))
 end
 
+-- Fills in the party's progress and fits the scrolled text to what is shown.
+function mod:RefreshQuestParty()
+    local quest = self.selected and self.quests[self.selected]
+    local party = quest and self:GetQuestPartyText(quest.id) or ""
+    self.questPartyText:SetText(party)
+    self.questText:SetPoint("TOPLEFT", party ~= "" and self.questPartyText or self.questObjectivesText,
+        "BOTTOMLEFT", 0, -14)
+    self.questScrollContent:SetSize(textWidth, math.max(self.questScroll:GetHeight(),
+        TextHeight(self.questObjectivesText) + 14 + TextHeight(self.questText)
+            + (party ~= "" and TextHeight(self.questPartyText) + 14 or 0)))
+end
+
 function mod:RefreshQuestDetails()
     local quest = self.selected and self.quests[self.selected]
     self.questTitle:SetText(quest and QuestTitle(quest) or "")
@@ -258,8 +271,7 @@ function mod:RefreshQuestDetails()
     local ok, text = false, nil
     if quest and type(GetQuestLogQuestText) == "function" then ok, text = pcall(GetQuestLogQuestText, quest.logIndex) end
     self.questText:SetText(ok and type(text) == "string" and text or quest and "Quest text unavailable." or "")
-    self.questScrollContent:SetSize(textWidth, math.max(self.questScroll:GetHeight(),
-        TextHeight(self.questObjectivesText) + 14 + TextHeight(self.questText)))
+    self:RefreshQuestParty()
     local questID = quest and quest.id
     if questID ~= self.shownQuestID then self.questScroll:SetVerticalScroll(0) end
     self.shownQuestID = questID
@@ -294,6 +306,7 @@ function mod:RefreshQuestList()
             -- Sorted by distance, a row shows that instead of its progress; green still means it can be handed in.
             local status = byDistance and (quest.distance and string.format("%d yd", math.floor(quest.distance + 0.5)) or "")
                 or quest.ready and "Ready" or ""
+            button.party:SetText(quest.partyHaving > 0 and quest.partyHaving .. "/" .. quest.partyMembers or "")
             button.status:SetText(quest.ready and status ~= "" and "|cff7fe07f" .. status .. "|r" or status)
             local showBar = not byDistance and not quest.ready
             if showBar then button.track:Show() else button.track:Hide() end
@@ -404,6 +417,12 @@ function mod:CreateQuestPane(frame)
     end)
     pane:SetScript("OnUpdate", function(_, elapsed)
         if self.questStick then self:ScrollQuestText(-self.questStick * 400 * elapsed) end
+        -- The client sends no event for every change in a party member's progress.
+        self.questPartyAge = (self.questPartyAge or 0) + elapsed
+        if self.questPartyAge >= 1 then
+            self.questPartyAge = 0
+            if IsInGroup() then self:RefreshQuestParty() end
+        end
     end)
     self.questPane = pane
 
@@ -450,7 +469,10 @@ function mod:CreateQuestPane(frame)
         button:SetSize(listWidth, rowHeight - 2)
         button:SetPoint("TOPLEFT", 0, y)
         local title = button.GetFontString and button:GetFontString()
-        if title then title:SetPoint("RIGHT", -barWidth - 20, 0) end
+        if title then title:SetPoint("RIGHT", -barWidth - 48, 0) end
+        button.party = Text(button, "GameFontHighlightSmall")
+        button.party:SetPoint("RIGHT", -barWidth - 18, 0)
+        button.party:SetTextColor(0.67, 0.67, 1)
         button.status = Text(button, "GameFontHighlightSmall")
         button.status:SetPoint("RIGHT", -10, 0)
         button.track = button:CreateTexture(nil, "ARTWORK")
@@ -487,7 +509,9 @@ function mod:CreateQuestPane(frame)
     self.questObjectivesText:SetPoint("TOPLEFT", 0, 0)
     self.questObjectivesText:SetWordWrap(true)
     self.questText = Text(content, "GameFontHighlightSmall", textWidth)
-    self.questText:SetPoint("TOPLEFT", self.questObjectivesText, "BOTTOMLEFT", 0, -14)
+    self.questPartyText = Text(content, "GameFontHighlightSmall", textWidth)
+    self.questPartyText:SetPoint("TOPLEFT", self.questObjectivesText, "BOTTOMLEFT", 0, -14)
+    self.questPartyText:SetWordWrap(true)
     self.questText:SetWordWrap(true)
     self.questText:SetTextColor(0.88, 0.82, 0.68)
 

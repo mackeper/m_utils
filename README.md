@@ -30,6 +30,7 @@ m_utils/
     QuickChatBar8.lua      <- secure Macro Wheel with its own actions
     QuickChatHints.lua     <- the controls shown in Quick Chat
     QuickChatQuests.lua    <- the Quests tab of Quick Chat
+    QuickChatQuestParty.lua <- party members' quests and progress
     QuickChatQuestMap.lua  <- its Show on map button
     m_macro.lua            <- account/character macro creation
     MacroBuilder.lua       <- gameplay command/condition building blocks
@@ -116,6 +117,9 @@ the choice is saved per character. LT/RT or Page Up/Page Down jump between group
 stick or mouse wheel scrolls the text. A, R3 or Enter sends the quest link. X sends the link with
 your progress, leaving out objectives that do not fit in one chat message. A mouse click selects
 a quest, and the two buttons send it.
+
+In a party, a number such as 2/3 on a row shows how many party members have the quest. The selected
+quest also lists each member and their progress. Party members do not need an addon.
 
 **Show on map** (View on a controller, or M) opens the quest in the game's own quest log, which
 moves the map to it, and selects it there: its marker and area are highlighted, replacing any

@@ -1136,6 +1136,11 @@ function mod:OnEnable()
     self:RegisterEvent("QUEST_LOG_UPDATE", function(self)
         if self.display:IsShown() and self.activeGrid == "quests" then self:RefreshQuests(true) end
     end)
+    for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "UNIT_QUEST_LOG_CHANGED" }) do
+        self:RegisterEvent(event, function(self)
+            if self.display:IsShown() and self.activeGrid == "quests" then self:RefreshQuests(true) end
+        end)
+    end
     self:RegisterEvent("QUEST_DATA_LOAD_RESULT", function(self, _, questID, success)
         if self.questDataRequests and self.questDataRequests[questID] == "pending" then
             self.questDataRequests[questID] = success and "loaded" or "failed"

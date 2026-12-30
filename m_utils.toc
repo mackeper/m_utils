@@ -38,5 +38,6 @@ Modules/m_gamepad.lua
 Modules/QuickChatBar8.lua
 Modules/QuickChatHints.lua
 Modules/QuickChatQuests.lua
+Modules/QuickChatQuestParty.lua
 Modules/QuickChatQuestMap.lua
 Modules/m_taint.lua

@@ -1686,6 +1686,51 @@ local function RunQuestList()
         assert(not message:sub(#links[303] + 1):find("|", 1, true), "Escape codes were sent to chat")
         assert(#performed == 0)
 
+        -- Party members: who has the quest, and their progress from the client's tooltip data.
+        local party = { UnitExists = UnitExists, UnitName = UnitName, UnitGUID = UnitGUID, Enum = Enum,
+            C_TooltipInfo = C_TooltipInfo }
+        local partyOk, partyError = pcall(function()
+            assert(mod:GetQuestPartyText(303) == "", "A party was shown while solo")
+            local units = { party1 = "Anna", party2 = "Bo", party3 = "Cid" }
+            UnitExists = function(unit) return units[unit] ~= nil end
+            UnitName = function(unit) return units[unit] end
+            UnitGUID = function(unit) return "guid-" .. unit end
+            Enum = { TooltipDataLineType = { QuestPlayer = 1, QuestObjective = 2 } }
+            local lines = {
+                { type = 1, guid = "guid-party1", leftText = "Anna" },
+                { type = 2, leftText = " - Fins: 3/8", numFulfilled = 3, numRequired = 8 },
+                { type = 2, leftText = "Boat: 1/1", numFulfilled = 1, numRequired = 1 },
+            }
+            C_TooltipInfo = { GetQuestPartyProgress = function(id) return id == 303 and { lines = lines } or nil end }
+            C_QuestLog.IsUnitOnQuest = function(unit, id) return id == 303 and unit ~= "party3" end
+            OpenQuests()
+            mod:SetQuestSort("Zone")
+            local row
+            for _, button in ipairs(mod.questButtons) do
+                local quest = button.questIndex and mod.quests[button.questIndex]
+                if quest and quest.id == 303 then row = button
+                elseif quest then assert(button.party:GetText() == "", "A quest nobody shares shows a count") end
+            end
+            assert(row.party:GetText() == "2/3", row.party:GetText())
+            row.scripts.OnClick(row)
+            local expected = "|cffffd100Party|r\nAnna\n    Fins: 3/8\n    |cff7fe07fBoat: 1/1|r\nBo: Has this quest"
+                .. "\nCid: |cff909090Does not have this quest|r"
+            assert(mod.questPartyText:GetText() == expected, mod.questPartyText:GetText())
+            lines[2].leftText = "Fins: 4/8"
+            mod.questPane.scripts.OnUpdate(mod.questPane, 1)
+            assert(mod.questPartyText:GetText():find("Fins: 4/8", 1, true), "Party progress did not update while open")
+            units.party2, units.party3 = nil, nil
+            mod._eventFrame.scripts.OnEvent(mod._eventFrame, "GROUP_ROSTER_UPDATE")
+            assert(row.party:GetText() == "1/1" and not mod.questPartyText:GetText():find("Bo:", 1, true))
+            C_TooltipInfo.GetQuestPartyProgress = function() error("unavailable") end
+            mod:RefreshQuestParty()
+            assert(mod.questPartyText:GetText():find("Anna: Has this quest", 1, true))
+            mod.display:Hide()
+        end)
+        for _, name in ipairs({ "UnitExists", "UnitName", "UnitGUID", "Enum", "C_TooltipInfo" }) do _G[name] = party[name] end
+        C_QuestLog.IsUnitOnQuest = nil
+        assert(partyOk, partyError)
+
         -- Long lists scroll with the selection and with the mouse wheel.
         entries = {}
         for i = 1, 20 do entries[i] = { questID = 1000 + i, title = string.format("Quest %02d", i) } end
