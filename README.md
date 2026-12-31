@@ -214,15 +214,18 @@ containers you got any other way are left alone.
 
 ### m_auction
 
-Enabled by default. Meant to make Blizzard's auction house work with a controller; so far it only records what the
-controller cursor does there. It never buys or posts anything. The log is saved with the character's settings.
+Enabled by default. Opening the **Sell** tab of the auction house shows a list of everything in your bags that you can
+sell, beside Blizzard's window. Each item shows its minimum buyout and vendor price, both for one.
 
-| Command | Action |
-| --- | --- |
-| `/ahpad` | Record the cursor |
-| `/ahpad focus` | Try to move the cursor to the auction house, and record the result |
-| `/ahpad sell` | Put the first sellable bag item in the sell form, without posting it |
-| `/ahpad clear` | Empty the log |
+Choose an item to put it in Blizzard's sell form: all you have of it, or one piece of gear, at the minimum buyout.
+**Create Auction** posts it. With a controller the cursor goes to that button, and to the next item after posting.
+
+- **No auctions**: nobody sells the item. The form keeps Blizzard's own starting price.
+- **Not sure**: only other versions of the gear are for sale, or the game did not answer. The price stays empty until
+  you pick one of the auctions beside the form or type it.
+- **Orange vendor price**: a vendor pays more than the auction house does after its 5% cut.
+
+Buying uses Blizzard's own window and dialogs. The module never posts or buys by itself.
 
 ### m_map_icon
 

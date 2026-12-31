@@ -3,143 +3,382 @@ if not addon then return end
 
 local mod = addon:RegisterModule({
     name = "m_auction",
-    description = "Controller support for the auction house. So far it only records what the controller cursor does there.",
+    description = "Lists what you can sell beside the auction house's Sell tab, with the minimum buyout and vendor price of each.",
     defaultEnabled = true,
 })
 
--- Temporary: records why Blizzard's controller cursor does not reach the auction house. Every line goes to
--- db.padLog, so nothing has to be copied from chat. Remove it with /ahpad once the real controller support is in.
-local MAX_LINES = 60
--- A command typed in chat moves the cursor to the chat box. Its checks wait until the box is closed.
-local COMMAND_DELAY = 1.5
-local USAGE = "/ahpad records the cursor, /ahpad focus tries to move it here, /ahpad sell loads an item, /ahpad clear empties the log."
+mod.configHelp = "Open the Sell tab and choose an item from the list. It goes into Blizzard's sell form with all you have of it "
+    .. "(gear one at a time) at the current minimum buyout, and Create Auction posts it. An orange vendor price means that a "
+    .. "vendor pays more than the auction house would after its 5% cut."
 
-local function Read(fn, ...)
-    local ok, value = pcall(fn, ...)
-    if not ok then return "error" end
-    if issecretvalue and issecretvalue(value) then return "secret" end
-    return value
+local WIDTH, ROW_HEIGHT = 330, 52
+local MAX_KEYS = 100     -- the most items one price request may ask for
+local PRICE_WAIT = 10    -- seconds before an unanswered price request is given up
+local CUT = 0.05
+local UNKNOWN = "unknown"
+local BROWSE_EVENTS = { "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "AUCTION_HOUSE_BROWSE_FAILURE" }
+
+local function Money(copper) return C_CurrencyInfo.GetCoinTextureString(copper) end
+
+local function KeyText(key)
+    return table.concat({ key.itemID, key.itemLevel or 0, key.itemSuffix or 0, key.battlePetSpeciesID or 0 }, ":")
 end
 
-local function FrameName(frame)
-    if type(frame) ~= "table" then return "none" end
-    local name = frame.GetDebugName and Read(frame.GetDebugName, frame) or frame.GetName and Read(frame.GetName, frame)
-    return type(name) == "string" and name ~= "" and name:sub(1, 90) or "unnamed"
+local function Selling(window)
+    return window and window:IsShown() and window:IsListingAuctions()
 end
 
-local function Window()
-    local window = _G.AuctionHouseFrame
-    return window and window:IsShown() and window or nil
-end
+-- Items -------------------------------------------------------------------------------------------------------------
 
-local function FrameManager()
-    return GamepadMode and GamepadMode.FrameControlsManager
-end
-
-local function CursorState()
-    local nav, manager, window = SmartNavigation, FrameManager(), Window()
-    local shown = {}
-    for _, frame in ipairs(manager and manager.shownFrames or {}) do shown[#shown + 1] = FrameName(frame) end
-    local info = nav and nav.activeInfo
-    local group = info and nav.GetActiveGroup and Read(nav.GetActiveGroup, nav, info)
-    local values = {
-        "window=" .. tostring(window ~= nil),
-        "padUI=" .. tostring(InputUtil and InputUtil.IsGamepadUIEnabled and Read(InputUtil.IsGamepadUIEnabled)),
-        "combat=" .. tostring(InCombatLockdown()),
-        "uiFocused=" .. tostring(manager and manager.isUIFocused),
-        "focused=" .. FrameName(manager and manager.focusedFrame),
-        "listed=[" .. table.concat(shown, ", ") .. "]",
-        "navOn=" .. tostring(nav and nav.enabled) .. "/" .. tostring(nav and nav.bindingActive),
-        "navFrame=" .. FrameName(info and info.frame),
-        "button=" .. FrameName(nav and nav.currentButton),
-        "buttons=" .. tostring(type(group) == "table" and group.buttons and #group.buttons or 0),
-        "hidden=" .. tostring(nav and nav.IsCursorHidden and Read(nav.IsCursorHidden, nav)),
-        "ignored=" .. tostring(window and SmartNavigation_IsFrameIgnored and Read(SmartNavigation_IsFrameIgnored, window)),
-    }
-    return table.concat(values, " ")
-end
-
-function mod:Record(label, text)
-    local log = self.db.padLog
-    if type(log) ~= "table" then
-        log = {}
-        self.db.padLog = log
-    end
-    log[#log + 1] = date("%H:%M:%S") .. " " .. label .. ": " .. text
-    while #log > MAX_LINES do table.remove(log, 1) end
-end
-
--- Runs later, and only if the module is still on and the auction house is still open.
-function mod:Later(seconds, fn)
-    C_Timer.After(seconds, function()
-        if self.enabled and Window() then fn() end
-    end)
-end
-
--- Both calls are the ones Blizzard opened to addons outside combat. A window already on the list ignores FrameShown,
--- so it is taken off first.
-function mod:FocusWindow()
-    local manager = FrameManager()
-    if not manager or InCombatLockdown() then return false end
-    manager:FrameHidden(Window())
-    manager:FrameShown(Window())
-    return true
-end
-
--- Puts the first sellable bag item in Blizzard's sell form. Nothing is posted.
-function mod:LoadFirstItem()
-    if InCombatLockdown() then return end
+-- One entry per item. Stacks of the same commodity are sold together, so they share an entry.
+function mod:FindItems()
+    local items, byKey = {}, {}
+    self.incomplete = false
     for bag = 0, NUM_BAG_SLOTS or 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local location = ItemLocation:CreateFromBagAndSlot(bag, slot)
             if C_Item.DoesItemExist(location) and C_AuctionHouse.IsSellItemValid(location, false) then
-                Window():SetPostItem(location)
-                return bag, slot
+                local status = C_AuctionHouse.GetItemCommodityStatus(location)
+                local itemKey = status ~= Enum.ItemCommodityStatus.Unknown and C_AuctionHouse.GetItemKeyFromItem(location)
+                if itemKey then
+                    local commodity = status == Enum.ItemCommodityStatus.Commodity
+                    local key = commodity and tostring(itemKey.itemID) or KeyText(itemKey)
+                    local item = byKey[key]
+                    if not item then
+                        item = { key = key, itemKey = itemKey, id = itemKey.itemID, commodity = commodity, count = 0,
+                            location = location, bag = bag, slot = slot,
+                            name = C_Item.GetItemName(location) or "", quality = C_Item.GetItemQuality(location) or 1,
+                            icon = C_Item.GetItemIcon(location),
+                            vendor = select(11, C_Item.GetItemInfo(C_Item.GetItemLink(location))) }
+                        if not item.vendor then self.incomplete = true end
+                        byKey[key] = item
+                        items[#items + 1] = item
+                    end
+                    item.count = item.count + C_Item.GetStackCount(location)
+                else
+                    self.incomplete = true -- listed once GET_ITEM_INFO_RECEIVED arrives
+                    C_Item.RequestLoadItemData(location)
+                end
             end
+        end
+    end
+    table.sort(items, function(a, b)
+        if a.name ~= b.name then return a.name < b.name end
+        return a.key < b.key
+    end)
+    return items
+end
+
+-- Prices ------------------------------------------------------------------------------------------------------------
+-- self.prices[key] is the minimum buyout for one, false when nobody sells the item, UNKNOWN when that could not be
+-- settled, and nil while it is still being asked for.
+
+-- The answer to a price request looks like the answer to a search, so Blizzard's results list must not hear it.
+function mod:MuteBrowseList(muted)
+    local list = self.window.BrowseResultsFrame
+    for _, event in ipairs(BROWSE_EVENTS) do
+        if muted then list:UnregisterEvent(event) else list:RegisterEvent(event) end
+    end
+end
+
+function mod:RequestPrices()
+    if self.pending or not self.picker or not self.picker:IsShown() then return end
+    if not C_AuctionHouse.IsThrottledMessageSystemReady() then return end -- asked again when the game is ready
+    local asked, keys = {}, {}
+    for _, item in ipairs(self.items) do
+        if self.prices[item.key] == nil and #keys < MAX_KEYS then
+            asked[#asked + 1], keys[#keys + 1] = item, item.itemKey
+        end
+    end
+    if #keys == 0 then return end
+    -- A long search loads as you scroll, and the game forgets the rest of it now. It is repeated on the Buy tab.
+    if #(self.window.BrowseResultsFrame.browseResults or {}) > 0 and not C_AuctionHouse.HasFullBrowseResults() then
+        self.repeatSearch = true
+    end
+    self.pending = asked
+    self:MuteBrowseList(true)
+    C_AuctionHouse.SearchForItemKeys(keys, { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } })
+    C_Timer.After(PRICE_WAIT, function()
+        if self.pending == asked then self:FinishRequest(true) end
+    end)
+end
+
+function mod:FinishRequest(failed)
+    local asked = self.pending
+    self.pending = nil
+    -- Not right away: Blizzard's list would still hear the event that is being handled now.
+    C_Timer.After(0, function()
+        if not self.pending then self:MuteBrowseList(false) end
+    end)
+    if failed then
+        for _, item in ipairs(asked) do self.prices[item.key] = UNKNOWN end
+    end
+    self:Draw()
+    self:RequestPrices()
+end
+
+function mod:OnBrowseResults()
+    if not self.pending then return end
+    local wanted, exact, byID = {}, {}, {}
+    for _, item in ipairs(self.pending) do wanted[item.id] = true end
+    for _, result in ipairs(C_AuctionHouse.GetBrowseResults()) do
+        local id = result.itemKey.itemID
+        if not wanted[id] then return end -- the answer to another addon's search
+        exact[KeyText(result.itemKey)] = result.minPrice
+        byID[id] = math.min(byID[id] or math.huge, result.minPrice)
+    end
+    local complete = C_AuctionHouse.HasFullBrowseResults()
+    for _, item in ipairs(self.pending) do
+        local price = exact[item.key]
+        if item.commodity then price = byID[item.id] end
+        if not price or price <= 0 then
+            -- Other versions of the same gear are for sale, or only part of the answer arrived.
+            price = (byID[item.id] or not complete) and UNKNOWN or false
+        end
+        self.prices[item.key] = price
+    end
+    self:FinishRequest()
+end
+
+-- Blizzard's form looks up the chosen commodity too, and that price is the newest.
+function mod:OnCommodityResults(id)
+    if not self.items then return end
+    local first = C_AuctionHouse.GetCommoditySearchResultInfo(id, 1)
+    for _, item in ipairs(self.items) do
+        if item.commodity and item.id == id and self.prices[item.key] ~= nil then
+            self.prices[item.key] = first and first.unitPrice or false
+            local input = self.window.CommoditiesSellFrame.PriceInput
+            -- A price you typed yourself stays.
+            if first and self.chosen == item.key and self.filled and input:GetAmount() == self.filled then
+                self.filled = first.unitPrice
+                input:SetAmount(first.unitPrice)
+            end
+        end
+    end
+    self:Draw()
+end
+
+-- Cursor ------------------------------------------------------------------------------------------------------------
+
+-- Blizzard allows these calls outside combat only. The cursor knows just the buttons that existed when the window
+-- opened, so it has to look again first.
+function mod:MoveCursor(button)
+    if not button or not SmartNavigation or InCombatLockdown() then return end
+    if not (InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled()) then return end
+    SmartNavigation:RefreshButtonGroups(self.window)
+    SmartNavigation:SetTargetButtonForFrame(self.window, button)
+end
+
+function mod:GoToRow(index)
+    index = math.min(index, #self.items)
+    if index < 1 then return end
+    local scroll = self.picker.scroll
+    local top, height = (index - 1) * ROW_HEIGHT, scroll:GetHeight()
+    local offset = scroll:GetVerticalScroll()
+    if top < offset then
+        scroll:SetVerticalScroll(top)
+    elseif top + ROW_HEIGHT > offset + height then
+        scroll:SetVerticalScroll(top + ROW_HEIGHT - height)
+    end
+    self:MoveCursor(self.picker.rows[index])
+end
+
+-- Selling -----------------------------------------------------------------------------------------------------------
+
+-- Puts the item in Blizzard's form. Posting is left to its Create Auction button.
+function mod:Choose(index)
+    local item, window = self.items[index], self.window
+    if not item then return end
+    local price = self.prices[item.key]
+    if price == nil then
+        UIErrorsFrame:AddMessage("The price is still loading.", 1, 0.1, 0.1)
+        return
+    end
+    if not C_Item.DoesItemExist(item.location) or C_Item.GetItemID(item.location) ~= item.id then return self:Refresh() end
+    window:SetPostItem(item.location)
+    local form = item.commodity and window.CommoditiesSellFrame or window.ItemSellFrame
+    if not form:GetItem() then return end -- refused, for example while several items are still being posted
+    if item.commodity then form:SetToMaxQuantity() end
+    -- Blizzard starts at 1.5 times the vendor price, which can be far too cheap. It stays only when nobody sells the
+    -- item. When the price is unknown the field is emptied, so nothing can be posted until you fill it in.
+    self.chosen, self.chosenIndex, self.filled = item.key, index, nil
+    if price then
+        self.filled = price == UNKNOWN and 0 or price
+        form.PriceInput:SetAmount(self.filled)
+        form:UpdatePostState()
+    end
+    self:Draw()
+    self:MoveCursor(form.PostButton)
+end
+
+function mod:OnPosted()
+    if not self.chosen then return end
+    -- The item needs a moment to leave the bags.
+    C_Timer.After(0.3, function()
+        if not self.chosen or not Selling(self.window) then return end
+        self.chosen, self.filled = nil, nil
+        self:Refresh()
+        self:GoToRow(self.chosenIndex)
+    end)
+end
+
+-- Window ------------------------------------------------------------------------------------------------------------
+
+function mod:CreateRow(index)
+    local row = CreateFrame("Button", nil, self.picker.content)
+    row:SetSize(WIDTH - 46, ROW_HEIGHT)
+    row:SetPoint("TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
+    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    row.selected = row:CreateTexture(nil, "BACKGROUND")
+    row.selected:SetAllPoints()
+    row.selected:SetColorTexture(1, 0.82, 0, 0.2)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(32, 32)
+    row.icon:SetPoint("LEFT", 6, 0)
+    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    row.name:SetPoint("TOPLEFT", 46, -5)
+    row.name:SetPoint("RIGHT", -6, 0)
+    row.name:SetJustifyH("LEFT")
+    row.name:SetWordWrap(false)
+    for i, field in ipairs({ "min", "vendor" }) do
+        local y = -7 - i * 14
+        local label = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        label:SetPoint("TOPLEFT", 46, y)
+        label:SetText(i == 1 and "Min buyout, each" or "Vendor, each")
+        row[field] = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row[field]:SetPoint("TOPRIGHT", -6, y)
+    end
+    row:SetScript("OnClick", function() self:Choose(index) end)
+    row:SetScript("OnEnter", function()
+        local item = self.items[index]
+        if not item then return end
+        GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+        GameTooltip:SetBagItem(item.bag, item.slot)
+        if row.vendorBetter then GameTooltip:AddLine("A vendor pays more than the auction house after its 5% cut.", 1, 0.6, 0.3, true) end
+        if self.prices[item.key] == UNKNOWN then
+            GameTooltip:AddLine("No sure price. Pick one from the auctions beside the form, or type it.", 1, 0.82, 0, true)
+        end
+        GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    self.picker.rows[index] = row
+    return row
+end
+
+function mod:CreatePicker()
+    local window = AuctionHouseFrame
+    self.window = window
+    -- A child of Blizzard's window, so the controller cursor moves between the two by itself.
+    local picker = CreateFrame("Frame", "m_utilsAuctionSell", window, "DefaultPanelTemplate")
+    picker:SetSize(WIDTH, 538)
+    picker:SetPoint("TOPLEFT", window, "TOPRIGHT", 4, 0)
+    picker:SetFrameStrata("HIGH") -- above open bags
+    picker:EnableMouse(true)
+    if picker.SetTitle then picker:SetTitle("Items to sell") end
+    picker.scroll = CreateFrame("ScrollFrame", nil, picker, "UIPanelScrollFrameTemplate")
+    picker.scroll:SetPoint("TOPLEFT", 12, -28)
+    picker.scroll:SetSize(WIDTH - 46, 500)
+    picker.content = CreateFrame("Frame", nil, picker.scroll)
+    picker.content:SetSize(WIDTH - 46, 1)
+    picker.scroll:SetScrollChild(picker.content)
+    -- The list scrolls with the cursor, so the cursor should not stop at the scroll bar.
+    if picker.scroll.ScrollBar and SmartNavigation_MarkFrameIgnored and not InCombatLockdown() then
+        SmartNavigation_MarkFrameIgnored(picker.scroll.ScrollBar)
+    end
+    picker.empty = picker:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    picker.empty:SetPoint("TOP", 0, -60)
+    picker.empty:SetText("Nothing in your bags to sell")
+    picker.rows = {}
+    picker:Hide()
+    self.picker = self:TrackFrame(picker)
+    hooksecurefunc(window, "SetDisplayMode", function() self:UpdateShown() end)
+    window:HookScript("OnHide", function() self:Close() end)
+end
+
+function mod:Draw()
+    local picker = self.picker
+    for index, item in ipairs(self.items) do
+        local row = picker.rows[index] or self:CreateRow(index)
+        local price = self.prices[item.key]
+        local color = ITEM_QUALITY_COLORS[item.quality]
+        row.icon:SetTexture(item.icon)
+        row.name:SetText(item.count > 1 and item.name .. " x" .. item.count or item.name)
+        row.name:SetTextColor(color.r, color.g, color.b)
+        row.min:SetText(price == nil and "Loading..." or price == false and "No auctions" or price == UNKNOWN and "Not sure" or Money(price))
+        row.vendorBetter = type(price) == "number" and (item.vendor or 0) > price * (1 - CUT)
+        row.vendor:SetText((item.vendor or 0) > 0 and Money(item.vendor) or "-")
+        if row.vendorBetter then row.vendor:SetTextColor(1, 0.6, 0.3) else row.vendor:SetTextColor(1, 1, 1) end
+        if item.key == self.chosen then row.selected:Show() else row.selected:Hide() end
+        row:Show()
+    end
+    for index = #self.items + 1, #picker.rows do picker.rows[index]:Hide() end
+    picker.content:SetHeight(math.max(1, #self.items * ROW_HEIGHT))
+    if #self.items == 0 then picker.empty:Show() else picker.empty:Hide() end
+end
+
+function mod:Refresh()
+    if not self.picker or not self.picker:IsShown() then return end
+    self.items = self:FindItems()
+    self:Draw()
+    self:RequestPrices()
+end
+
+function mod:UpdateShown()
+    if not self.enabled or not self.picker then return end
+    local selling = Selling(self.window)
+    if selling and not self.picker:IsShown() then
+        self.prices, self.chosen, self.filled = {}, nil, nil
+        self.picker:Show()
+        self:Refresh()
+        -- Later, because an item can be on its way into the form (a right-click in the bags).
+        C_Timer.After(0, function()
+            local window = self.window
+            if self.picker:IsShown() and not window.ItemSellFrame:GetItem() and not window.CommoditiesSellFrame:GetItem() then
+                self:GoToRow(1)
+            end
+        end)
+    elseif not selling then
+        self.picker:Hide()
+        if self.repeatSearch and self.window:IsShown() and self.window:GetDisplayMode() == AuctionHouseFrameDisplayMode.Buy then
+            self.repeatSearch = nil
+            local search = self.window.activeSearches[self.window:GetBrowseSearchContext()]
+            if search and search[2] then self.window:SendBrowseQueryInternal((unpack or table.unpack)(search)) end
         end
     end
 end
 
+function mod:Close()
+    if not self.picker then return end
+    self.picker:Hide()
+    self.pending, self.chosen, self.filled, self.repeatSearch = nil, nil, nil, nil
+    self:MuteBrowseList(false)
+end
+
 function mod:OnEnable()
-    self:RegisterEvent("AUCTION_HOUSE_SHOW", function(self)
-        local loaded = C_AddOns and C_AddOns.IsAddOnLoaded
-        self:Record("open", "Baganator=" .. tostring(loaded and loaded("Baganator")))
-        for _, seconds in ipairs({ 0, 0.5, 2 }) do
-            self:Later(seconds, function() self:Record("open+" .. seconds, CursorState()) end)
-        end
-    end)
-
-    local function Blocked(self, event, name, action)
-        if Window() then self:Record(event, tostring(name) .. " " .. tostring(action)) end
-    end
-    self:RegisterEvent("ADDON_ACTION_BLOCKED", Blocked)
-    self:RegisterEvent("ADDON_ACTION_FORBIDDEN", Blocked)
-    self:RegisterEvent("AUCTION_HOUSE_AUCTION_CREATED", function(self) self:Record("posted", "ok") end)
-
-    self:RegisterSlashCommand("ahpad", function(self, msg)
-        msg = (msg or ""):lower():match("^%s*(.-)%s*$")
-        if msg == "clear" then
-            self.db.padLog = nil
-            return self:Print("Log cleared.")
-        elseif msg ~= "" and msg ~= "focus" and msg ~= "sell" then
-            return self:Print(USAGE)
-        elseif not Window() then
-            return self:Print("Open the auction house first.")
-        end
-        self:Print("Close the chat box. Checking in a moment...")
-        self:Later(COMMAND_DELAY, function()
-            self:Record("before " .. msg, CursorState())
-            if msg == "focus" then
-                if not self:FocusWindow() then return self:Print("Not possible in combat or without the controller UI.") end
-            elseif msg == "sell" then
-                local bag, slot = self:LoadFirstItem()
-                if not bag then return self:Print("Found nothing to sell in your bags, or you are in combat.") end
-                self:Record("sell", "bag " .. bag .. " slot " .. slot)
-            end
-            self:Later(0.5, function()
-                self:Record("after " .. msg, CursorState())
-                self:Print("Recorded. Cursor is on: " .. FrameName(SmartNavigation and SmartNavigation.currentButton))
-            end)
+    self.db.padLog = nil -- left by the removed /ahpad check
+    local function Open()
+        -- Blizzard loads its window on demand, and may do so after this event.
+        C_Timer.After(0, function()
+            if not self.enabled or not AuctionHouseFrame then return end
+            if not self.picker then self:CreatePicker() end
+            self:UpdateShown()
         end)
+    end
+    self:RegisterEvent("AUCTION_HOUSE_SHOW", Open)
+    self:RegisterEvent("BAG_UPDATE_DELAYED", self.Refresh)
+    self:RegisterEvent("GET_ITEM_INFO_RECEIVED", function()
+        if self.incomplete then self:Refresh() end
     end)
+    self:RegisterEvent("AUCTION_HOUSE_THROTTLED_SYSTEM_READY", self.RequestPrices)
+    self:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", self.OnBrowseResults)
+    self:RegisterEvent("AUCTION_HOUSE_BROWSE_FAILURE", function() if self.pending then self:FinishRequest(true) end end)
+    self:RegisterEvent("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, _, id)
+        if self.picker and self.picker:IsShown() then self:OnCommodityResults(id) end
+    end)
+    self:RegisterEvent("AUCTION_HOUSE_AUCTION_CREATED", self.OnPosted)
+    if AuctionHouseFrame and AuctionHouseFrame:IsShown() then Open() end
+end
+
+function mod:OnDisable()
+    self:Close()
 end
