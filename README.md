@@ -28,7 +28,7 @@ m_utils/
     WaypointBeam.lua       <- follows a waypoint and draws its beam
     m_supplies.lua         <- automatic vendor purchases and low-item warnings
     SuppliesOpener.lua     <- opens looted containers
-    m_addon_extender.lua   <- opt-in extensions for installed addons
+    m_addon_extender.lua   <- extensions and fixes for installed addons
     m_gamepad.lua          <- Quick Chat and gamepad, mouse, and keyboard wheels
     QuickChatBar8.lua      <- secure Macro Wheel with its own actions
     WheelStatus.lua        <- cooldowns, counts and gray icons on the open wheel
@@ -169,6 +169,10 @@ A swap action opens a 10-second invite window.
 Any group invite in that window may be accepted, including unrelated invites.
 The extension does not leave the accepted group. The invite popup may stay open after joining.
 No LayerSwap patch is required. See [setup and verification](docs/layerswap-autoaccept.md).
+
+At login and `/reload` it also turns off a stick setting (`GamePadStickAxisButtons`) that Forever Controller Tweaks can leave
+on when you switch characters. Left on, Blizzard's own spell wheels close as soon as you tilt the stick. Characters
+with one of that addon's rings or Healer mode on a button keep the setting.
 
 ### m_navigate
 

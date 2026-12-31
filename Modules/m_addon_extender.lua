@@ -83,6 +83,49 @@ function mod:OnLayerSwapJoined()
     self.layerSwapAcceptUntil = nil
 end
 
+local stickCVar = "GamePadStickAxisButtons"
+
+-- Whether Forever Controller Tweaks needs stick keys here: a ring or Healer mode on a button of the profile in use.
+local function NeedsStickKeys()
+    local tweaks = _G.ForeverControllerTweaks
+    if not tweaks or not tweaks.Rings then return false end
+    local ok, needed = pcall(function()
+        local char = tweaks.Face.CharDB()
+        local profile = tweaks.Profile.CurrentId()
+        local found = false
+        tweaks.Cells.EachCell(char and char.cells and profile and char.cells[profile], function(_, _, entry)
+            found = found or entry.healer or entry.id:find("^ring:%d+$") ~= nil
+        end)
+        return found
+    end)
+    -- Leave the setting alone when that addon has changed and cannot be read.
+    return not ok or needed
+end
+
+-- Forever Controller Tweaks turns stick keys on with a temporary value, which outlives a character switch. Blizzard's
+-- spell wheels then close as soon as the stick is tilted, on characters where that addon never turns it off.
+function mod:CleanStickKeys()
+    -- Changing the setting drops that addon's controller layout, which it cannot apply again in combat.
+    if not self.stickCleanupPending or not self.enabled or InCombatLockdown() then return end
+    self.stickCleanupPending = nil
+    if not C_CVar or not C_CVar.RemoveTempCVar or C_CVar.GetCVar(stickCVar) ~= "1" or NeedsStickKeys() then return end
+    if not pcall(C_CVar.RemoveTempCVar, stickCVar) then return end
+    local saved = C_CVar.GetCVar(stickCVar)
+    -- Still on means the player or another addon saved it that way.
+    if saved == nil or saved == "1" then return end
+    -- The controller only notices a real write, so change the setting and put the saved value back.
+    pcall(C_CVar.SetCVar, stickCVar, "1")
+    pcall(C_CVar.SetCVar, stickCVar, saved)
+    self:Print("Turned off a stick setting left on by another character, so Blizzard's spell wheels work.")
+end
+
+function mod:OnEnteringWorld(_, initialLogin, reloading)
+    if not initialLogin and not reloading then return end
+    self.stickCleanupPending = true
+    -- Forever Controller Tweaks finds its character and profile during this event.
+    C_Timer.After(0, function() self:CleanStickKeys() end)
+end
+
 function mod:OnEnable()
     self.active = true
     self.layerSwapHookFrame = self.layerSwapHookFrame or CreateFrame("Frame")
@@ -91,6 +134,8 @@ function mod:OnEnable()
     self:RegisterEvent("PARTY_INVITE_CANCEL", self.CancelLayerSwapAccept)
     self:RegisterEvent("GROUP_JOINED", self.OnLayerSwapJoined)
     self:RegisterEvent("ADDON_LOADED", self.OnLayerSwapLoaded)
+    self:RegisterEvent("PLAYER_ENTERING_WORLD", self.OnEnteringWorld)
+    self:RegisterEvent("PLAYER_REGEN_ENABLED", self.CleanStickKeys)
 end
 
 function mod:OnDisable()

@@ -2,7 +2,8 @@ local test = ...
 local addon, mod, fire = test.addon, test.mod, test.fire
 local saved = {}
 local globals = { "C_Timer", "AcceptGroup", "StaticPopup_FindVisible", "StaticPopup_Hide",
-    "LayerSwap_SwapKey", "LayerSwapPanelSwapButton", "GetTime", "IsInGroup", "C_PartyInfo" }
+    "LayerSwap_SwapKey", "LayerSwapPanelSwapButton", "GetTime", "IsInGroup", "C_PartyInfo",
+    "C_CVar", "InCombatLockdown", "ForeverControllerTweaks" }
 for _, key in ipairs(globals) do saved[key] = _G[key] end
 
 local now, timers, attempts, dialog, inGroup, leaveCalls = 100, {}, 0, nil, false, 0
@@ -183,6 +184,69 @@ assert(leaveCalls == 0, "Successful join left the accepted group")
 fire("GROUP_JOINED")
 Flush()
 assert(leaveCalls == 0, "Later group join left the group")
+
+-- A temporary stick setting left by another character is cleared at login, unless this character needs it.
+local stored, temporary, writes, combat, cells
+C_CVar = {
+    GetCVar = function(name) assert(name == "GamePadStickAxisButtons"); return temporary or stored end,
+    SetCVar = function(_, value) assert(not combat); writes[#writes + 1] = value; stored = value end,
+    RemoveTempCVar = function() assert(not combat); temporary = nil end,
+}
+InCombatLockdown = function() return combat end
+local function EachCell(rows, fn)
+    for code, row in pairs(rows or {}) do
+        for layer, entry in pairs(row) do fn(code, layer, entry) end
+    end
+end
+local function Login(savedValue, tempValue, initial, reloading)
+    stored, temporary, writes = savedValue, tempValue, {}
+    fire("PLAYER_ENTERING_WORLD", initial ~= false, reloading or false)
+    Flush()
+end
+local function Cleaned() return temporary == nil and stored == "0" and table.concat(writes) == "10" end
+local function Untouched() return temporary == "1" and #writes == 0 end
+combat, ForeverControllerTweaks = false, nil
+Login("0", "1")
+assert(Cleaned(), "The stick setting was not cleared without the other addon")
+Login("0", "1", false, true)
+assert(Cleaned(), "The stick setting was not cleared after a reload")
+Login("0", "1", false)
+assert(Untouched(), "Zoning changed the stick setting")
+Login("1", nil)
+assert(stored == "1" and #writes == 0, "The player's own stick setting was turned off")
+Login("0", nil)
+assert(#writes == 0, "The controller layout was dropped for nothing")
+
+ForeverControllerTweaks = {
+    Rings = {},
+    Face = { CharDB = function() return { cells = { p1 = cells, p2 = { L3 = { B = { id = "ring:1" } } } } } end },
+    Profile = { CurrentId = function() return "p1" end },
+    Cells = { EachCell = EachCell },
+}
+cells = { L3 = { B = { id = "bind:autorun" } } }
+Login("0", "1")
+assert(Cleaned(), "A character without a ring kept the stick setting")
+cells = { FL = { R = { id = "spell:635", healer = true } } }
+Login("0", "1")
+assert(Untouched(), "Healer mode lost its stick setting")
+cells = { FL = { R = { id = "ring:2" } } }
+Login("0", "1")
+assert(Untouched(), "A ring lost its stick setting")
+ForeverControllerTweaks.Cells = nil
+Login("0", "1")
+assert(Untouched(), "An unreadable addon lost its stick setting")
+ForeverControllerTweaks.Cells = { EachCell = EachCell }
+
+-- A reload in combat waits for the fight to end, and the cleanup runs once.
+cells, combat = {}, true
+Login("0", "1", false, true)
+assert(Untouched())
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+assert(Cleaned(), "The stick setting was not cleared after combat")
+temporary, writes = "1", {}
+fire("PLAYER_REGEN_ENABLED")
+assert(Untouched(), "The cleanup ran again during play")
 
 SetOption(false)
 for _, key in ipairs(globals) do _G[key] = saved[key] end
