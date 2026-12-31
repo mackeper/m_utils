@@ -39,7 +39,7 @@ m_utils/
     QuickChatQuestMap.lua  <- its Show on map button
     QuickChatLog.lua       <- recent player chat, its links and coordinates
     QuickChatLogPane.lua   <- the Chat tab of Quick Chat
-    m_auction.lua          <- auction house controller support (so far only a check)
+    m_auction.lua          <- items to sell with prices, beside the auction house
     m_macro.lua            <- account/character macro creation
     MacroBuilder.lua       <- gameplay command/condition building blocks
     MacroConsumables.lua   <- managed food/drink/potion selection and updates
@@ -218,15 +218,17 @@ containers you got any other way are left alone.
 
 ### m_auction
 
-Enabled by default. Opening the **Sell** tab of the auction house shows a list of everything in your bags that you can
-sell, beside Blizzard's window. Each item shows its minimum buyout and vendor price, both for one.
+Enabled by default. The auction house shows a list of everything in your bags that you can sell, beside Blizzard's window
+and on every tab. Each item shows its minimum buyout and vendor price, both for one.
 
-Choose an item to put it in Blizzard's sell form: all you have of it, or one piece of gear, at the minimum buyout.
+Choose an item to put it in Blizzard's sell form, which opens the **Sell** tab and looks up the price again: all you have of it, or one piece of gear, at the minimum buyout.
 **Create Auction** posts it. With a controller the cursor goes to that button, and to the next item after posting.
 
 - **No auctions**: nobody sells the item. The form keeps Blizzard's own starting price.
 - **Not sure**: only other versions of the gear are for sale, or the game did not answer. The price stays empty until
   you pick one of the auctions beside the form or type it.
+- **Not loaded**: a long search on the Buy tab is still loading as you scroll, and asking for prices would cut it off.
+  They load on the Sell and Auctions tabs, or when you choose an item.
 - **Orange vendor price**: a vendor pays more than the auction house does after its 5% cut.
 
 Buying uses Blizzard's own window and dialogs. The module never posts or buys by itself.

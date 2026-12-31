@@ -3,11 +3,11 @@ local context = ...
 local mod, fire = context.mod, context.fire
 local names = { "AuctionHouseFrame", "AuctionHouseFrameDisplayMode", "SmartNavigation", "InputUtil", "C_Container", "C_Item",
     "C_AuctionHouse", "C_CurrencyInfo", "ItemLocation", "C_Timer", "InCombatLockdown", "Enum", "hooksecurefunc",
-    "UIErrorsFrame", "ITEM_QUALITY_COLORS" }
+    "ITEM_QUALITY_COLORS", "AuctionHouseFramePopups", "AuctionHouseSearchContext", "StaticPopup_Visible" }
 local saved = {}
 for _, name in ipairs(names) do saved[name] = _G[name] end
 
-local timers, combat, ready, errors, cursor = {}, false, true, 0, nil
+local timers, combat, ready, popup, cursor = {}, false, true, nil, nil
 local function runTimers() -- everything but the long give-up timers
     local due = timers
     timers = {}
@@ -29,11 +29,12 @@ hooksecurefunc = function(object, name, hook)
     local original = object[name]
     object[name] = function(...) original(...) hook(...) end
 end
-UIErrorsFrame = { AddMessage = function() errors = errors + 1 end }
+AuctionHouseFramePopups, AuctionHouseSearchContext = { "BUYOUT_AUCTION" }, { AllFavorites = "favorites", AllBids = "bids" }
+StaticPopup_Visible = function(which) return popup == which end
 C_CurrencyInfo = { GetCoinTextureString = function(copper) return copper .. "c" end }
 ITEM_QUALITY_COLORS = setmetatable({}, { __index = function() return { r = 1, g = 1, b = 1 } end })
 Enum = { ItemCommodityStatus = { Unknown = 0, Item = 1, Commodity = 2 }, AuctionHouseSortOrder = { Price = 0 } }
-AuctionHouseFrameDisplayMode = { Buy = {}, ItemSell = {}, CommoditiesSell = {} }
+AuctionHouseFrameDisplayMode = { Buy = {}, ItemBuy = {}, ItemSell = {}, CommoditiesSell = {}, Auctions = {} }
 
 -- id, name, count, commodity, item level, vendor price
 local bags = {
@@ -89,7 +90,12 @@ list.scripts.OnEvent = function() list.heard = true end
 window.activeSearches, window.resent = { all = { "all", "cloth", 0, 0, {} } }, 0
 function window:SetDisplayMode(mode) self.mode = mode end
 function window:GetDisplayMode() return self.mode end
-function window:IsListingAuctions() return self.mode ~= AuctionHouseFrameDisplayMode.Buy end
+function window:IsListingAuctions()
+    return self.mode == AuctionHouseFrameDisplayMode.ItemSell or self.mode == AuctionHouseFrameDisplayMode.CommoditiesSell
+end
+function window:QueryAll() end
+window.BuyDialog = CreateFrame("Frame", nil, window)
+window.BuyDialog:Hide()
 function window:GetBrowseSearchContext() return "all" end
 function window:SendBrowseQueryInternal(_, text) self.resent = self.resent + (text == "cloth" and 1 or 0) end
 function window:SetPostItem(location)
@@ -100,28 +106,50 @@ function window:SetPostItem(location)
     form.item, form.PriceInput.amount = location, form.default
 end
 
--- The Buy tab stays Blizzard's own, without a list or a price request.
-window.mode = AuctionHouseFrameDisplayMode.Buy
+-- The list shows on the Buy tab too, once the search for favorites has been answered. The cursor stays where it was.
+local Mode = AuctionHouseFrameDisplayMode
+window.mode, list.searchStarted, list.browseResults = Mode.Buy, true, {}
 window:Show()
 fire("AUCTION_HOUSE_SHOW")
 runTimers()
-assert(mod.picker and not mod.picker:IsShown() and #searches == 0)
-
--- The Sell tab lists each item once, asks for all prices together, and keeps the answer from Blizzard's results list.
-list.browseResults, complete = { {} }, false
-window:SetDisplayMode(AuctionHouseFrameDisplayMode.ItemSell)
 local rows = mod.picker.rows
-assert(mod.picker:IsShown() and #mod.items == 4 and #searches == 1 and #searches[1] == 4)
+assert(mod.picker:IsShown() and #mod.items == 4 and #searches == 0, "A price request ran into the favorites")
+assert(SmartNavigation.refreshed and cursor == nil)
+list.heard = nil
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+assert(list.heard and #searches == 0, "The prices replaced results that Blizzard's list may not have read")
+runTimers()
+assert(#searches == 1 and #searches[1] == 4)
 assert(rows[4].name.text == "Linen x25" and rows[4].min.text == "Loading..." and rows[4].vendor.text == "13c")
+
+-- Your search during a price request: when its answer comes instead, it is sent again.
+list.heard = nil
+window:SendBrowseQueryInternal("all", "other")
+results = { { itemKey = { itemID = 77 }, minPrice = 1 } }
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+assert(not mod.pending and not list.heard)
+runTimers()
+assert(window.resent == 1 and #searches == 1 and list.events.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED, "Your search was lost")
+window.resent = 0
+
+-- A long search that is only partly loaded is left alone.
+list.browseResults, complete = { {} }, false
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+runTimers()
+mod:Refresh()
+assert(list.heard and #searches == 1 and rows[4].min.text == "Not loaded", "The rest of your search was lost")
+
+-- The Sell tab always asks. It keeps the answer from Blizzard's results list.
+window:SetDisplayMode(Mode.ItemSell)
+assert(mod.picker:IsShown() and #searches == 2 and rows[4].min.text == "Loading...")
 runTimers()
 assert(cursor == rows[1], "The cursor did not go to the list")
-rows[4].scripts.OnClick()
-assert(errors == 1 and not window.CommoditiesSellFrame.item, "An item was loaded before its price was known")
+list.heard = nil
 
 -- Another addon's answer is not taken for ours.
 results = { { itemKey = { itemID = 77 }, minPrice = 1 } }
 fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
-assert(rows[4].min.text == "Loading...")
+assert(rows[4].min.text == "Loading..." and mod.pending)
 
 complete = true
 results = { { itemKey = { itemID = 1, itemLevel = 0, itemSuffix = 0 }, minPrice = 120 },
@@ -156,7 +184,7 @@ assert(window.ItemSellFrame.PriceInput.amount == 450)
 table.remove(bags, 6)
 fire("AUCTION_HOUSE_AUCTION_CREATED")
 runTimers()
-assert(#mod.items == 3 and cursor == rows[2] and rows[2].name.text == "Leather x10" and not rows[4]:IsShown() and #searches == 1)
+assert(#mod.items == 3 and cursor == rows[2] and rows[2].name.text == "Leather x10" and not rows[4]:IsShown() and #searches == 2)
 
 -- In combat the cursor is left alone, because Blizzard blocks that.
 combat, cursor = true, nil
@@ -164,21 +192,65 @@ rows[2].scripts.OnClick()
 assert(form.PriceInput.amount == 99 and cursor == nil)
 combat = false
 
--- Going back to Buy repeats the search whose remaining results were lost, once.
-window:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
-window:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
-assert(not mod.picker:IsShown() and window.resent == 1)
+-- Going back to Buy repeats the search whose remaining results were lost, once. The list stays.
+window:SetDisplayMode(Mode.Buy)
+window:SetDisplayMode(Mode.Buy)
+assert(mod.picker:IsShown() and window.resent == 1 and mod.searching)
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+runTimers()
+assert(not mod.searching and #searches == 2, "Known prices were asked for again")
+
+-- Choosing on another tab waits for an open purchase, then opens the Sell tab and fills the form at a new price.
+for _, mode in ipairs({ Mode.Buy, Mode.ItemBuy, Mode.Auctions }) do
+    window:SetDisplayMode(mode)
+    form.item, window.ItemSellFrame.item, form.PriceInput.amount, cursor = nil, nil, 0, nil
+    popup = "BUYOUT_AUCTION"
+    rows[3].scripts.OnClick()
+    popup = nil
+    window.BuyDialog:Show()
+    rows[3].scripts.OnClick()
+    window.BuyDialog:Hide()
+    assert(window.mode == mode, "Choosing an item closed a purchase")
+    local before = #searches
+    rows[3].scripts.OnClick()
+    runTimers()
+    assert(window:IsListingAuctions() and #searches == before + 1 and not form.item and cursor == nil and rows[3].selected:IsShown())
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    assert(form.item and form.PriceInput.amount == 120 and cursor == form.PostButton, "The chosen item was not filled in")
+    runTimers()
+end
+
+-- An item you put in the form yourself is not replaced by the one that was waiting.
+window:SetDisplayMode(Mode.Buy)
+rows[3].scripts.OnClick()
+window:SetPostItem({ slot = 5 })
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+assert(form.item.slot == 5)
+runTimers()
 
 -- A busy game is asked again later, and an unanswered request ends without a price.
-ready = false
-window:SetDisplayMode(AuctionHouseFrameDisplayMode.ItemSell)
-assert(#searches == 1)
+window:SetDisplayMode(Mode.Buy)
+timers, ready = {}, false
+local before = #searches
+window:SetDisplayMode(Mode.ItemSell)
+assert(#searches == before)
 ready = true
 fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
-assert(#searches == 2 and not list.events.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED)
+assert(#searches == before + 1 and not list.events.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED)
+for _ = 1, 2 do
+    local due = timers
+    timers = {}
+    for _, timer in ipairs(due) do timer.fn() end
+end
+assert(rows[1].min.text == "Not sure" and #searches == before + 1 and list.events.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED)
+
+-- A search that is never answered does not hold the prices back for good.
+window:SetDisplayMode(Mode.Buy)
+window:SendBrowseQueryInternal("all", "other")
+window:SetDisplayMode(Mode.ItemSell)
+assert(#searches == before + 1 and rows[1].min.text == "Loading...")
 for _, timer in ipairs(timers) do timer.fn() end
-timers = {}
-assert(rows[1].min.text == "Not sure" and #searches == 2 and list.events.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED)
+assert(#searches == before + 2)
 
 -- Closing or turning the module off while waiting gives Blizzard its events back.
 window:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
@@ -187,6 +259,8 @@ assert(not list.events.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED)
 window:Hide()
 assert(not mod.pending and list.events.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED)
 window:Show()
+window:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+assert(mod.picker:IsShown())
 context.addon:DisableModule("m_auction")
 window:SetDisplayMode(AuctionHouseFrameDisplayMode.ItemSell)
 assert(not mod.picker:IsShown())

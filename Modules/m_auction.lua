@@ -3,11 +3,11 @@ if not addon then return end
 
 local mod = addon:RegisterModule({
     name = "m_auction",
-    description = "Lists what you can sell beside the auction house's Sell tab, with the minimum buyout and vendor price of each.",
+    description = "Lists what you can sell beside the auction house, with the minimum buyout and vendor price of each.",
     defaultEnabled = true,
 })
 
-mod.configHelp = "Open the Sell tab and choose an item from the list. It goes into Blizzard's sell form with all you have of it "
+mod.configHelp = "Choose an item from the list, on any tab. It goes into Blizzard's sell form with all you have of it "
     .. "(gear one at a time) at the current minimum buyout, and Create Auction posts it. An orange vendor price means that a "
     .. "vendor pays more than the auction house would after its 5% cut."
 
@@ -81,8 +81,43 @@ function mod:MuteBrowseList(muted)
     end
 end
 
+-- A price request replaces the search the game remembers. On the buying pages it waits for a running search, and leaves
+-- a long one that loads as you scroll alone.
+function mod:MayRequest()
+    if self.searching then return false end
+    local window = self.window
+    if Selling(window) or window:GetDisplayMode() == AuctionHouseFrameDisplayMode.Auctions then return true end
+    return #(window.BrowseResultsFrame.browseResults or {}) == 0 or C_AuctionHouse.HasFullBrowseResults()
+end
+
+-- Your own search was sent. The mark is dropped after a while in case no answer comes.
+function mod:OnSearch()
+    local mark = {}
+    self.searching = mark
+    C_Timer.After(PRICE_WAIT, function()
+        if self.searching ~= mark then return end
+        self.searching = nil
+        self:RequestPrices()
+    end)
+end
+
+-- Sends your last search again when its results were lost to a price request.
+function mod:RepeatSearch()
+    local window = self.window
+    if not self.repeatSearch or self.pending or not window:IsShown()
+        or window:GetDisplayMode() ~= AuctionHouseFrameDisplayMode.Buy then return end
+    self.repeatSearch = nil
+    local search = window.activeSearches[window:GetBrowseSearchContext()]
+    if not search then return end
+    if search[2] then
+        window:SendBrowseQueryInternal((unpack or table.unpack)(search))
+    else
+        window:QueryAll(search[1]) -- favorites
+    end
+end
+
 function mod:RequestPrices()
-    if self.pending or not self.picker or not self.picker:IsShown() then return end
+    if self.pending or not self.picker or not self.picker:IsShown() or not self:MayRequest() then return end
     if not C_AuctionHouse.IsThrottledMessageSystemReady() then return end -- asked again when the game is ready
     local asked, keys = {}, {}
     for _, item in ipairs(self.items) do
@@ -91,7 +126,7 @@ function mod:RequestPrices()
         end
     end
     if #keys == 0 then return end
-    -- A long search loads as you scroll, and the game forgets the rest of it now. It is repeated on the Buy tab.
+    -- A long search loads as you scroll, and the game forgets the rest of it now. RepeatSearch brings it back.
     if #(self.window.BrowseResultsFrame.browseResults or {}) > 0 and not C_AuctionHouse.HasFullBrowseResults() then
         self.repeatSearch = true
     end
@@ -103,27 +138,40 @@ function mod:RequestPrices()
     end)
 end
 
-function mod:FinishRequest(failed)
+-- lost: the answer was to your own search, which Blizzard's list has now missed.
+function mod:FinishRequest(failed, lost)
     local asked = self.pending
     self.pending = nil
+    if self.searching and (failed or lost) then self.repeatSearch = true end
     -- Not right away: Blizzard's list would still hear the event that is being handled now.
     C_Timer.After(0, function()
-        if not self.pending then self:MuteBrowseList(false) end
+        if self.pending then return end
+        self:MuteBrowseList(false)
+        self:RepeatSearch()
     end)
     if failed then
         for _, item in ipairs(asked) do self.prices[item.key] = UNKNOWN end
     end
     self:Draw()
+    self:ChooseWaiting()
     self:RequestPrices()
 end
 
 function mod:OnBrowseResults()
-    if not self.pending then return end
+    if not self.pending then
+        self.searching = nil
+        -- Later, because Blizzard's list may not have read these results yet.
+        C_Timer.After(0, function() self:RequestPrices() end)
+        return
+    end
     local wanted, exact, byID = {}, {}, {}
     for _, item in ipairs(self.pending) do wanted[item.id] = true end
     for _, result in ipairs(C_AuctionHouse.GetBrowseResults()) do
         local id = result.itemKey.itemID
-        if not wanted[id] then return end -- the answer to another addon's search
+        if not wanted[id] then -- the answer to your search, or to another addon's
+            if self.searching then self:FinishRequest(false, true) end
+            return
+        end
         exact[KeyText(result.itemKey)] = result.minPrice
         byID[id] = math.min(byID[id] or math.huge, result.minPrice)
     end
@@ -160,13 +208,17 @@ end
 
 -- Cursor ------------------------------------------------------------------------------------------------------------
 
--- Blizzard allows these calls outside combat only. The cursor knows just the buttons that existed when the window
--- opened, so it has to look again first.
-function mod:MoveCursor(button)
-    if not button or not SmartNavigation or InCombatLockdown() then return end
-    if not (InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled()) then return end
+-- The cursor knows just the buttons that existed when the window opened, so it has to look again for new ones.
+-- Blizzard allows these calls outside combat only.
+function mod:FindButtons()
+    if not SmartNavigation or InCombatLockdown() then return false end
+    if not (InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled()) then return false end
     SmartNavigation:RefreshButtonGroups(self.window)
-    SmartNavigation:SetTargetButtonForFrame(self.window, button)
+    return true
+end
+
+function mod:MoveCursor(button)
+    if button and self:FindButtons() then SmartNavigation:SetTargetButtonForFrame(self.window, button) end
 end
 
 function mod:GoToRow(index)
@@ -185,14 +237,30 @@ end
 
 -- Selling -----------------------------------------------------------------------------------------------------------
 
+-- Changing tabs closes Blizzard's purchase and cancel dialogs, so an open one is answered first.
+local function DialogOpen(window)
+    if window.BuyDialog:IsShown() then return true end
+    for _, popup in ipairs(AuctionHouseFramePopups) do
+        if StaticPopup_Visible(popup) then return true end
+    end
+    return false
+end
+
 -- Puts the item in Blizzard's form. Posting is left to its Create Auction button.
 function mod:Choose(index)
     local item, window = self.items[index], self.window
     if not item then return end
+    if not Selling(window) then
+        if DialogOpen(window) then return end
+        -- The Sell tab asks for the prices again, so the one that goes into the form is never old.
+        self.waiting = item.key
+        window:SetDisplayMode(AuctionHouseFrameDisplayMode.ItemSell)
+        return
+    end
     local price = self.prices[item.key]
     if price == nil then
-        UIErrorsFrame:AddMessage("The price is still loading.", 1, 0.1, 0.1)
-        return
+        self.waiting = item.key
+        return self:Draw()
     end
     if not C_Item.DoesItemExist(item.location) or C_Item.GetItemID(item.location) ~= item.id then return self:Refresh() end
     window:SetPostItem(item.location)
@@ -209,6 +277,18 @@ function mod:Choose(index)
     end
     self:Draw()
     self:MoveCursor(form.PostButton)
+end
+
+-- Goes on with the item that was chosen before its price was known.
+function mod:ChooseWaiting()
+    if not self.waiting or not Selling(self.window) then return end
+    for index, item in ipairs(self.items) do
+        if item.key == self.waiting then
+            if self.prices[item.key] ~= nil then self:Choose(index) end
+            return
+        end
+    end
+    self.waiting = nil
 end
 
 function mod:OnPosted()
@@ -292,11 +372,20 @@ function mod:CreatePicker()
     picker:Hide()
     self.picker = self:TrackFrame(picker)
     hooksecurefunc(window, "SetDisplayMode", function() self:UpdateShown() end)
+    hooksecurefunc(window, "SetPostItem", function() self.waiting = nil end)
+    hooksecurefunc(window, "SendBrowseQueryInternal", function() self:OnSearch() end)
+    hooksecurefunc(window, "QueryAll", function(_, context)
+        if context == AuctionHouseSearchContext.AllFavorites then self:OnSearch() end
+    end)
+    -- Blizzard looks up your favorites as the window opens, before these hooks exist.
+    local list = window.BrowseResultsFrame
+    if list.searchStarted and #(list.browseResults or {}) == 0 then self:OnSearch() end
     window:HookScript("OnHide", function() self:Close() end)
 end
 
 function mod:Draw()
     local picker = self.picker
+    local loading = self.pending or self.searching or self:MayRequest()
     for index, item in ipairs(self.items) do
         local row = picker.rows[index] or self:CreateRow(index)
         local price = self.prices[item.key]
@@ -304,11 +393,11 @@ function mod:Draw()
         row.icon:SetTexture(item.icon)
         row.name:SetText(item.count > 1 and item.name .. " x" .. item.count or item.name)
         row.name:SetTextColor(color.r, color.g, color.b)
-        row.min:SetText(price == nil and "Loading..." or price == false and "No auctions" or price == UNKNOWN and "Not sure" or Money(price))
+        row.min:SetText(price == nil and (loading and "Loading..." or "Not loaded") or price == false and "No auctions" or price == UNKNOWN and "Not sure" or Money(price))
         row.vendorBetter = type(price) == "number" and (item.vendor or 0) > price * (1 - CUT)
         row.vendor:SetText((item.vendor or 0) > 0 and Money(item.vendor) or "-")
         if row.vendorBetter then row.vendor:SetTextColor(1, 0.6, 0.3) else row.vendor:SetTextColor(1, 1, 1) end
-        if item.key == self.chosen then row.selected:Show() else row.selected:Hide() end
+        if item.key == (self.waiting or self.chosen) then row.selected:Show() else row.selected:Hide() end
         row:Show()
     end
     for index = #self.items + 1, #picker.rows do picker.rows[index]:Hide() end
@@ -320,30 +409,37 @@ function mod:Refresh()
     if not self.picker or not self.picker:IsShown() then return end
     self.items = self:FindItems()
     self:Draw()
+    if #self.items ~= self.knownRows then
+        self.knownRows = #self.items
+        self:FindButtons()
+    end
     self:RequestPrices()
 end
 
 function mod:UpdateShown()
-    if not self.enabled or not self.picker then return end
+    if not self.enabled or not self.picker or not self.window:IsShown() then return end
     local selling = Selling(self.window)
-    if selling and not self.picker:IsShown() then
+    local opened, entered = not self.picker:IsShown(), selling and not self.selling
+    self.selling = selling
+    if not selling then self.chosen, self.filled, self.waiting = nil, nil, nil end
+    if opened or entered then
         self.prices, self.chosen, self.filled = {}, nil, nil
         self.picker:Show()
         self:Refresh()
+    end
+    if entered and not self.waiting then
         -- Later, because an item can be on its way into the form (a right-click in the bags).
         C_Timer.After(0, function()
             local window = self.window
-            if self.picker:IsShown() and not window.ItemSellFrame:GetItem() and not window.CommoditiesSellFrame:GetItem() then
+            if Selling(window) and not self.waiting and not window.ItemSellFrame:GetItem()
+                and not window.CommoditiesSellFrame:GetItem() then
                 self:GoToRow(1)
             end
         end)
     elseif not selling then
-        self.picker:Hide()
-        if self.repeatSearch and self.window:IsShown() and self.window:GetDisplayMode() == AuctionHouseFrameDisplayMode.Buy then
-            self.repeatSearch = nil
-            local search = self.window.activeSearches[self.window:GetBrowseSearchContext()]
-            if search and search[2] then self.window:SendBrowseQueryInternal((unpack or table.unpack)(search)) end
-        end
+        self:Draw()
+        self:RepeatSearch()
+        self:RequestPrices()
     end
 end
 
@@ -351,6 +447,7 @@ function mod:Close()
     if not self.picker then return end
     self.picker:Hide()
     self.pending, self.chosen, self.filled, self.repeatSearch = nil, nil, nil, nil
+    self.waiting, self.searching, self.selling, self.knownRows = nil, nil, nil, nil
     self:MuteBrowseList(false)
 end
 
