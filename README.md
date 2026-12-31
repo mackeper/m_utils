@@ -47,7 +47,7 @@ m_utils/
     FishingRod.lua          <- fishing-bonus ranking and safe rod equipment
     ActivitySession.lua     <- shared loot/crafting session display and values
     ActivityTracking.lua    <- manual/automatic starts and owned loot detection
-    ActivityHistory.lua     <- completed session summaries and read-only details
+    ActivityHistory.lua     <- completed sessions, best zones and deleting
 ```
 
 ## Using it
@@ -280,8 +280,8 @@ and available boss units. **WoW cannot enumerate all nearby mobs**: enemies with
 an accessible unit token cannot be shown. The portrait panel requires an eligible
 current target and does not include raid-wide tracking or pets.
 
-The panel updates on target, nameplate, party, and combat events, with a
-quarter-second refresh while enabled. It hides when empty and scrolls when more
+The panel updates on target, nameplate, party, and combat events, at most ten times
+a second however many arrive, with a quarter-second refresh without any. It hides when empty and scrolls when more
 than eighteen enemies are shown (six portraits per row). Drag the title to
 reposition it; the position and enabled state persist across reloads.
 
@@ -298,11 +298,14 @@ shown as **Unavailable**: this client restricts combat-log event registration
 to Blizzard's UI. Total XP and the other statistics continue to work.
 
 Choose a rate window in the tab: **5 min**, **15 min**, **1 hour**, or **Login**
-(since the current login). Samples are stored every 2 minutes per character and
-kept for 14 days, so rates survive `/reload` and logouts. Rates use accumulated
+(since the current login). Samples are stored every 2 minutes per character, and
+the last hour of played time is kept, so rates survive `/reload` and logouts. Rates use accumulated
 in-game time: logged-out time never counts, and history is not cleared on login.
+**7 days** shows totals instead of rates: one column for each of the last seven days, their sum, and the time
+played. Older days are dropped. Samples saved by older versions are turned into daily totals once.
+
 **Reset stats** clears rate history, counters, and active time but keeps the
-current gold balance and all long-term snapshots; window choices and saved data
+current gold balance, the daily totals and all long-term snapshots; window choices and saved data
 persist across reloads.
 
 The **Long-term snapshots** section stores one record every other real day.
@@ -807,15 +810,17 @@ count, skill gain, vendor value, AH estimate, and gold looted; nothing is sent t
 #### Activity history
 
 Completed sessions save per character in **Activity history**, newest first.
-Each row shows the session's latest zone, included item quantity, combined profession
-skill gain, vendor value, and estimated AH value. Pause, resume, and reload do not
+Each row shows the date, the session's latest zone, included item quantity, combined profession
+skill gain, XP and gold per hour, and estimated AH value. Gold per hour is looted gold plus the vendor value of the items.
+Above the list are the best zones for gold and XP per hour, from all saved sessions of a zone together; a zone needs at
+least 10 minutes to count. Pause, resume, and reload do not
 create extra history entries; only **End session** archives a nonempty session.
 
-Click a row to view read-only details with elapsed time, gold looted, individual profession
+Click a row to view its details with date, elapsed time, gold looted, individual profession
 gains, item icons, quantities, saved prices, and item hover tooltips. Excluded
 items present at the end remain in the details in gray, but do not contribute to
-the summary. History is read-only.
-Older entries show `—` for gold because it was not tracked.
+the summary. **Delete session**, pressed twice, removes the session for good; nothing else can be changed.
+Older entries show `—` for a date, gold or XP that was not saved.
 **Back to history** returns to the list. Viewing history never pauses, resumes,
 or replaces a current session, and works with the module disabled.
 

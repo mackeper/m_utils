@@ -235,7 +235,75 @@ for i = 1, 10100 do
     }
 end
 mod:Sample()
-assert(#mod.db.samples == 10080, "Sample history is unbounded")
+assert(#mod.db.samples == 120, "Sample history is unbounded")
+
+-- Samples cover the longest rate window, with one sample at or before its start.
+mod.db.samples = {}
+for i = 1, 60 do
+    mod.db.samples[i] = { t = clock, a = mod.activeTime - (60 - i) * 120, v = { gold = money } }
+end
+mod:TrimSamples()
+assert(#mod.db.samples == 31 and mod.db.samples[1].a == mod.activeTime - 3600, "About an hour of samples should remain")
+mod.db.window = 3600
+assert(select(2, mod:GetRates()) == 3600, "Trimming shortened the 1 hour window")
+
+-- Daily totals: gains go to the day they happened, and the 7 days view adds them up.
+local function Day(back) return date("%Y-%m-%d", clock - back * 86400) end
+clock = clock + (12 - tonumber(date("%H", clock))) * 3600 -- noon, so the ticks below stay on one day
+mod.db.daily = {}
+mod:UpdateDaily()
+assert(not next(mod.db.daily), "A day without playing was saved")
+tick(60)
+money = money + 25000
+fire("PLAYER_MONEY")
+money = money - 5000
+fire("PLAYER_MONEY")
+fire("QUEST_TURNED_IN", 3, 0, 0)
+mod:Sample()
+mod:Sample()
+local today = mod.db.daily[Day(0)]
+assert(today.a == 60 and today.v.earned == 25000 and today.v.spent == 5000 and today.v.quests == 1, "Today's totals are wrong")
+assert(not today.v.gold and not today.v.deaths, "Unchanged fields were saved")
+clock = clock + 2 * 86400
+tick(120)
+fire("PLAYER_DEAD")
+m_utilsStatsWindow5.scripts.OnClick()
+assert(mod.dayLabels[7].text == "Today" and mod.dayLabels[5].text == date("%a", clock - 2 * 86400))
+assert(mod.rowLabels[1].text == "Net gold" and mod.rowValues[1].text == "2.00 g")
+assert(mod.dayValues[1][5].text == "2.0g" and mod.dayValues[1][6].text == "-" and mod.dayValues[1][7].text == "-")
+assert(mod.rowValues[15].text == "1" and mod.dayValues[15][7].text == "1", "Today is missing until the next sample")
+assert(mod.rowValues[14].text == "Unavailable" and mod.dayValues[14][7].text == "")
+assert(mod.trackingLabel.text == "0h 3m played")
+-- Resetting rates keeps the days, and does not count anything twice.
+m_utilsStatsReset.scripts.OnClick()
+assert(mod.rowValues[1].text == "2.00 g" and mod.rowValues[15].text == "1", "Reset changed the daily totals")
+-- Rates come back with their own labels.
+m_utilsStatsWindow1.scripts.OnClick()
+assert(mod.rowLabels[1].text == "Net gold / hour" and mod.dayValues[1][5].text == "" and mod.dayLabels[7].text == "")
+assert(mod.rowValues[1].text:find("g/hr", 1, true))
+-- Days older than a week are dropped.
+clock = clock + 5 * 86400
+mod:UpdateDaily()
+assert(not mod.db.daily[Day(7)] and mod.db.daily[Day(5)], "The wrong days were dropped")
+
+-- Samples from an older version become daily totals once.
+local realSamples, realDaily = mod.db.samples, mod.db.daily
+mod.db.daily, mod.db.samples = nil, {
+    { t = clock - 9 * 86400, a = 0, v = { earned = 0, gold = 100 } },
+    { t = clock - 8 * 86400, a = 100, v = { earned = 500, gold = 600 } },
+    { t = clock - 86400, a = 160, v = { earned = 800, gold = 900 } },
+    { t = clock - 86400 + 60, a = 220, v = { earned = 900, gold = 50000 } },
+}
+mod:EnsureDaily()
+assert(mod.db.daily[Day(1)].a == 120 and mod.db.daily[Day(1)].v.earned == 400 and not mod.db.daily[Day(8)],
+    "Old samples were not turned into daily totals")
+local migrated = mod.db.daily
+mod:EnsureDaily()
+assert(mod.db.daily == migrated and migrated[Day(1)].v.earned == 400, "Old samples were counted twice")
+mod.db.samples, mod.db.daily = realSamples, realDaily
+while #mod.db.longTerm > 3 do table.remove(mod.db.longTerm) end
+mod.snapshotIndex = 3
+mod:RefreshLongTermUI()
 
 -- Prev/Next clamp at both ends, and a new snapshot does not yank the browser.
 m_utilsStatsPrev.scripts.OnClick()

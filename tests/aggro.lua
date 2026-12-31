@@ -1,5 +1,11 @@
 local test = ...
-local mod, addon, fire = test.mod, test.addon, test.fire
+local mod, addon = test.mod, test.addon
+-- Events are combined, so each one here is followed by the redraw it asked for.
+local function fire(...)
+    test.fire(...)
+    local update = mod.updater and mod.updater.scripts.OnUpdate
+    if update then update(mod.updater, 0.1) end
+end
 local units = {
     player = { guid = "Player-Me", name = "Me" },
     party1 = { guid = "Player-Tank", name = "Tank" },
@@ -809,3 +815,38 @@ plates = { Plate("nameplate1") }
 fire("PLAYER_ENTERING_WORLD")
 assert(not mod.display:IsShown() and mod.db.includeSelf == false and mod.db.showPortraits == false
     and mod.db.highlightOthers == false and mod.db.showThreat == false)
+
+-- A burst of events redraws once, and never more often than every 0.1 seconds.
+assert(mod.enabled or addon:EnableModule("m_aggro"))
+local updates, update = 0, mod.UpdateTargets
+mod.UpdateTargets = function(...) updates = updates + 1; return update(...) end
+local function Frame(seconds) mod.updater.scripts.OnUpdate(mod.updater, seconds) end
+Frame(0.25)
+updates = 0
+for _ = 1, 50 do
+    test.fire("UNIT_HEALTH", "nameplate1")
+    test.fire("UNIT_THREAT_LIST_UPDATE")
+    test.fire("UNIT_TARGET", "nameplate1")
+end
+assert(updates == 0, "An event redrew the display by itself")
+Frame(0.05)
+assert(updates == 0, "The display was redrawn too soon")
+Frame(0.05)
+assert(updates == 1, "A burst of events was not combined into one redraw")
+Frame(0.1)
+assert(updates == 1, "The display was redrawn again without a new event")
+Frame(0.15)
+assert(updates == 2, "The poll without events stopped")
+
+-- A removed nameplate clears at once, because the client reuses it for another enemy.
+local plate = {}
+local markerShown, threatShown = true, true
+local lookup = C_NamePlate.GetNamePlateForUnit
+C_NamePlate.GetNamePlateForUnit = function(unit) return unit == "nameplate77" and plate or lookup(unit) end
+mod.markers[plate] = { Hide = function() markerShown = false end }
+mod.threatMarkers[plate] = { Hide = function() threatShown = false end }
+test.fire("NAME_PLATE_UNIT_REMOVED", "nameplate77")
+assert(not markerShown and not threatShown, "A reused nameplate could show the previous enemy")
+mod.markers[plate], mod.threatMarkers[plate] = nil, nil
+C_NamePlate.GetNamePlateForUnit = lookup
+mod.UpdateTargets = nil

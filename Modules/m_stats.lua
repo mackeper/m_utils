@@ -16,8 +16,10 @@ local FIELDS = {
 }
 
 local SAMPLE_INTERVAL = 120
-local MAX_SAMPLES = 14 * 24 * 30 -- 2-minute samples for two weeks
-local HISTORY_SECONDS = 14 * 24 * 60 * 60
+local SAMPLE_SECONDS = 3600 -- played time covered by samples: the longest rate window
+local MAX_SAMPLES = 120
+local DAY, DAYS = 24 * 60 * 60, 7
+local WEEK = DAYS * DAY -- the window that shows daily totals instead of rates
 local LONG_TERM_INTERVAL = 2 * 24 * 60 * 60 -- one snapshot every other day
 
 local FIELD_BY_CONTEXT = {
@@ -30,6 +32,7 @@ local WINDOWS = {
     { label = "15 min", seconds = 900 },
     { label = "1 hour", seconds = 3600 },
     { label = "Login", seconds = 0 },
+    { label = "7 days", seconds = WEEK },
 }
 local DEFAULT_WINDOW = 300
 
@@ -74,6 +77,27 @@ end
 
 local function FormatCount(value)
     return string.format("%.1f/hr", value)
+end
+
+-- Short values for the day columns.
+local function FormatDay(value, money)
+    if value == 0 then return "-" end
+    if money then
+        local gold = value / 10000
+        return string.format(math.abs(gold) >= 100 and "%.0fg" or math.abs(gold) >= 1 and "%.1fg" or "%.2fg", gold)
+    end
+    return value >= 10000 and string.format("%.1fk", value / 1000) or string.format("%d", value)
+end
+
+-- The last seven days, oldest first. Counting back from noon keeps a clock change from skipping a day.
+local function RecentDays()
+    local now, days = time(), {}
+    local noon = now + (12 - tonumber(date("%H", now))) * 3600
+    for back = DAYS - 1, 0, -1 do
+        local t = noon - back * DAY
+        days[#days + 1] = { key = date("%Y-%m-%d", t), label = back == 0 and "Today" or date("%a", t) }
+    end
+    return days
 end
 
 local function FormatDuration(seconds)
@@ -223,6 +247,61 @@ function mod:ShiftSnapshot(delta)
     self:RefreshLongTermUI()
 end
 
+-- Adds the played time and gains between two samples to the day of the later one.
+function mod:AddToDay(t, active, before, after)
+    local daily, key = self.db.daily, date("%Y-%m-%d", t)
+    local day = daily[key] or { a = 0, v = {} }
+    day.a = day.a + math.max(0, active)
+    for _, field in ipairs(FIELDS) do
+        local gain = Number(after[field]) - Number(before[field])
+        -- "gold" is a balance; the net gain of a day is earned minus spent.
+        if field ~= "gold" and gain > 0 then day.v[field] = Number(day.v[field]) + gain end
+    end
+    if day.a > 0 or next(day.v) then daily[key] = day end
+end
+
+function mod:PruneDays()
+    local oldest = RecentDays()[1].key
+    for key in pairs(self.db.daily) do
+        if key < oldest then self.db.daily[key] = nil end
+    end
+end
+
+function mod:UpdateDaily()
+    local base = self.dailyBase
+    if base then self:AddToDay(time(), self.activeTime - base.a, base.v, self.db.counters) end
+    self.dailyBase = { a = self.activeTime, v = CopyCounters(self.db.counters) }
+    self:PruneDays()
+end
+
+-- Older versions kept 14 days of samples. Their last week becomes daily totals before they are trimmed.
+function mod:EnsureDaily()
+    if type(self.db.daily) == "table" then return end
+    self.db.daily = {}
+    local samples = self.db.samples
+    for i = 2, #samples do
+        local previous, sample = samples[i - 1], samples[i]
+        if time() - Number(sample.t) <= WEEK then
+            self:AddToDay(Number(sample.t), Number(sample.a) - Number(previous.a), previous.v or {}, sample.v or {})
+        end
+    end
+    self:PruneDays()
+end
+
+function mod:TrimSamples()
+    local samples = self.db.samples
+    local cutoff = (self.activeTime or Number(self.db.activeTime)) - SAMPLE_SECONDS
+    local first = 1
+    -- Keeps one sample at or before the cutoff, as the start of the longest window.
+    while first < #samples and (Number(samples[first + 1].a) <= cutoff or #samples - first >= MAX_SAMPLES) do
+        first = first + 1
+    end
+    if first == 1 then return end
+    local kept = {}
+    for i = first, #samples do kept[#kept + 1] = samples[i] end
+    self.db.samples = kept
+end
+
 function mod:Sample()
     local now = time()
     local samples = self.db.samples
@@ -231,9 +310,8 @@ function mod:Sample()
         a = self.activeTime or Number(self.db.activeTime),
         v = CopyCounters(self.db.counters),
     }
-    while #samples > 1 and (now - samples[1].t > HISTORY_SECONDS or #samples > MAX_SAMPLES) do
-        table.remove(samples, 1)
-    end
+    self:TrimSamples()
+    self:UpdateDaily()
     self:TakeLongTermSnapshot()
 end
 
@@ -265,9 +343,46 @@ function mod:GetRates()
     return rates, elapsed
 end
 
+function mod:RefreshDays()
+    if self.enabled then self:UpdateDaily() end
+    local days, played = RecentDays(), 0
+    for column, day in ipairs(days) do
+        self.dayLabels[column]:SetText(day.label)
+        day.saved = type(self.db.daily) == "table" and self.db.daily[day.key] or { a = 0, v = {} }
+        played = played + Number(day.saved.a)
+    end
+    for i, row in ipairs(ROWS) do
+        local total = 0
+        for column, day in ipairs(days) do
+            local values = day.saved.v
+            local value = row.key == "gold" and Number(values.earned) - Number(values.spent) or Number(values[row.key])
+            total = total + value
+            self.dayValues[i][column]:SetText(row.unavailable and "" or FormatDay(value, row.money))
+        end
+        self.rowValues[i]:SetText(row.unavailable and "Unavailable"
+            or row.money and FormatGold(total) or string.format("%d", total))
+    end
+    self.trackingLabel:SetText(string.format("%dh %dm played", math.floor(played / 3600), math.floor(played / 60) % 60))
+end
+
+-- Rates name their unit in the label; the week shows totals, with a column for each day.
+function mod:ShowDayColumns(shown)
+    if self.daysShown == shown then return end
+    self.daysShown = shown
+    for i, row in ipairs(ROWS) do
+        self.rowLabels[i]:SetText(shown and (row.label:gsub(" / hour", "")) or row.label)
+        self.rowLabels[i]:SetWidth(shown and self.dayLabelWidth or self.rateLabelWidth)
+        for _, cell in ipairs(self.dayValues[i]) do cell:SetText("") end
+    end
+    for _, label in ipairs(self.dayLabels) do label:SetText("") end
+end
+
 function mod:RefreshUI()
     if not self.rowValues then return end
-    if self.enabled then
+    self:ShowDayColumns(self.db.window == WEEK)
+    if self.daysShown then
+        self:RefreshDays()
+    elseif self.enabled then
         local rates, elapsed = self:GetRates()
         for i, row in ipairs(ROWS) do
             local value = rates[row.key] or 0
@@ -294,6 +409,7 @@ function mod:RefreshUI()
 end
 
 function mod:Reset()
+    if self.enabled then self:UpdateDaily() end
     self.db.counters = {}
     for _, field in ipairs(FIELDS) do self.db.counters[field] = 0 end
     self.db.counters.gold = GetMoney and Number(GetMoney()) or 0
@@ -304,9 +420,10 @@ function mod:Reset()
     self:ClearContext()
     self.questXPUntil, self.lastRepairCost = nil, nil
     self.session = { t = time(), a = 0, v = CopyCounters(self.db.counters) }
+    self.dailyBase = nil
     self:Sample()
     self:RefreshUI()
-    self:Print("Stats reset.")
+    self:Print("Stats reset. Daily totals are kept.")
 end
 
 function mod:OnEnable()
@@ -329,6 +446,9 @@ function mod:OnEnable()
         self.db.activeTime = #self.db.samples * SAMPLE_INTERVAL
     end
     self.activeTime = Number(self.db.activeTime)
+
+    self:EnsureDaily()
+    self.dailyBase = nil
 
     self:SeedXP()
     self.session = { t = time(), a = self.activeTime, v = CopyCounters(self.db.counters) }
@@ -422,14 +542,29 @@ function mod:BuildConfigUI(parent, offset)
     self.trackingLabel:SetPoint("TOPLEFT", 18, offset - 38)
     self.trackingLabel:SetText("Tracking for 0m 0s")
 
+    -- Day columns fill the space between the labels and the values.
+    local dayWidth = math.floor((width - 260) / DAYS)
+    self.rateLabelWidth, self.dayLabelWidth, self.daysShown = math.floor(width * 0.6), 170, false
+    local function DayCell(column, y)
+        local cell = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        cell:SetPoint("TOPRIGHT", -110 - (DAYS - column) * dayWidth, y)
+        cell:SetWidth(dayWidth - 4)
+        cell:SetJustifyH("RIGHT")
+        return cell
+    end
+    self.dayLabels, self.dayValues, self.rowLabels = {}, {}, {}
+    for column = 1, DAYS do self.dayLabels[column] = DayCell(column, offset - 38) end
+
     self.rowValues = {}
     for i, row in ipairs(ROWS) do
         local y = offset - 62 - (i - 1) * rowHeight
         local label = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
         label:SetPoint("TOPLEFT", 18, y)
-        label:SetWidth(math.floor(width * 0.6))
+        label:SetWidth(self.rateLabelWidth)
         label:SetJustifyH("LEFT")
         label:SetText(row.label)
+        self.rowLabels[i], self.dayValues[i] = label, {}
+        for column = 1, DAYS do self.dayValues[i][column] = DayCell(column, y) end
 
         local value = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
         value:SetPoint("TOPRIGHT", -20, y)

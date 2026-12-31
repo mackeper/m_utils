@@ -44,7 +44,25 @@ local function RecordLoot(self, event)
     if #recent > MAX_LOOT_EVENTS then table.remove(recent, 1) end
 end
 
+-- A repeated error counts up on its entry and moves it to the top. The entry keeps the details of the first one,
+-- which is the likely cause of a burst.
+local function CountRepeat(incidents, event, attribution, action, inCombat)
+    for index, incident in ipairs(incidents) do
+        if incident.event == event and incident.attribution == attribution and incident.action == action
+            and incident.inCombat == inCombat then
+            incident.firstTimestamp = incident.firstTimestamp or incident.timestamp
+            incident.timestamp = time()
+            incident.count = (incident.count or 1) + 1
+            table.insert(incidents, 1, table.remove(incidents, index))
+            return true
+        end
+    end
+end
+
 local function SaveIncident(self, event, attribution, action)
+    local incidents, inCombat = self.db.incidents, not not InCombatLockdown()
+    attribution, action = ReadText(attribution, 160), ReadText(action, 300)
+    if event ~= "MANUAL_MARK" and CountRepeat(incidents, event, attribution, action, inCombat) then return end
     local now = GetTime()
     local loot = {}
     for _, entry in ipairs(self.recentLoot) do
@@ -60,13 +78,12 @@ local function SaveIncident(self, event, attribution, action)
     end
     local stack = event ~= "MANUAL_MARK" and CaptureStack() or nil
     local addonsAvailable, enabledAddons = pcall(GetEnabledAddons)
-    local incidents = self.db.incidents
     table.insert(incidents, 1, {
         event = event,
-        attribution = ReadText(attribution, 160),
-        action = ReadText(action, 300),
+        attribution = attribution,
+        action = action,
         timestamp = time(),
-        inCombat = not not InCombatLockdown(),
+        inCombat = inCombat,
         input = input,
         loot = loot,
         stack = stack,
@@ -95,6 +112,10 @@ local function ShowIncident(self, msg)
         date("%Y-%m-%d %H:%M:%S", incident.timestamp), incident.event,
         incident.attribution or "no addon reported", incident.action or "no action reported",
         incident.input, incident.inCombat and "in combat" or "out of combat"))
+    if (incident.count or 1) > 1 then
+        self:Print(("Happened %d times since %s. The details below are from the first time."):format(incident.count,
+            date("%Y-%m-%d %H:%M:%S", incident.firstTimestamp)))
+    end
     if incident.enabledAddons then
         local names = #incident.enabledAddons > 0 and table.concat(incident.enabledAddons, ", ") or "none"
         self:Print("Other enabled addons: " .. names)

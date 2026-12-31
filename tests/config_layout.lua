@@ -40,9 +40,19 @@ assert(m_utilsBuffConditionExpression.width == host.width - 70)
 assert(m_utilsBuffConditionExpression.height > 90)
 assert(m_utilsBuffConditionClose.point[2] + m_utilsBuffConditionClose.width <= host.width - 20 + 0.001)
 
+-- However many features there are, their list ends above the shortcut button, with room for the icons.
+for index = 1, #addon:GetModules() do
+    local tab = _G["m_utilsConfigTab" .. index]
+    assert(tab.point[3] - tab.height >= -602 and tab.height >= 26, tab.configFeature .. " does not fit the feature list")
+end
+
 local stats = addon:GetModule("m_stats")
 assert(m_utilsStatsWindow1.width > 84 and m_utilsStatsWindow1.height == 28)
-assert(m_utilsStatsWindow4.point[2] + m_utilsStatsWindow4.width == m_utilsConfigPage4.width - 18)
+assert(math.abs(m_utilsStatsWindow5.point[2] + m_utilsStatsWindow5.width - (m_utilsConfigPage4.width - 18)) < 0.001)
+-- The day columns fit between the labels and the totals.
+local firstDay = stats.dayValues[1][1]
+assert(m_utilsConfigPage4.width + firstDay.point[2] - firstDay.width >= 18 + stats.dayLabelWidth, "Day columns cover the labels")
+assert(stats.dayValues[1][7].point[2] <= -100 and stats.dayValues[1][2].point[2] - firstDay.point[2] > firstDay.width)
 assert(stats.rowValues[1].width > 200 and stats.snapshotLabel.width == m_utilsConfigPage4.width - 36)
 
 -- Settings rows: one below the other, all inside the page, with a help text.

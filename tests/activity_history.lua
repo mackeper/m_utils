@@ -2,7 +2,7 @@ local test = ...
 local saved = {}
 local globals = { "C_Item", "C_Container", "C_Spell", "C_SpellBook", "TooltipDataProcessor", "Auctionator", "TSM_API",
     "GetTime", "UnitXP", "UnitXPMax", "UnitLevel", "GetProfessions", "GetProfessionInfo", "GetRealZoneText", "GameTooltip", "GetNumLootItems", "SendChatMessage",
-    "GOLD_AMOUNT", "SILVER_AMOUNT", "COPPER_AMOUNT", "YOU_LOOT_MONEY", "LOOT_MONEY_SPLIT" }
+    "time", "date", "GOLD_AMOUNT", "SILVER_AMOUNT", "COPPER_AMOUNT", "YOU_LOOT_MONEY", "LOOT_MONEY_SPLIT" }
 for _, name in ipairs(globals) do saved[name] = _G[name] end
 GOLD_AMOUNT = "%d Gold"
 SILVER_AMOUNT = "%d Silver"
@@ -19,6 +19,9 @@ end
 local now, rank, zone = 100, 10, "Westfall"
 local xp, xpMax, level = 100, 1000, 10
 GetTime = function() return now end
+local wall = 1790000000
+time = function() return wall end
+date = os.date
 UnitXP = function(unit) assert(unit == "player"); return xp end
 UnitXPMax = function(unit) assert(unit == "player"); return xpMax end
 UnitLevel = function(unit) assert(unit == "player"); return level end
@@ -94,10 +97,14 @@ assert(not first.byID and not first.trunks and not first.startedAt, "History sav
 mod:EndActivitySession()
 assert(#history == 1, "Repeated End duplicated the history entry")
 assert(#summaries == 1, "Repeated End duplicated the chat summary")
-assert(mod.historyRows[1].columns[1].text == "Duskwood")
-assert(mod.historyRows[1].columns[2].text == "6" and mod.historyRows[1].columns[3].text == "+6")
-assert(mod.historyRows[1].columns[4].text == mod:FormatProfessionMoney(30, 1))
-assert(mod.historyRows[1].columns[5].text == mod:FormatProfessionMoney(800, 1))
+assert(first.endedAt == wall)
+local cells = mod.historyRows[1].columns
+assert(cells[1].text == date("%Y-%m-%d", wall) and cells[2].text == "Duskwood")
+assert(cells[3].text == "6" and cells[4].text == "+6" and cells[5].text == "0")
+-- 10608 looted plus 30 at a vendor in 75 seconds; the star marks an item without a price.
+assert(cells[6].text == mod:FormatProfessionMoney(10638 * 3600 / 75, 1))
+assert(cells[7].text == mod:FormatProfessionMoney(800, 1))
+assert(mod.historyBest.text:find("10 minutes", 1, true), "A short session decided the best zone")
 
 -- History is a separate read-only page; the real session keeps tracking.
 mod:StartActivitySession()
@@ -138,7 +145,7 @@ mod:EndActivitySession()
 assert(#history == 2 and history[2] == first, "History is not newest first")
 assert(history[1].total == 2 and history[1].vendor == 19998 and history[1].auction == nil
     and history[1].gold == 0)
-assert(mod.historyRows[1].columns[5].text == "Unavailable")
+assert(mod.historyRows[1].columns[7].text == "Unavailable")
 assert(#summaries == 2 and summaries[2]:find("AH est.: Unavailable", 1, true)
     and summaries[2]:find("Gold looted: " .. mod:FormatProfessionMoney(0), 1, true))
 mod.historyRows[1].scripts.OnClick(mod.historyRows[1])
@@ -371,4 +378,43 @@ assert(mod.historyDetailXP.text == "XP: 150  |  XP/h: 9000.0",
     "History detail did not show the XP total and hourly rate")
 mod, addon = test.reload(m_utilsDB)
 assert(mod.db.activityHistory[1].xp == 150, "Reload lost the historical XP")
+
+-- Best zones use all sessions of a zone together, and sessions from before dates and coins were saved still work.
+local function Entry(zone, elapsed, gold, vendor, xp, endedAt)
+    return { zone = zone, elapsed = elapsed, gold = gold, vendor = vendor, vendorMissing = 0, xp = xp, endedAt = endedAt,
+        total = 1, skillGain = 0, skills = {}, items = {} }
+end
+local lucky, old = Entry("Lucky", 30, 90000, 0, 9000, wall), Entry("Westfall", 400, nil, 1000, nil, nil)
+local westfall, duskwood = Entry("Westfall", 400, 2000, 1000, 100, wall), Entry("Duskwood", 1200, 0, 600, 5000, wall)
+local unknown, instant = Entry("Unknown zone", 5000, 900000, 0, 900000, wall), Entry("Lucky", 0, 0, 0, 0, wall)
+mod.db.activityHistory = { lucky, old, westfall, duskwood, unknown, instant }
+mod:RefreshActivityHistory()
+local bestGold, bestXP = mod:GetBestActivityZones()
+assert(bestGold.name == "Westfall" and bestGold.goldRate == 18000 and bestXP.name == "Duskwood" and bestXP.xpRate == 15000)
+assert(mod.historyBest.text == "Best gold: Westfall, " .. mod:FormatProfessionMoney(18000) .. "/h  |  Best XP: Duskwood, 15.0k/h")
+assert(mod.historyRows[2].columns[1].text == "—" and mod.historyRows[2].columns[5].text == "—")
+assert(mod.historyRows[6].columns[5].text == "--" and mod.historyRows[6].columns[6].text == "--")
+
+-- Deleting takes two presses, and removes only the open session.
+local remove = m_utilsActivityHistoryDelete
+mod.historyRows[2].scripts.OnClick(mod.historyRows[2])
+assert(remove.text == "Delete session" and not mod.historyDetailSummary.text:find("%d%d%d%d%-"))
+remove.scripts.OnClick()
+assert(remove.text == "Confirm delete" and #mod.db.activityHistory == 6, "One press deleted a session")
+m_utilsActivityHistoryBack.scripts.OnClick()
+mod.historyRows[3].scripts.OnClick(mod.historyRows[3])
+assert(remove.text == "Delete session", "The confirmation carried over to another session")
+assert(mod.historyDetailSummary.text:find(date("%Y-%m-%d %H:%M", wall), 1, true))
+remove.scripts.OnClick()
+remove.scripts.OnClick()
+assert(#mod.db.activityHistory == 5 and mod.db.activityHistory[2] == old and mod.db.activityHistory[3] == duskwood)
+assert(mod.historyList:IsShown() and not mod.historyDetails:IsShown())
+assert(mod.historyRows[3].entry == duskwood and mod.historyRows[5]:IsShown() and not mod.historyRows[6]:IsShown())
+assert(mod:GetBestActivityZones().name == "Duskwood", "The best zone still counts a deleted session")
+while mod.db.activityHistory[1] do
+    mod.historyRows[1].scripts.OnClick(mod.historyRows[1])
+    remove.scripts.OnClick()
+    remove.scripts.OnClick()
+end
+assert(mod.historyEmpty.text:find("No completed sessions", 1, true) and mod.historyBest.text == "")
 for _, name in ipairs(globals) do _G[name] = saved[name] end

@@ -2,12 +2,15 @@ local addon = _G.m_utils
 if not addon then return end
 local mod = addon:GetModule("m_professions")
 
+-- A zone needs this much tracked time before it can be the best one, so a single lucky drop does not win.
+local BEST_ZONE_SECONDS = 600
+
 function mod:ArchiveActivitySession()
     local session = self.activitySession
     self:RefreshActivitySkills()
     self:RefreshActivityZone()
     local entry = {
-        zone = session.zone or "Unknown zone", total = 0, elapsed = self:ActivityElapsed(),
+        endedAt = time(), zone = session.zone or "Unknown zone", total = 0, elapsed = self:ActivityElapsed(),
         items = {}, skills = {}, skillGain = 0, vendor = 0, vendorMissing = 0,
         auction = 0, auctionMissing = 0, gold = session.gold or 0, xp = session.xp or 0,
     }
@@ -52,13 +55,57 @@ function mod:ArchiveActivitySession()
     return entry
 end
 
-local function Columns(parent, widths, labels, y)
+local function PerHour(value, elapsed)
+    return elapsed > 0 and value * 3600 / elapsed or nil
+end
+
+local function FormatXPRate(rate)
+    if not rate then return "--" end
+    return rate >= 10000 and string.format("%.1fk", rate / 1000) or string.format("%.0f", rate)
+end
+
+-- What the session earned for certain: coins, and what a vendor pays for the items.
+local function EntryGold(entry)
+    return (entry.gold or 0) + entry.vendor
+end
+
+function mod:GetBestActivityZones()
+    local zones, bestGold, bestXP = {}, nil, nil
+    for _, entry in ipairs(self.db.activityHistory or {}) do
+        if entry.zone ~= "Unknown zone" then
+            local zone = zones[entry.zone] or { name = entry.zone, elapsed = 0, gold = 0, xp = 0 }
+            zones[entry.zone] = zone
+            zone.elapsed = zone.elapsed + entry.elapsed
+            zone.gold, zone.xp = zone.gold + EntryGold(entry), zone.xp + (entry.xp or 0)
+        end
+    end
+    for _, zone in pairs(zones) do
+        if zone.elapsed >= BEST_ZONE_SECONDS then
+            zone.goldRate, zone.xpRate = PerHour(zone.gold, zone.elapsed), PerHour(zone.xp, zone.elapsed)
+            if zone.gold > 0 and (not bestGold or zone.goldRate > bestGold.goldRate) then bestGold = zone end
+            if zone.xp > 0 and (not bestXP or zone.xpRate > bestXP.xpRate) then bestXP = zone end
+        end
+    end
+    return bestGold, bestXP
+end
+
+function mod:DeleteActivityHistoryEntry(entry)
+    for i, saved in ipairs(self.db.activityHistory or {}) do
+        if saved == entry then
+            table.remove(self.db.activityHistory, i)
+            break
+        end
+    end
+    self:RefreshActivityHistory()
+end
+
+local function Columns(parent, widths, labels, y, left)
     local columns, x = {}, 0
     for i, width in ipairs(widths) do
         local text = parent:CreateFontString(nil, "ARTWORK", labels and "GameFontNormal" or "GameFontHighlight")
         text:SetPoint("TOPLEFT", x, y)
         text:SetSize(width - 8, 24)
-        text:SetJustifyH(i == 1 and "LEFT" or "RIGHT")
+        text:SetJustifyH(i <= (left or 1) and "LEFT" or "RIGHT")
         text:SetWordWrap(false)
         if labels then text:SetText(labels[i]) end
         columns[i], x = text, x + width
@@ -83,8 +130,10 @@ end
 function mod:ShowActivityHistoryEntry(entry)
     self.historyList:Hide()
     self.historyDetails:Show()
-    self.historyDetailSummary:SetText(string.format("%s  |  Items: %d  |  Elapsed: %d:%02d",
-        entry.zone, entry.total, math.floor(entry.elapsed / 60), math.floor(entry.elapsed % 60)))
+    self.historyEntry = entry
+    self:SetHistoryDeleteArmed(false)
+    self.historyDetailSummary:SetText(string.format("%s%s  |  Items: %d  |  Elapsed: %d:%02d",
+        entry.endedAt and date("%Y-%m-%d %H:%M  |  ", entry.endedAt) or "", entry.zone, entry.total, math.floor(entry.elapsed / 60), math.floor(entry.elapsed % 60)))
     self.historyDetailXP:SetText(entry.xp ~= nil and ("XP: " .. entry.xp .. "  |  XP/h: "
         .. (entry.elapsed > 0 and string.format("%.1f", entry.xp * 3600 / entry.elapsed) or "--")) or "XP: —")
     self.historyDetailValues:SetText("Vendor: " .. self:FormatProfessionMoney(entry.vendor, entry.vendorMissing)
@@ -141,6 +190,12 @@ function mod:ShowActivityHistoryEntry(entry)
     self.historyDetailScroll:SetVerticalScroll(0)
 end
 
+-- Deleting takes two presses of the same button.
+function mod:SetHistoryDeleteArmed(armed)
+    self.historyDeleteArmed = armed
+    self.historyDelete:SetText(armed and "Confirm delete" or "Delete session")
+end
+
 function mod:RefreshActivityHistory()
     if not self.historyList then return end
     local history = self.db.activityHistory or {}
@@ -152,25 +207,38 @@ function mod:RefreshActivityHistory()
             row:SetPoint("TOPLEFT", 0, -(i - 1) * 30)
             row:SetSize(self.historyWidth, 28)
             row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
-            row.columns = Columns(row, self.historyWidths, nil, -3)
+            row.columns = Columns(row, self.historyWidths, nil, -3, 2)
             row:SetScript("OnClick", function(button) self:ShowActivityHistoryEntry(button.entry) end)
             self.historyRows[i] = row
         end
         row.entry = entry
-        row.columns[1]:SetText(entry.zone)
-        row.columns[2]:SetText(tostring(entry.total))
-        row.columns[3]:SetText("+" .. entry.skillGain)
-        row.columns[4]:SetText(self:FormatProfessionMoney(entry.vendor, entry.vendorMissing))
-        row.columns[5]:SetText(entry.auction and self:FormatProfessionMoney(entry.auction, entry.auctionMissing) or "Unavailable")
+        local goldRate = PerHour(EntryGold(entry), entry.elapsed)
+        row.columns[1]:SetText(entry.endedAt and date("%Y-%m-%d", entry.endedAt) or "—")
+        row.columns[2]:SetText(entry.zone)
+        row.columns[3]:SetText(tostring(entry.total))
+        row.columns[4]:SetText("+" .. entry.skillGain)
+        row.columns[5]:SetText(entry.xp and FormatXPRate(PerHour(entry.xp, entry.elapsed)) or "—")
+        row.columns[6]:SetText(goldRate and self:FormatProfessionMoney(goldRate, entry.vendorMissing) or "--")
+        row.columns[7]:SetText(entry.auction and self:FormatProfessionMoney(entry.auction, entry.auctionMissing) or "Unavailable")
         row:Show()
     end
+    for i = #history + 1, #self.historyRows do
+        self.historyRows[i].entry = nil
+        self.historyRows[i]:Hide()
+    end
+    local gold, xp = self:GetBestActivityZones()
+    local best = {}
+    if gold then best[1] = "Best gold: " .. gold.name .. ", " .. self:FormatProfessionMoney(gold.goldRate) .. "/h" end
+    if xp then best[#best + 1] = "Best XP: " .. xp.name .. ", " .. FormatXPRate(xp.xpRate) .. "/h" end
+    self.historyBest:SetText(#best > 0 and table.concat(best, "  |  ")
+        or #history > 0 and "The best zone shows after 10 minutes in one zone." or "")
     self.historyContent:SetSize(self.historyWidth, math.max(self.historyScroll:GetHeight(), #history * 30))
 end
 
 function mod:BuildActivityHistoryConfigUI(parent)
     local width = parent:GetWidth() - 72
     self.historyWidth = width
-    self.historyWidths = { width * 0.30, width * 0.10, width * 0.12, width * 0.24, width * 0.24 }
+    self.historyWidths = { width * 0.14, width * 0.23, width * 0.08, width * 0.08, width * 0.10, width * 0.18, width * 0.19 }
     self.historyItemWidths = { width * 0.42, width * 0.10, width * 0.24, width * 0.24 }
     local list = CreateFrame("Frame", nil, parent)
     list:SetAllPoints()
@@ -178,12 +246,17 @@ function mod:BuildActivityHistoryConfigUI(parent)
     local help = list:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     help:SetPoint("TOPLEFT", 24, 0)
     help:SetText("Completed sessions, newest first. Click one for its items.")
-    parent.configHelp = "Details are read-only; excluded items are gray. Prices are saved at session end."
+    parent.configHelp = "Gold/h is looted gold plus the vendor value of the items. The best zone counts zones with at "
+        .. "least 10 minutes in all their sessions together.\n\nExcluded items are gray. Prices are saved at session end."
     local headers = CreateFrame("Frame", nil, list)
-    headers:SetPoint("TOPLEFT", 24, -34)
+    headers:SetPoint("TOPLEFT", 24, -52)
     headers:SetSize(width, 24)
-    Columns(headers, self.historyWidths, { "Zone", "Items", "Skill gain", "Vendor", "AH est." }, 0)
-    self.historyScroll, self.historyContent = HistoryScroll(list, width, parent:GetHeight() - 90, 62)
+    Columns(headers, self.historyWidths, { "Date", "Zone", "Items", "Skill", "XP/h", "Gold/h", "AH est." }, 0, 2)
+    self.historyBest = list:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    self.historyBest:SetPoint("TOPLEFT", 24, -22)
+    self.historyBest:SetSize(width, 22)
+    self.historyBest:SetJustifyH("LEFT")
+    self.historyScroll, self.historyContent = HistoryScroll(list, width, parent:GetHeight() - 108, 80)
     self.historyEmpty = self.historyContent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     self.historyEmpty:SetPoint("TOPLEFT", 0, 0)
     local details = CreateFrame("Frame", nil, parent)
@@ -194,6 +267,19 @@ function mod:BuildActivityHistoryConfigUI(parent)
     back:SetSize(150, 26)
     back:SetText("Back to history")
     back:SetScript("OnClick", function() details:Hide(); list:Show() end)
+    local delete = addon:CreateButton("danger", "m_utilsActivityHistoryDelete", details)
+    delete:SetPoint("TOPRIGHT", -48, 0)
+    delete:SetSize(150, 26)
+    delete:SetScript("OnClick", function()
+        if not self.historyDeleteArmed then return self:SetHistoryDeleteArmed(true) end
+        local entry = self.historyEntry
+        details:Hide()
+        list:Show()
+        self:DeleteActivityHistoryEntry(entry)
+    end)
+    details:SetScript("OnHide", function() self:SetHistoryDeleteArmed(false) end)
+    self.historyDelete = delete
+    self:SetHistoryDeleteArmed(false)
     self.historyDetailSummary = details:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     self.historyDetailSummary:SetPoint("TOPLEFT", 24, -36)
     self.historyDetailSummary:SetSize(width, 22)

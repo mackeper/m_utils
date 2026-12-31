@@ -5,6 +5,8 @@ if not addon then return end
 -- above the features replaces the settings with a list of matches. ConfigPad.lua adds the controller.
 local NAV_WIDTH, PANE_WIDTH, PANE_HEIGHT = 244, 748, 632
 local HEADER_HEIGHT, MAX_RESULTS = 76, 16
+-- The feature list runs from below the search box to the shortcut button.
+local LIST_TOP, LIST_BOTTOM, HEADING_HEIGHT, MAX_ROW_STEP = 40, 602, 26, 36
 local GROUPS = { "Controller", "Combat", "World", "Gold & skills", "Extras" }
 
 -- What the player sees for each module, in list order. height is the room its settings need.
@@ -352,7 +354,7 @@ local function BuildNav()
     search.placeholder:SetTextColor(0.55, 0.60, 0.62)
     search.placeholder:SetText("Search all settings")
     if addon.ConfigShortcut then
-        addon.ConfigShortcut:CreateButton(nav, NAV_WIDTH):SetPoint("TOPLEFT", 0, -606)
+        addon.ConfigShortcut:CreateButton(nav, NAV_WIDTH):SetPoint("TOPLEFT", 0, -LIST_BOTTOM - 4)
     end
     search:SetScript("OnTextChanged", Layout)
     search:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
@@ -467,7 +469,13 @@ function addon:BuildConfigUI()
     for i, mod in ipairs(self:GetModules()) do BuildRow(i, mod) end
     table.sort(ordered, function(a, b) return a.order < b.order end)
 
-    local y = 40
+    local used, headings = {}, 0
+    for _, row in ipairs(ordered) do
+        if not used[row.group] then used[row.group], headings = true, headings + 1 end
+    end
+    local step = math.min(MAX_ROW_STEP,
+        math.floor((LIST_BOTTOM - LIST_TOP - headings * HEADING_HEIGHT) / math.max(1, #ordered)))
+    local y = LIST_TOP
     for _, name in ipairs(GROUPS) do
         local heading
         for _, row in ipairs(ordered) do
@@ -477,10 +485,11 @@ function addon:BuildConfigUI()
                     heading:SetPoint("TOPLEFT", 6, -y - 8)
                     heading:SetText(name)
                     heading:SetTextColor(0.62, 0.68, 0.70)
-                    y = y + 26
+                    y = y + HEADING_HEIGHT
                 end
                 row.tab:SetPoint("TOPLEFT", 0, -y)
-                y = y + 36
+                row.tab:SetHeight(step - 2)
+                y = y + step
             end
         end
     end

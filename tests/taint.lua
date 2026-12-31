@@ -82,6 +82,36 @@ assert(#incidents == 10 and incidents[1].action == "action12" and incidents[10].
 assert(#incidents[1].loot == 10 and incidents[1].input == "unknown" and not incidents[1].stack)
 assert(not incidents[1].enabledAddons, "An unavailable addon list must not appear empty")
 
+-- A burst of one error counts up on a single entry, which keeps the first details and moves to the top.
+local oldest = incidents[10]
+local firstSeen = incidents[4].timestamp
+now = 200
+for _ = 1, 25 do fire("ADDON_ACTION_BLOCKED", "m_utils", "action9") end
+assert(#incidents == 10 and incidents[10] == oldest, "A repeated error pushed out other entries")
+local burst = incidents[1]
+assert(burst.action == "action9" and burst.count == 26 and burst.timestamp == time()
+    and burst.firstTimestamp == firstSeen and #burst.loot == 10)
+local printed = {}
+local originalPrint = mod.Print
+mod.Print = function(_, text) printed[#printed + 1] = text end
+command("")
+assert(table.concat(printed, "\n"):find("Happened 26 times since " .. date("%Y-%m-%d %H:%M:%S", firstSeen), 1, true))
+printed = {}
+command("2")
+assert(not table.concat(printed, "\n"):find("Happened", 1, true), "A single error looks repeated")
+mod.Print = originalPrint
+-- The same error in combat, from another addon, or a manual mark is its own entry.
+inCombat = true
+fire("ADDON_ACTION_BLOCKED", "m_utils", "action9")
+fire("ADDON_ACTION_BLOCKED", "Other", "action9")
+command("mark")
+command("mark")
+assert(incidents[1].event == "MANUAL_MARK" and incidents[2].event == "MANUAL_MARK"
+    and incidents[3].attribution == "Other" and incidents[4].inCombat and incidents[5] == burst)
+for i = 1, 4 do assert(not incidents[i].count) end
+inCombat = false
+fire("ADDON_ACTION_BLOCKED", "m_utils", "action12")
+
 assert(addon:DisableModule(mod))
 fire("ADDON_ACTION_BLOCKED", "m_utils", "ignored")
 assert(incidents[1].action == "action12", "Disabled module still recorded events")

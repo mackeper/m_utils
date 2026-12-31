@@ -7,6 +7,10 @@ local mod = addon:RegisterModule({
     defaultEnabled = true,
 })
 
+-- Events only mark the display as outdated. It is redrawn once per MIN_INTERVAL at most, however many events arrive,
+-- and once per POLL_INTERVAL without any.
+local MIN_INTERVAL, POLL_INTERVAL = 0.1, 0.25
+
 local function Readable(value, kind)
     return not (issecretvalue and issecretvalue(value)) and type(value) == kind
 end
@@ -320,6 +324,18 @@ function mod:UpdateTargets()
     if #self.entries > 0 then self.display:Show() else self.display:Hide() end
 end
 
+function mod:MarkOutdated()
+    self.outdated = true
+end
+
+-- A nameplate is reused for another enemy, so its labels cannot wait for the next redraw.
+function mod:ClearNameplate(unit)
+    local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
+    if not plate then return end
+    if self.markers[plate] then self.markers[plate]:Hide() end
+    if self.threatMarkers[plate] then self.threatMarkers[plate]:Hide() end
+end
+
 function mod:StopMoving()
     self:StopDragging(self.display, "dragging", "position")
 end
@@ -357,18 +373,19 @@ function mod:OnEnable()
     self:SeedNameplates()
     self:RegisterEvent("NAME_PLATE_UNIT_ADDED", function(self, _, unit)
         self.nameplates[unit] = true
-        self:UpdateTargets()
+        self:MarkOutdated()
     end)
     self:RegisterEvent("NAME_PLATE_UNIT_REMOVED", function(self, _, unit)
         self.nameplates[unit] = nil
-        self:UpdateTargets()
+        self:ClearNameplate(unit)
+        self:MarkOutdated()
     end)
     self:RegisterEvent("PLAYER_ENTERING_WORLD", function(self)
         self:SeedNameplates()
-        self:UpdateTargets()
+        self:MarkOutdated()
     end)
     self:RegisterEvent("UNIT_PET", function(self, _, unit)
-        if unit == "player" then self:UpdateTargets() end
+        if unit == "player" then self:MarkOutdated() end
     end)
     for _, event in ipairs({
         "UNIT_TARGET", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT",
@@ -376,13 +393,13 @@ function mod:OnEnable()
         "UNIT_FLAGS", "UNIT_HEALTH", "UNIT_PORTRAIT_UPDATE",
         "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE",
     }) do
-        self:RegisterEvent(event, self.UpdateTargets)
+        self:RegisterEvent(event, self.MarkOutdated)
     end
-    self.elapsed = 0
+    self.elapsed, self.outdated = 0, false
     self.updater:SetScript("OnUpdate", function(_, elapsed)
         self.elapsed = self.elapsed + elapsed
-        if self.elapsed >= 0.25 then
-            self.elapsed = 0
+        if self.elapsed >= (self.outdated and MIN_INTERVAL or POLL_INTERVAL) then
+            self.elapsed, self.outdated = 0, false
             self:UpdateTargets()
         end
     end)
