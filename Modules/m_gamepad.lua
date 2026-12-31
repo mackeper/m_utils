@@ -37,18 +37,27 @@ local defaultEmotes = {
     { name = "Shrug", token = "SHRUG" },
     { name = "Kiss", token = "KISS" },
 }
+local pullSeconds = 10
+-- "confirm" actions need a button press or click; letting go of the stick does not use them.
 local consoleActions = {
+    { id = "readyCheck", name = "Ready check", method = "StartReadyCheck" },
+    { id = "roleCheck", name = "Role check", method = "StartRoleCheck" },
+    { id = "pullCountdown", name = "Pull countdown", method = "StartPullCountdown", confirm = "start" },
+    { id = "roll", name = "Roll 1-100", method = "RollDice", confirm = "roll" },
+    { id = "resetInstances", name = "Reset instances", method = "ResetGroupInstances", confirm = "reset" },
+    { id = "leaveParty", name = "Leave party", method = "LeaveGroup", confirm = "leave" },
+    { id = "toggleHidden", name = "Toggle hidden", method = "ToggleHidden" },
     { id = "view1", name = "View 1", api = "SetView", value = 1 },
-    { id = "view2", name = "View 2", api = "SetView", value = 2 },
-    { id = "view3", name = "View 3", api = "SetView", value = 3 },
-    { id = "view4", name = "View 4", api = "SetView", value = 4 },
-    { id = "view5", name = "View 5", api = "SetView", value = 5 },
+    { id = "view2", name = "View 2", api = "SetView", value = 2, startHidden = true },
+    { id = "view3", name = "View 3", api = "SetView", value = 3, startHidden = true },
+    { id = "view4", name = "View 4", api = "SetView", value = 4, startHidden = true },
+    { id = "view5", name = "View 5", api = "SetView", value = 5, startHidden = true },
     { id = "zoomIn", name = "Zoom in", api = "CameraZoomIn", value = 5 },
     { id = "zoomOut", name = "Zoom out", api = "CameraZoomOut", value = 5 },
-    { id = "saveView2", name = "Save view 2", api = "SaveView", value = 2, confirm = true },
-    { id = "saveView3", name = "Save view 3", api = "SaveView", value = 3, confirm = true },
-    { id = "saveView4", name = "Save view 4", api = "SaveView", value = 4, confirm = true },
-    { id = "saveView5", name = "Save view 5", api = "SaveView", value = 5, confirm = true },
+    { id = "saveView2", name = "Save view 2", api = "SaveView", value = 2, confirm = "save", startHidden = true },
+    { id = "saveView3", name = "Save view 3", api = "SaveView", value = 3, confirm = "save", startHidden = true },
+    { id = "saveView4", name = "Save view 4", api = "SaveView", value = 4, confirm = "save", startHidden = true },
+    { id = "saveView5", name = "Save view 5", api = "SaveView", value = 5, confirm = "save", startHidden = true },
     { id = "cameraMaxOut", name = "Camera max out", api = "CameraZoomOut", value = 50 },
     { id = "minimapMaxOut", name = "Minimap max out", target = "Minimap", api = "SetZoom", value = 0 },
     { id = "activityStart", name = "Start activity", activity = "StartActivitySession" },
@@ -114,6 +123,19 @@ function mod:EnlargeWheelText(font)
     if path and size then font:SetFont(path, size + 2, flags or "") end
 end
 
+local tabs = {
+    { grid = "messages", name = "Messages" }, { grid = "emotes", name = "Emotes" }, { grid = "quests", name = "Quests" },
+    { grid = "console", name = "Console" }, { grid = "chat", name = "Chat" },
+}
+
+function mod:RefreshTabs()
+    local names = {}
+    for i, tab in ipairs(tabs) do
+        names[i] = tab.grid == self.activeGrid and "[ " .. tab.name .. " ]" or tab.name
+    end
+    self.gridLabel:SetText(table.concat(names, " | "))
+end
+
 BINDING_HEADER_MUTILS_GAMEPAD = "m_utils Gamepad"
 BINDING_NAME_MUTILS_QUICK_CHAT = "Open Quick Chat"
 
@@ -130,11 +152,17 @@ function mod:RefreshChannel()
         self.channelLabel:SetText("Local actions")
         if self.channelButton then self.channelButton:Hide() end
         return
+    elseif self.activeGrid == "chat" then
+        self.channelLabel:SetText("Recent chat")
+        if self.channelButton then self.channelButton:Hide() end
+        return
     end
     if self.channelButton then self.channelButton:Show() end
     local text = self.channel
     if self.recipient then
         text = "Whisper: " .. self.recipient .. (self.targetRecipient and " (target)" or "")
+    elseif self.replyChannel then
+        text = "Channel: " .. self.replyChannel.name
     end
     self.channelLabel:SetText(text)
 end
@@ -161,7 +189,7 @@ end
 
 function mod:CycleChannel()
     if not self.enabled or not self.display:IsShown()
-        or self.activeGrid == "emotes" or self.activeGrid == "console" then return end
+        or self.activeGrid == "emotes" or self.activeGrid == "console" or self.activeGrid == "chat" then return end
     self:RememberTarget()
     local choices = {
         { channel = "SAY" }, { channel = "PARTY" }, { channel = "RAID" },
@@ -187,10 +215,11 @@ function mod:CycleChannel()
         end
     end
     local nextChoice = choices[current % #choices + 1]
-    self.channel, self.recipient = nextChoice.channel, nextChoice.recipient
+    self.channel, self.recipient, self.replyChannel = nextChoice.channel, nextChoice.recipient, nil
     self.targetRecipient = nextChoice.isTarget == true
     self.channelChosen = true
     self:RefreshChannel()
+    self:RefreshHints()
 end
 
 function mod:InitPresets()
@@ -206,11 +235,20 @@ function mod:InitPresets()
             self.db.emotes[i] = { name = emote.name, token = emote.token }
         end
     end
+    -- Once per character, so that an action shown again in settings stays shown.
+    if not self.db.consoleStartHidden then
+        self.db.consoleStartHidden = true
+        if type(self.db.hiddenConsole) ~= "table" then self.db.hiddenConsole = {} end
+        for _, action in ipairs(consoleActions) do
+            if action.startHidden then self.db.hiddenConsole[action.id] = true end
+        end
+    end
 end
 
 function mod:ResetQuickChat()
     self.db.presets, self.db.emotes = nil, nil
     self.db.hiddenMessages, self.db.hiddenEmotes = nil, nil
+    self.db.messageUses, self.db.emoteUses = nil, nil
     self:InitPresets()
     self.editIndex, self.editorSelections = nil, nil
     self.stickSelection = nil
@@ -274,12 +312,31 @@ local function WheelEntries(self)
         or self.activeGrid == "console" and "console" or "messages"
     local entries = GridEntries(self, grid)
     local hidden = HiddenEntries(self, grid)
-    if not hidden or not next(hidden) then return entries end
+    if self.showHidden or not hidden or not next(hidden) then return entries end
     local visible = {}
     for i, entry in ipairs(entries) do
         if hidden[EntryKey(grid, entry, i)] ~= true then visible[#visible + 1] = entry end
     end
     return visible
+end
+
+function mod:HasHiddenEntries(grid)
+    local hidden = HiddenEntries(self, grid)
+    return hidden ~= nil and next(hidden) ~= nil
+end
+
+-- Shows hidden entries on every wheel that can hide them, until Quick Chat is opened again.
+function mod:ToggleHidden()
+    if not self.showHidden and not (self:HasHiddenEntries("messages") or self:HasHiddenEntries("emotes")
+        or self:HasHiddenEntries("console")) then
+        self:Print("Nothing is hidden. Clear Show on wheel in m_gamepad settings to hide an entry.")
+        return
+    end
+    self.showHidden = not self.showHidden
+    self.selected, self.firstRow, self.stickSelection = nil, 0, nil
+    -- Entries move, so a stick that is still held must not choose another one.
+    self.staleWedge = self:GetStickWedge(self:GetChatWheelSlots())
+    self:RefreshSelection()
 end
 
 function mod:SetEntryVisible(grid, index, visible)
@@ -305,6 +362,72 @@ local function RemoveHiddenEntry(self, grid, index, count)
     if not hidden then return end
     for i = index, count - 1 do hidden[i] = hidden[i + 1] end
     hidden[count] = nil
+end
+
+-- Uses are counted by message text or emote token, so they stay with an entry when the list changes order.
+local useFields = { messages = "messageUses", emotes = "emoteUses" }
+
+local function UseKey(grid, entry)
+    return grid == "emotes" and entry.token or MessageText(entry)
+end
+
+local function UseCount(self, grid, entry)
+    local uses = self.db[useFields[grid]]
+    return type(uses) == "table" and uses[UseKey(grid, entry)] or 0
+end
+
+local function CountUse(self, grid, entry)
+    if self.db.countUses ~= true then return end
+    local field = useFields[grid]
+    if type(self.db[field]) ~= "table" then self.db[field] = {} end
+    self.db[field][UseKey(grid, entry)] = UseCount(self, grid, entry) + 1
+end
+
+-- After an entry is changed or removed: moves its count to the new entry, if any.
+-- Another entry with the same text or token keeps the count.
+local function MoveUses(self, grid, old, new)
+    local uses, key = self.db[useFields[grid]], UseKey(grid, old)
+    if type(uses) ~= "table" or not uses[key] then return end
+    for _, entry in ipairs(GridEntries(self, grid)) do
+        if UseKey(grid, entry) == key then return end
+    end
+    if new then
+        local newKey = UseKey(grid, new)
+        uses[newKey] = (uses[newKey] or 0) + uses[key]
+    end
+    uses[key] = nil
+end
+
+-- Reorders the saved list once. Entries used equally often keep their order.
+function mod:SortByMostUsed(grid)
+    if not useFields[grid] then return false end
+    local entries, hidden = GridEntries(self, grid), HiddenEntries(self, grid)
+    local order, used = {}, false
+    for i, entry in ipairs(entries) do
+        local count = UseCount(self, grid, entry)
+        used = used or count > 0
+        order[i] = { entry = entry, count = count, index = i, hidden = hidden and hidden[i] }
+    end
+    if not used then return false end
+    table.sort(order, function(a, b)
+        if a.count ~= b.count then return a.count > b.count end
+        return a.index < b.index
+    end)
+    local editIndex
+    for i, item in ipairs(order) do
+        entries[i] = item.entry
+        if hidden then hidden[i] = item.hidden end
+        if item.index == self.editIndex then editIndex = i end
+    end
+    if self.activeGrid == grid then
+        self.selected, self.firstRow, self.stickSelection = nil, 0, nil
+        self:RefreshSelection()
+    end
+    if self.editorGrid == grid then
+        self.editIndex = editIndex
+        self:RefreshPresetEditor(true)
+    end
+    return true
 end
 
 local function WheelEntryText(grid, entry)
@@ -360,7 +483,7 @@ end
 
 function mod:RefreshSelection()
     if not self.buttons then return end
-    if self.activeGrid == "quests" then
+    if self.activeGrid == "quests" or self.activeGrid == "chat" then
         self.display:SetSize(820, 570)
         self.display:SetBackdropColor(0.06, 0.05, 0.04, 0.97)
         self.display:SetBackdropBorderColor(0.68, 0.53, 0.30)
@@ -375,7 +498,13 @@ function mod:RefreshSelection()
         self.positionLabel:SetText("")
         self.previousPage:Hide()
         self.nextPage:Hide()
-        self:RefreshQuestPane()
+        if self.activeGrid == "chat" then
+            self.questPane:Hide()
+            self:RefreshChatLog()
+        else
+            self.chatPane:Hide()
+            self:RefreshQuestPane()
+        end
         return
     end
     self.display:SetSize(560, 650)
@@ -387,6 +516,7 @@ function mod:RefreshSelection()
     self.wheelCenter:Show()
     self.wheelDetail:Show()
     self.questPane:Hide()
+    self.chatPane:Hide()
     self:RefreshHints()
     local entries = WheelEntries(self)
     local count, wheelSlots = #entries, self:GetChatWheelSlots()
@@ -420,6 +550,9 @@ function mod:RefreshSelection()
         if button.presetIndex then
             local entry = entries[index]
             local label = WheelEntryText(self.activeGrid, entry)
+            if self.showHidden and IsEntryHidden(self, self.activeGrid, entry, index) then
+                label = "|cff808080" .. label .. "|r"
+            end
             button:SetText(label)
             button:Show()
         else
@@ -430,8 +563,14 @@ function mod:RefreshSelection()
     local selected = self.selected and entries[self.selected]
     local selectedText = selected and WheelEntryText(self.activeGrid, selected) or ""
     self.wheelCenter:SetText(selectedText)
-    self.wheelDetail:SetText(self.activeGrid == "console" and selected and selected.confirm
-        and (selectedText .. " — press A / R3 / Enter or click to save") or selectedText)
+    local detail = selectedText
+    if selected and self.showHidden and IsEntryHidden(self, self.activeGrid, selected, self.selected) then
+        detail = detail .. " (hidden)"
+    end
+    if self.activeGrid == "console" and selected and selected.confirm then
+        detail = detail .. " — press A / R3 / Enter or click to " .. selected.confirm
+    end
+    self.wheelDetail:SetText(detail)
     if selected then
         local slot = self.selected - self.firstRow * wheelSlots
         self.wheelHighlight:SetRotation(-(slot - 1) * 2 * math.pi / wheelSlots)
@@ -469,7 +608,7 @@ function mod:RefreshPresetEditor(preserveEdit)
         for _, widget in ipairs({ self.editorScroll, self.presetPosition, self.presetEdit, self.emoteTokenLabel,
             self.emotePrivacy, self.emoteTokenDropdown, self.emoteTokenEdit,
             self.savePresetButton, self.addPresetButton, self.removePresetButton, self.resetQuickChatButton,
-            self.showOnWheelCheck, self.chatSlotsSlider }) do
+            self.showOnWheelCheck, self.chatSlotsSlider, self.countUsesCheck, self.sortByUseButton }) do
             widget:Hide()
         end
         self.presetStatus:SetText("")
@@ -492,13 +631,17 @@ function mod:RefreshPresetEditor(preserveEdit)
     local kind = isConsole and "Console action" or isEmote and "Emote" or "Message"
     self.presetPosition:SetText(self.editIndex and (kind .. " " .. self.editIndex .. " / " .. count)
         or (isConsole and "No Console actions" or isEmote and "No emotes" or "No messages"))
+    if entry and not isConsole and self.db.countUses == true then
+        self.presetPosition:SetText(self.presetPosition:GetText() .. ", used " .. UseCount(self, grid, entry) .. "x")
+    end
     self.showOnWheelCheck:Show()
     self.showOnWheelCheck:SetEnabled(entry ~= nil)
     self.showOnWheelCheck:SetChecked(entry ~= nil and not IsEntryHidden(self, grid, entry, self.editIndex))
     if isConsole then
         for _, widget in ipairs({ self.presetEdit, self.emoteTokenLabel, self.emotePrivacy,
             self.emoteTokenDropdown, self.emoteTokenEdit, self.savePresetButton,
-            self.addPresetButton, self.removePresetButton, self.resetQuickChatButton }) do
+            self.addPresetButton, self.removePresetButton, self.resetQuickChatButton,
+            self.countUsesCheck, self.sortByUseButton }) do
             widget:Hide()
         end
     else
@@ -517,6 +660,8 @@ function mod:RefreshPresetEditor(preserveEdit)
         self.addPresetButton:Show()
         self.removePresetButton:Show()
         self.resetQuickChatButton:Show()
+        self.countUsesCheck:Show()
+        self.sortByUseButton:Show()
     end
     if self.editorGrid == "messages" then self.messageEditorTab:LockHighlight() else self.messageEditorTab:UnlockHighlight() end
     if isEmote then self.emoteEditorTab:LockHighlight() else self.emoteEditorTab:UnlockHighlight() end
@@ -608,7 +753,9 @@ function mod:UpdateEmote(index, name, token)
     token = NormalizeEmoteToken(token)
     if type(index) ~= "number" or index % 1 ~= 0 or not self.db.emotes[index]
         or not ValidPreset(name) or not token then return false end
+    local old = self.db.emotes[index]
     self.db.emotes[index] = { name = name, token = token }
+    MoveUses(self, "emotes", old, self.db.emotes[index])
     self:RefreshSelection()
     self:RefreshPresetEditor()
     return true
@@ -617,7 +764,7 @@ end
 function mod:RemoveEmote(index)
     if type(index) ~= "number" or index % 1 ~= 0 or not self.db.emotes[index] then return false end
     RemoveHiddenEntry(self, "emotes", index, #self.db.emotes)
-    table.remove(self.db.emotes, index)
+    MoveUses(self, "emotes", table.remove(self.db.emotes, index))
     self.stickSelection = nil
     self:RefreshSelection()
     self:RefreshPresetEditor()
@@ -629,7 +776,9 @@ function mod:UpdatePreset(index, text, emote)
     if type(index) ~= "number" or index % 1 ~= 0 or not self.db.presets[index] or not entry then
         return false
     end
+    local old = self.db.presets[index]
     self.db.presets[index] = entry
+    MoveUses(self, "messages", old, entry)
     self:RefreshSelection()
     self:RefreshPresetEditor()
     return true
@@ -638,7 +787,7 @@ end
 function mod:RemovePreset(index)
     if type(index) ~= "number" or index % 1 ~= 0 or not self.db.presets[index] then return false end
     RemoveHiddenEntry(self, "messages", index, #self.db.presets)
-    table.remove(self.db.presets, index)
+    MoveUses(self, "messages", table.remove(self.db.presets, index))
     self.stickSelection = nil
     self:RefreshSelection()
     self:RefreshPresetEditor()
@@ -674,6 +823,9 @@ function mod:HandlePadStick(stick, x, y, len)
     if self.activeGrid == "quests" then
         self.questStick = len and len >= 0.3 and y or nil
         return false
+    elseif self.activeGrid == "chat" then
+        self.chatStick = len and len >= 0.3 and y or nil
+        return false
     end
     local selected
     if len and len >= 0.3 then
@@ -691,6 +843,8 @@ function mod:HandlePadStick(stick, x, y, len)
         local armed = self.stickSelection
         self.stickSelection = nil
         if not armed then return false end
+        -- A public channel needs a button press, so that a slip of the stick cannot post there.
+        if self.activeGrid == "messages" and self.channel == "CHANNEL" then return false end
         local action = self.activeGrid == "console" and self.selected and WheelEntries(self)[self.selected]
         if action and (action.confirm or self.db.sendOnRelease == false)
             and (not armed or armed == self.selected) then
@@ -736,16 +890,88 @@ local function RunActivityAction(self, method)
     return true
 end
 
+function mod:LeaveGroup()
+    if not IsInGroup() then
+        self:Print("You are not in a group.")
+        return false
+    end
+    local leave = C_PartyInfo and C_PartyInfo.LeaveParty or LeaveParty
+    if type(leave) ~= "function" or not pcall(leave) then
+        self:Print("Could not leave the group.")
+        return false
+    end
+    return true
+end
+
+local function StartGroupCheck(self, name, api, value)
+    if not IsInGroup() then
+        self:Print("You are not in a group.")
+        return false
+    end
+    if not UnitIsGroupLeader("player") and not (IsInRaid() and UnitIsGroupAssistant("player")) then
+        self:Print("Only the group leader or a raid assistant can start a " .. name .. ".")
+        return false
+    end
+    local ok, started
+    if type(api) == "function" then ok, started = pcall(api, value) end
+    if not ok or started == false then
+        self:Print("Could not start a " .. name .. ".")
+        return false
+    end
+    return true
+end
+
+function mod:StartReadyCheck()
+    return StartGroupCheck(self, "ready check", DoReadyCheck)
+end
+
+function mod:StartRoleCheck()
+    return StartGroupCheck(self, "role check", InitiateRolePoll)
+end
+
+function mod:StartPullCountdown()
+    return StartGroupCheck(self, "pull countdown", C_PartyInfo and C_PartyInfo.DoCountdown, pullSeconds)
+end
+
+function mod:RollDice()
+    if type(RandomRoll) ~= "function" or not pcall(RandomRoll, 1, 100) then
+        self:Print("Could not roll.")
+        return false
+    end
+    return true
+end
+
+function mod:ResetGroupInstances()
+    if IsInInstance() then
+        self:Print("Leave the instance before resetting it.")
+        return false
+    end
+    if IsInGroup() and not UnitIsGroupLeader("player") then
+        self:Print("Only the group leader can reset instances.")
+        return false
+    end
+    -- The game reports in chat which instances were reset.
+    if type(ResetInstances) ~= "function" or not pcall(ResetInstances) then
+        self:Print("Could not reset instances.")
+        return false
+    end
+    return true
+end
+
 function mod:SendSelected(withProgress)
     if not self.enabled or not self.display:IsShown() or not self.selected then return end
     if self.activeGrid == "emotes" then
         local entry = WheelEntries(self)[self.selected]
         if not entry then return end
         C_ChatInfo.PerformEmote(entry.token)
+        CountUse(self, "emotes", entry)
     elseif self.activeGrid == "console" then
         local action = WheelEntries(self)[self.selected]
         if not action then return end
-        if action and action.activity then
+        if action.method then
+            -- Toggle hidden returns nothing, which keeps Quick Chat open to use what it shows.
+            if not self[action.method](self) then return end
+        elseif action.activity then
             if not RunActivityAction(self, action.activity) then return end
         else
             local target = action and action.target and _G[action.target]
@@ -768,7 +994,7 @@ function mod:SendSelected(withProgress)
         end
     else
         local channel = self.channelChosen and self.channel or GetChannel()
-        local message, emote
+        local message, emote, preset
         if self.activeGrid == "quests" then
             local problem
             message, problem = self:GetQuestMessage(self.quests[self.selected], withProgress)
@@ -778,11 +1004,20 @@ function mod:SendSelected(withProgress)
                 return
             end
         else
-            local entry = WheelEntries(self)[self.selected]
-            if not entry then return end
-            message, emote = MessageText(entry), MessageEmote(entry)
+            preset = WheelEntries(self)[self.selected]
+            if not preset then return end
+            message, emote = MessageText(preset), MessageEmote(preset)
         end
-        C_ChatInfo.SendChatMessage(message, channel, nil, self.recipient)
+        local target = self.recipient
+        if channel == "CHANNEL" then
+            target = self:GetReplyChannelNumber()
+            if not target then
+                self:Print("You are no longer in that channel.")
+                return
+            end
+        end
+        C_ChatInfo.SendChatMessage(message, channel, nil, target)
+        if preset then CountUse(self, "messages", preset) end
         if emote then
             local ok = type(C_ChatInfo.PerformEmote) == "function" and pcall(C_ChatInfo.PerformEmote, emote)
             if not ok then self:Print("Message sent, but the emote could not be performed.") end
@@ -791,32 +1026,40 @@ function mod:SendSelected(withProgress)
     self.display:Hide()
 end
 
-function mod:SwitchGrid(direction)
-    if not self.enabled or not self.display:IsShown() then return end
+function mod:SelectGrid(grid)
     self.stickSelection = nil
-    local grids = { "messages", "emotes", "quests", "console" }
-    local index = self.activeGrid == "emotes" and 2 or self.activeGrid == "quests" and 3
-        or self.activeGrid == "console" and 4 or 1
-    -- A stick held to scroll quest text must not choose and send an entry on the next wheel.
-    if index == 3 then self.staleWedge = self:GetStickWedge(self:GetChatWheelSlots()) end
-    self.activeGrid = grids[((index - 1 + (direction or 1)) % #grids) + 1]
+    -- A stick held to scroll text must not choose and send an entry on the next wheel.
+    if self.activeGrid == "quests" or self.activeGrid == "chat" then
+        self.staleWedge = self:GetStickWedge(self:GetChatWheelSlots())
+    end
+    self.activeGrid = grid
     self.firstRow, self.selected = 0, nil
-    self.gridLabel:SetText(self.activeGrid == "emotes" and "Messages | [ Emotes ] | Quests | Console"
-        or self.activeGrid == "quests" and "Messages | Emotes | [ Quests ] | Console"
-        or self.activeGrid == "console" and "Messages | Emotes | Quests | [ Console ]"
-        or "[ Messages ] | Emotes | Quests | Console")
-    if self.activeGrid == "quests" then
+    self:RefreshTabs()
+    if grid == "quests" then
         self.questDataRequests = {}
         self:RefreshQuests(false)
+    elseif grid == "chat" then
+        self.questDataRequests = {}
+        self:OpenChatLog()
     else
         self:RefreshSelection()
     end
     self:RefreshChannel()
 end
 
+function mod:SwitchGrid(direction)
+    if not self.enabled or not self.display:IsShown() then return end
+    local index = 1
+    for i, tab in ipairs(tabs) do
+        if tab.grid == self.activeGrid then index = i end
+    end
+    self:SelectGrid(tabs[(index - 1 + (direction or 1)) % #tabs + 1].grid)
+end
+
 function mod:HandlePadButton(button)
     if not self.enabled or not self.display:IsShown() then return true end
     if self.activeGrid == "quests" and self:HandleQuestPadButton(button) then return false end
+    if self.activeGrid == "chat" and self:HandleChatPadButton(button) then return false end
     if button == "PADDUP" then self:MoveSelection(0, -1)
     elseif button == "PADDDOWN" then self:MoveSelection(0, 1)
     elseif button == "PADLTRIGGER" then self:MoveSelection(-1, 0)
@@ -824,6 +1067,7 @@ function mod:HandlePadButton(button)
     elseif button == "PAD1" or button == "PADRSTICK" then self:SendSelected()
     elseif button == "PAD2" then self.display:Hide()
     elseif button == "PAD4" then self:CycleChannel()
+    elseif button == "PAD3" and self:HasHiddenEntries(self.activeGrid) then self:ToggleHidden()
     elseif button == "PADLSHOULDER" then self:SwitchGrid(-1)
     elseif button == "PADRSHOULDER" then self:SwitchGrid(1)
     else return true end
@@ -833,6 +1077,7 @@ end
 function mod:HandleKeyboard(key)
     if not self.enabled or not self.display:IsShown() then return end
     if self.activeGrid == "quests" and self:HandleQuestKey(key) then return end
+    if self.activeGrid == "chat" and self:HandleChatKey(key) then return end
     if key == "UP" then self:MoveSelection(0, -1)
     elseif key == "DOWN" then self:MoveSelection(0, 1)
     elseif key == "LEFT" then self:MoveSelection(-1, 0)
@@ -840,6 +1085,7 @@ function mod:HandleKeyboard(key)
     elseif key == "Q" then self:SwitchGrid(-1)
     elseif key == "E" then self:SwitchGrid(1)
     elseif key == "C" then self:CycleChannel()
+    elseif key == "H" and self:HasHiddenEntries(self.activeGrid) then self:ToggleHidden()
     elseif key == "ENTER" then self:SendSelected()
     elseif key == "ESCAPE" then self.display:Hide() end
 end
@@ -1033,6 +1279,7 @@ function mod:CreateDisplay()
         self.buttons[i] = button
     end
     self:CreateQuestPane(frame)
+    self:CreateChatPane(frame)
     self.display = frame
 end
 
@@ -1042,12 +1289,12 @@ function mod:ToggleQuickChat()
     if self.display:IsShown() then
         self.display:Hide()
     else
-        self.selected, self.firstRow = nil, 0
+        self.selected, self.firstRow, self.showHidden = nil, 0, false
         self.staleWedge = self:GetStickWedge(self:GetChatWheelSlots())
-        self.activeGrid = "messages"
+        self.activeGrid, self.replyChannel = "messages", nil
         self:DetectPadInput()
         self.channel, self.recipient, self.channelChosen, self.targetRecipient = GetChannel(), nil, false, false
-        self.gridLabel:SetText("[ Messages ] | Emotes | Quests | Console")
+        self:RefreshTabs()
         self:RefreshSelection()
         self:RefreshChannel()
         self.display:Show()
@@ -1145,8 +1392,11 @@ function mod:OnEnable()
         if self.questDataRequests and self.questDataRequests[questID] == "pending" then
             self.questDataRequests[questID] = success and "loaded" or "failed"
             if self.display:IsShown() and self.activeGrid == "quests" then self:RefreshQuests(true) end
+            if self.display:IsShown() and self.activeGrid == "chat" then self:RefreshChatDetails() end
         end
     end)
+    self:RegisterChatLog()
+    self:RegisterEvent("ITEM_DATA_LOAD_RESULT", function(self, _, itemID) self:ChatItemLoaded(itemID) end)
 end
 
 function mod:OnDisable()
@@ -1335,18 +1585,47 @@ function mod:BuildConfigUI(parent, offset)
         if not self.resetQuickChatPending then
             self.resetQuickChatPending = true
             button:SetText("Confirm reset")
-            self.presetStatus:SetText("Click Confirm reset to restore messages, emotes and their visibility.")
+            self.presetStatus:SetText("Click Confirm reset to restore messages, emotes and their visibility, and clear use counts.")
             return
         end
         self.resetQuickChatPending = false
         button:SetText("Reset both grids")
         self:ResetQuickChat()
-        self.presetStatus:SetText("Messages, emotes and their visibility restored to defaults.")
+        self.presetStatus:SetText("Messages, emotes and their visibility restored to defaults. Use counts cleared.")
     end)
     self.resetQuickChatButton:SetScript("OnHide", function()
         self:CancelQuickChatReset()
         self.presetStatus:SetText("")
     end)
+    self.sortByUseButton = addon:CreateButton("action", nil, parent)
+    self.sortByUseButton:SetSize(150, 28)
+    self.sortByUseButton:SetPoint("TOPLEFT", 544, offset - 392)
+    self.sortByUseButton:SetText("Sort by most used")
+    self.sortByUseButton:SetScript("OnClick", function()
+        self:CancelQuickChatReset()
+        local kind = self.editorGrid == "emotes" and "emotes" or "messages"
+        if self:SortByMostUsed(self.editorGrid) then
+            self.presetStatus:SetText("Sorted " .. kind .. " by most used.")
+        else
+            self.presetStatus:SetText(self.db.countUses == true and "No " .. kind .. " have been used yet."
+                or "Turn on Count uses first, then use some " .. kind .. ".")
+        end
+    end)
+    addon:SetConfigHelp(self.sortByUseButton, "Sort by most used",
+        "Puts the messages or emotes you use most first. The order only changes when you press this.")
+    self.countUsesCheck = CreateFrame("CheckButton", "m_utilsQuickChatCountUses", parent, "UICheckButtonTemplate")
+    self.countUsesCheck:SetSize(24, 24)
+    self.countUsesCheck:SetPoint("TOPLEFT", 544, offset - 424)
+    _G.m_utilsQuickChatCountUsesText:SetText("Count uses")
+    self.countUsesCheck:SetChecked(self.db.countUses == true)
+    self.countUsesCheck:SetScript("OnClick", function(check)
+        self:CancelQuickChatReset()
+        self.presetStatus:SetText("")
+        self.db.countUses = check:GetChecked() == true
+        self:RefreshPresetEditor(true)
+    end)
+    addon:SetConfigHelp(self.countUsesCheck, "Count uses",
+        "Counts how often you use each message and emote, for Sort by most used. Turning it off keeps the counts.")
     self:CreateBar8Settings(parent, offset)
     self:RefreshPresetEditor()
 
@@ -1354,18 +1633,25 @@ function mod:BuildConfigUI(parent, offset)
         .. "Messages and emotes can also be edited, added or removed. "
         .. "Choose an emote from the dropdown or enter a custom token, such as WAVE, DANCE or BYE. "
         .. "A message's emote is optional and may be visible nearby even when you whisper; WoW may block it in combat. "
-        .. "The grids and visibility are saved per character. Reset both grids restores messages and emotes.\n\n"
+        .. "The grids and visibility are saved per character. Reset both grids restores messages and emotes. "
+        .. "Turn on Count uses to count what you send, then press Sort by most used to reorder the shown list. It is never reordered by itself.\n\n"
         .. "Drag the chat icon to an action bar, or click it and then click an action slot. "
         .. "This creates a character macro when needed; existing same-name macros are picked up unchanged. "
         .. "Macro creation and pickup require being out of combat.\n\n"
         .. "For direct gamepad access, assign Open Quick Chat in WoW's key bindings under m_utils Gamepad. "
         .. "To open a Macro Wheel, drag its icon to a gamepad action slot or bind Open Macro Wheel (2, 3 or 4). "
-        .. "L1 and R1 switch between messages, emotes, quests and local actions. LT and RT change wheel pages. "
+        .. "In a Macro Wheel, L1 and R1 (Left and Right on the keyboard) go to your other Macro Wheels that have actions. "
+        .. "L1 and R1 switch between messages, emotes, quests, local actions and recent chat. LT and RT change wheel pages. "
         .. "In Quests, Left and Right change the sort, LT and RT jump between groups, the right stick scrolls the quest text, X sends the link with your progress, and View or M shows the quest on the map outside combat. "
         .. "Tilt the right stick to select. Release it to use messages, emotes, local actions and Macro Wheel actions when enabled; "
-        .. "saving a view always requires A or R3. A or R3 also uses other selections. "
+        .. "saving a view, a pull countdown, rolling, resetting instances and leaving the party always require A or R3. A or R3 also uses other selections. "
+        .. "On a wheel with hidden entries, X or H shows or hides them; Toggle hidden in Console does the same. "
         .. "B cancels, and Y cycles chat destinations for messages and quest links. You can also click a choice.\n\n"
         .. "In the Macro Wheel tab, choose a slot and then an action, or drag a spell, item or macro onto the wheel. This works outside combat and uses no action bar slots.\n\n"
+        .. "The Quest Item Wheel (the bag icon) fills itself with the usable quest items in your bags, nearest quest first. "
+        .. "A, R3 or Enter without choosing uses the nearest item. Its items stay as they are in combat.\n\n"
+        .. "The Chat tab shows the links in recent chat lines. There you can reply or whisper with a message, invite the "
+        .. "player, or add a waypoint from coordinates. Replies to public channels are not sent on stick release.\n\n"
         .. "Quick Chat defaults to raid, party, or say. Y cycles say, party, raid, the current or last "
         .. "targeted player, and the last three players who whispered you this session while the module was enabled."
 end

@@ -216,6 +216,24 @@ local ok, err = pcall(function()
     menu.buttons[2]:Click()
     assert(chosen == 2 and not menu.shown)
 
+    -- A narrow control between wide rows is reached because it moves by its row, as Add item in Supplies does.
+    local above, below = New("CheckButton", list, 660, 200, 28, 28), New("EditBox", list, 350, 118, 46, 26)
+    above.configRow = New("Texture", nil, 4, 205, 740, 49)
+    local add = New("Button", list, 16, 144, 130, 28)
+    pad:Focus(above)
+    Press("PADDDOWN")
+    assert(pad.focus == below, "The layout no longer needs a row")
+    add.configRow = New("Texture", nil, 4, 147, 740, 34)
+    pad:Focus(above)
+    Press("PADDDOWN")
+    assert(pad.focus == add, "Down skipped the narrow control")
+    Press("PADDDOWN")
+    assert(pad.focus == below)
+    Press("PADDUP")
+    assert(pad.focus == add, "Up skipped the narrow control")
+    above.shown, below.shown, add.shown = false, false, false
+    pad:Focus(dropdown)
+
     -- Moving the mouse gives control back to it; combat passes every press on to the game.
     cursor = 50
     frame.scripts.OnUpdate()

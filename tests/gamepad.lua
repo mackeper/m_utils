@@ -1366,6 +1366,7 @@ local function RunQuestMap()
         mod:ToggleQuickChat()
         mod:HandlePadButton("PADLSHOULDER")
         mod:HandlePadButton("PADLSHOULDER")
+        mod:HandlePadButton("PADLSHOULDER")
         assert(mod.activeGrid == "quests")
     end
     InCombatLockdown = function() return combat end
@@ -1522,6 +1523,7 @@ local function RunQuestList()
     end
     local function OpenQuests()
         mod:ToggleQuickChat()
+        mod:HandlePadButton("PADLSHOULDER")
         mod:HandlePadButton("PADLSHOULDER")
         mod:HandlePadButton("PADLSHOULDER")
         assert(mod.activeGrid == "quests" and mod.questPane:IsShown(), "Quest tab did not open")
@@ -1764,7 +1766,9 @@ local function RunQuestList()
         mod:HandlePadButton("PADRSHOULDER")
         assert(mod.activeGrid == "console", "R1 did not move from quests to console")
         mod:HandlePadButton("PADRSHOULDER")
-        assert(mod.activeGrid == "messages", "R1 did not wrap from console to messages")
+        assert(mod.activeGrid == "chat" and mod.chatPane:IsShown(), "R1 did not move from console to chat")
+        mod:HandlePadButton("PADRSHOULDER")
+        assert(mod.activeGrid == "messages" and not mod.chatPane:IsShown(), "R1 did not wrap from chat to messages")
         mod:HandlePadButton("PAD2")
     end)
     if mod.display and mod.display:IsShown() then mod.display:Hide() end
@@ -1857,6 +1861,7 @@ local function RunTargetWhisper()
         GetQuestLink = function(questID) return questID == 101 and "|Hquest:101|h[Quest]|h" end
         sent = {}
         mod:ToggleQuickChat()
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "chat")
         assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "console")
         assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "quests")
         CycleToTarget()
@@ -2997,6 +3002,10 @@ local function RunConsole()
         { fn = "EndActivitySession", label = "Stop activity" },
         { fn = "ToggleActivityPause", label = "Pause / resume" },
     }
+    -- The group actions in front have their own test; hidden, they leave the wheel to the others.
+    local savedHidden = mod.db.hiddenConsole
+    mod.db.hiddenConsole = { readyCheck = true, roleCheck = true, pullCountdown = true, roll = true,
+        resetInstances = true, leaveParty = true, toggleHidden = true }
     local calls, printed = {}, {}
     local activityCalls = {}
     local professions
@@ -3124,7 +3133,7 @@ local function RunConsole()
 
     local function AssertGridLabel(active)
         local parts = {}
-        for _, name in ipairs({ "Messages", "Emotes", "Quests", "Console" }) do
+        for _, name in ipairs({ "Messages", "Emotes", "Quests", "Console", "Chat" }) do
             parts[#parts + 1] = name:lower() == active and ("[ " .. name .. " ]") or name
         end
         local expectedLabel = table.concat(parts, " | ")
@@ -3178,7 +3187,7 @@ local function RunConsole()
         sent, performed = {}, {}
         mod.db.sendOnRelease = true
 
-        -- Four grids in order: messages, emotes, quests, console.
+        -- Five grids in order: messages, emotes, quests, console, chat.
         mod:ToggleQuickChat()
         assert(mod.display:IsShown() and mod.activeGrid == "messages")
         AssertGridLabel("messages")
@@ -3189,8 +3198,11 @@ local function RunConsole()
         assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "console")
         AssertGridLabel("console")
         assert(mod.selected == nil and mod.firstRow == 0, "Console grid did not open unselected")
+        assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "chat")
+        AssertGridLabel("chat")
         assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "messages")
         AssertGridLabel("messages")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "chat")
         assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "console")
         AssertGridLabel("console")
         assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "quests")
@@ -3208,6 +3220,7 @@ local function RunConsole()
             "WHISPER", "Alice", true, false
         if mod.RefreshChannel then mod:RefreshChannel() end
         assert(mod.channelLabel:GetText() == "Whisper: Alice")
+        assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "chat")
         assert(mod:HandlePadButton("PADLSHOULDER") == false and mod.activeGrid == "console")
         local consoleChannelLabel = mod.channelLabel:GetText()
         for _ = 1, 3 do
@@ -3217,8 +3230,9 @@ local function RunConsole()
             assert(mod.channelLabel:GetText() == consoleChannelLabel,
                 "Y changed the console channel label")
         end
+        assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "chat")
         assert(mod:HandlePadButton("PADRSHOULDER") == false and mod.activeGrid == "messages",
-            "R1 did not wrap from console to messages")
+            "R1 did not wrap from chat to messages")
         assert(mod.channel == "WHISPER" and mod.recipient == "Alice",
             "Switching from console changed the chat destination")
         assert(mod:HandlePadButton("PAD4") == false
@@ -3297,7 +3311,6 @@ local function RunConsole()
         assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 14)
         assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 15)
         assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 16)
-        assert(mod:HandlePadButton("PADDDOWN") == false and mod.selected == 16)
         assert(mod:HandlePadButton("PADLTRIGGER") == false
             and mod.firstRow == 0 and mod.selected == nil)
         assert(mod:HandlePadButton("PADLTRIGGER") == false
@@ -3305,7 +3318,7 @@ local function RunConsole()
             "LT did not clamp on the first console page")
         SelectSlot(1)
         assert(mod.selected == 1)
-        assert(mod:HandlePadButton("PAD3") == true and mod.selected == 1,
+        assert(mod:HandlePadButton("PADBACK") == true and mod.selected == 1,
             "Unhandled button was consumed on the console grid")
 
         -- Stick wedges map to all four console actions on page 2.
@@ -3859,6 +3872,7 @@ local function RunConsole()
     SetView, CameraZoomIn, CameraZoomOut, SaveView = oldSetView, oldZoomIn, oldZoomOut, oldSaveView
     Minimap = oldMinimap
     mod.Print = oldPrint
+    mod.db.hiddenConsole = savedHidden
     mod.db.sendOnRelease = savedSendOnRelease
     if mod.sendOnReleaseCheck then
         mod.sendOnReleaseCheck:SetChecked(savedSendOnRelease ~= false)
@@ -3996,6 +4010,7 @@ local function RunVisibility()
     end
 
     local consoleLabels = {
+        "Ready check", "Role check", "Pull countdown", "Roll 1-100", "Reset instances", "Leave party", "Toggle hidden",
         "View 1", "View 2", "View 3", "View 4", "View 5",
         "Zoom in", "Zoom out", "Save view 2", "Save view 3", "Save view 4",
         "Save view 5", "Camera max out", "Minimap max out", "Start activity",
@@ -4231,15 +4246,15 @@ local function RunVisibility()
             assert(not widget:IsShown(), "Console editor showed an editable message/emote control")
         end
         local consoleEditorButtons = EditorButtons()
-        assert(#consoleEditorButtons == 16, "Console editor listed " .. #consoleEditorButtons
-            .. " actions instead of 16")
+        assert(#consoleEditorButtons == 23, "Console editor listed " .. #consoleEditorButtons
+            .. " actions instead of 23")
         for i, button in ipairs(consoleEditorButtons) do
             assert(button.presetIndex == i, "Console editor button order was wrong at " .. i)
             assert(button:GetText() == consoleLabels[i], "Console editor button " .. i
                 .. " was " .. tostring(button:GetText()) .. ", expected " .. consoleLabels[i])
         end
         assert(mod.editIndex == 1, "Console editor did not start on the first action")
-        assert(mod.presetPosition:GetText() == "Console action 1 / 16",
+        assert(mod.presetPosition:GetText() == "Console action 1 / 23",
             "Console editor position label was " .. tostring(mod.presetPosition:GetText()))
         assert(mod.showOnWheelCheck:IsEnabled() and mod.showOnWheelCheck:GetChecked() == true,
             "Console action did not start enabled for the wheel")
@@ -4250,10 +4265,10 @@ local function RunVisibility()
         mod:SelectEditorGrid("quests")
         assert(mod.editorGrid == savedGrid and mod.editIndex == savedIndex,
             "Invalid SelectEditorGrid changed the editor state")
-        assert(#EditorButtons() == 16, "Invalid SelectEditorGrid changed console editor buttons")
+        assert(#EditorButtons() == 23, "Invalid SelectEditorGrid changed console editor buttons")
 
         -- Every fixed console action can be hidden and shown from the visibility-only tab.
-        for i = 1, 16 do
+        for i = 1, 23 do
             ClickEditor(i, "Console visibility")
             assert(mod.showOnWheelCheck:GetChecked() == true,
                 "Console action " .. i .. " did not start visible")
@@ -4503,7 +4518,7 @@ local function RunVisibility()
             { "messages", 0, false }, { "messages", -1, false },
             { "messages", 1.5, false }, { "messages", #presetsRef + 1, false },
             { "emotes", 0, false }, { "emotes", #emotesRef + 1, false },
-            { "console", 0, false }, { "console", 17, false },
+            { "console", 0, false }, { "console", 24, false },
             { "messages", 1, nil }, { "messages", 1, 0 }, { "messages", 1, "true" },
             { "messages", 1, {} }, { "emotes", 1, nil }, { "emotes", 1, 1 },
             { "console", 1, nil }, { "console", 1, "false" },
@@ -4874,10 +4889,12 @@ local function RunVisibility()
 
         -- Console wheel filters actions, preserving SaveView confirmation and activity behavior.
         sent, performed = {}, {}
-        for _, index in ipairs({ 1, 6, 8, 12 }) do
+        for _, index in ipairs({ 8, 13, 15, 19 }) do
             assert(mod:SetEntryVisible("console", index, false))
         end
-        assert(SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 4)
+        -- The group actions in front have their own test.
+        for index = 1, 7 do assert(mod:SetEntryVisible("console", index, false)) end
+        assert(SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 11)
         local visibleConsole = {
             "View 2", "View 3", "View 4", "View 5", "Zoom out",
             "Save view 3", "Save view 4", "Save view 5", "Minimap max out",
@@ -5038,10 +5055,10 @@ local function RunVisibility()
             "Empty emote wheel performed an emote or closed")
 
         InstallFixtures()
-        for i = 1, 16 do
+        for i = 1, 23 do
             assert(mod:SetEntryVisible("console", i, false))
         end
-        assert(SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 16)
+        assert(SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 23)
         calls, activityCalls, sent, performed = {}, {}, {}, {}
         OpenGrid("console")
         assert(#WheelButtons() == 0 and mod.selected == nil
@@ -5187,7 +5204,7 @@ local function RunVisibility()
             "Hidden Console edit controls changed visibility flags")
         assert(mod.editorGrid == "console" and mod.editIndex == 2
             and mod.presetStatus:GetText() == "sentinel"
-            and #EditorButtons() == 16
+            and #EditorButtons() == 23
             and mod.editorButtons[2]:GetText() == consoleLabels[2]
             and #sent == 0 and #performed == 0,
             "Hidden Console edit controls changed the console grid or sent actions")
@@ -5258,6 +5275,233 @@ local function RunVisibility()
     if not ok then error(err, 0) end
 end
 
+local function RunMostUsed()
+    local fields = { "presets", "emotes", "hiddenMessages", "hiddenEmotes", "messageUses", "emoteUses", "countUses" }
+    local savedDb = {}
+    for _, field in ipairs(fields) do savedDb[field] = mod.db[field] end
+    local savedGrid, savedIndex = mod.editorGrid, mod.editIndex
+    local good, problem = pcall(function()
+        if not mod.enabled then assert(addon:EnableModule("m_gamepad", true)) end
+        if mod.display:IsShown() then mod:ToggleQuickChat() end
+        local function Use(grid, index)
+            mod:ToggleQuickChat()
+            if grid ~= "messages" then mod:SelectGrid(grid) end
+            mod.selected = index
+            mod:SendSelected()
+            assert(not mod.display:IsShown(), "Entry was not used")
+        end
+        local function Order(grid)
+            local names = {}
+            for i, entry in ipairs(grid == "emotes" and mod.db.emotes or mod.db.presets) do
+                names[i] = type(entry) == "table" and (entry.text or entry.name) or entry
+            end
+            return table.concat(names, ",")
+        end
+        local click = mod.sortByUseButton.scripts.OnClick
+        mod.db.presets = { "a", "b", { text = "c", emote = "OOM" }, "d" }
+        mod.db.emotes = { { name = "Wave", token = "WAVE" }, { name = "Bow", token = "BOW" } }
+        mod.db.hiddenMessages, mod.db.hiddenEmotes = { [2] = true }, nil
+        mod.db.messageUses, mod.db.emoteUses, mod.db.countUses = nil, nil, nil
+        mod.editorGrid, mod.editIndex = "messages", 4
+
+        -- Nothing is counted until the setting is on.
+        Use("messages", 1)
+        assert(mod.db.messageUses == nil, "A use was counted with the setting off")
+        click(mod.sortByUseButton)
+        assert(Order("messages") == "a,b,c,d" and mod.presetStatus:GetText():find("Turn on Count uses", 1, true))
+        mod.countUsesCheck:SetChecked(true)
+        mod.countUsesCheck.scripts.OnClick(mod.countUsesCheck)
+        assert(mod.db.countUses == true, "The setting was not saved")
+
+        -- b is hidden, so the wheel shows a, c, d. Using entries does not reorder them.
+        Use("messages", 3); Use("messages", 3); Use("messages", 2)
+        assert(mod.db.messageUses.d == 2 and mod.db.messageUses.c == 1, "Wrong messages were counted")
+        assert(mod.db.emoteUses == nil, "A message's emote was counted as an emote")
+        assert(Order("messages") == "a,b,c,d", "Messages were sorted without the button")
+        click(mod.sortByUseButton)
+        assert(Order("messages") == "d,c,a,b", "Wrong message order: " .. Order("messages"))
+        assert(mod.db.hiddenMessages[4] and not mod.db.hiddenMessages[2], "Hidden state did not follow its message")
+        assert(mod.editIndex == 1, "The edited message did not stay selected")
+        assert(Order("emotes") == "Wave,Bow", "Sorting messages changed the emotes")
+
+        Use("emotes", 2)
+        assert(mod.db.emoteUses.BOW == 1, "The emote was not counted")
+        mod:SelectEditorGrid("emotes")
+        click(mod.sortByUseButton)
+        assert(Order("emotes") == "Bow,Wave", "Wrong emote order: " .. Order("emotes"))
+
+        -- Counts follow an edited entry and go away with a removed one.
+        assert(mod:UpdatePreset(1, "d2") and mod.db.messageUses.d2 == 2 and mod.db.messageUses.d == nil)
+        assert(mod:UpdatePreset(1, "d2", "OOM") and mod.db.messageUses.d2 == 2)
+        assert(mod:RemovePreset(1) and mod.db.messageUses.d2 == nil)
+        mod:SelectEditorGrid("console")
+        assert(not mod.sortByUseButton:IsShown() and not mod.countUsesCheck:IsShown())
+        assert(mod:SortByMostUsed("console") == false)
+        mod:ResetQuickChat()
+        assert(mod.db.messageUses == nil and mod.db.emoteUses == nil and mod.db.countUses == true)
+    end)
+    if mod.display:IsShown() then mod.display:Hide() end
+    for _, field in ipairs(fields) do mod.db[field] = savedDb[field] end
+    mod.countUsesCheck:SetChecked(mod.db.countUses == true)
+    mod.editorGrid, mod.editIndex = savedGrid, savedIndex
+    mod:RefreshPresetEditor()
+    if not good then error(problem, 0) end
+end
+
+local function RunHiddenAndGroup()
+    local fields = { "presets", "emotes", "hiddenMessages", "hiddenEmotes", "hiddenConsole", "sendOnRelease", "chatWheelSlots" }
+    local globals = { "C_PartyInfo", "DoReadyCheck", "InitiateRolePoll", "UnitIsGroupLeader", "UnitIsGroupAssistant",
+        "RandomRoll", "ResetInstances", "IsInInstance" }
+    local savedDb, savedGlobals = {}, {}
+    for _, field in ipairs(fields) do savedDb[field] = mod.db[field] end
+    for _, name in ipairs(globals) do savedGlobals[name] = _G[name] end
+    local savedRaid, savedGroup, savedPrint = inRaid, inGroup, rawget(mod, "Print")
+    local savedWedge = rawget(mod, "GetStickWedge")
+    local good, problem = pcall(function()
+        if not mod.enabled then assert(addon:EnableModule("m_gamepad", true)) end
+        if mod.display:IsShown() then mod:ToggleQuickChat() end
+        local printed, left, checks, wedge, leader, assistant = nil, 0, 0, nil, false, false
+        mod.Print = function(_, text) printed = text end
+        mod.GetStickWedge = function() return wedge end
+        C_PartyInfo = { LeaveParty = function() left = left + 1 end }
+        DoReadyCheck = function() checks = checks + 1 end
+        local polls = 0
+        InitiateRolePoll = function() polls = polls + 1 end
+        UnitIsGroupLeader = function() return leader end
+        UnitIsGroupAssistant = function() return assistant end
+        mod.db.presets = { "a", "b", "c" }
+        mod.db.emotes = { { name = "Wave", token = "WAVE" }, { name = "Bow", token = "BOW" } }
+        mod.db.hiddenMessages, mod.db.hiddenEmotes, mod.db.hiddenConsole = nil, nil, nil
+        mod.db.sendOnRelease, mod.db.chatWheelSlots = true, nil
+        inRaid, inGroup = false, false
+        sent, performed = {}, {}
+        local function Labels()
+            local labels = {}
+            for _, button in ipairs(mod.buttons) do
+                if button:IsShown() then labels[#labels + 1] = button:GetText() end
+            end
+            return table.concat(labels, ",")
+        end
+        local gray = "|cff808080%s|r"
+
+        mod:ToggleQuickChat()
+        assert(mod:HandlePadButton("PAD3") == true and not mod.hint:GetText():find("hidden", 1, true),
+            "X was offered with nothing hidden")
+        mod:SelectGrid("console")
+        mod.selected = 7
+        mod:SendSelected()
+        assert(printed:find("Nothing is hidden", 1, true) and not mod.showHidden and mod.display:IsShown())
+
+        mod:SetEntryVisible("messages", 2, false)
+        mod:SetEntryVisible("emotes", 1, false)
+        mod:SetEntryVisible("console", 8, false)
+        mod:SelectGrid("messages")
+        assert(Labels() == "a,c" and mod.hint:GetText():find("Show hidden", 1, true))
+        -- The stick rests on slot 2 while X is pressed: letting go must not send what moved there.
+        wedge = 2
+        SelectSlot(2)
+        assert(mod:HandlePadButton("PAD3") == false)
+        assert(Labels() == "a," .. gray:format("b") .. ",c", "Hidden messages were not shown: " .. Labels())
+        assert(mod.hint:GetText():find("Hide hidden", 1, true))
+        SelectSlot(2)
+        FireStick("Right", 0, 0, 0)
+        assert(#sent == 0, "Showing hidden entries sent a message")
+        wedge = nil
+        mod:SelectGrid("emotes")
+        assert(Labels() == gray:format("Wave") .. ",Bow", "Hidden emotes were not shown")
+        mod:SelectGrid("console")
+        assert(mod.buttons[8]:GetText() == gray:format("View 1"), "Hidden Console actions were not shown")
+        mod:HandleKeyboard("H")
+        assert(mod.buttons[8]:GetText() == "View 2", "H did not hide them again")
+        mod.selected = 7
+        mod:SendSelected()
+        assert(mod.showHidden and mod.display:IsShown(), "Toggle hidden did not work from the Console wheel")
+        mod:SelectGrid("messages")
+        mod.selected = 2
+        mod:RefreshSelection()
+        assert(mod.wheelDetail:GetText() == "b (hidden)")
+        mod:SendSelected()
+        assert(#sent == 1 and sent[1].message == "b", "A shown hidden message could not be sent")
+        mod:ToggleQuickChat()
+        assert(Labels() == "a,c", "Hidden entries stayed visible after reopening")
+        mod:ToggleQuickChat()
+
+        -- Views 2-5 and saving them start hidden, once; other hidden actions are kept.
+        local savedStart = mod.db.consoleStartHidden
+        mod.db.consoleStartHidden, mod.db.hiddenConsole = nil, { zoomIn = true }
+        mod:InitPresets()
+        for i = 2, 5 do
+            assert(mod.db.hiddenConsole["view" .. i] and mod.db.hiddenConsole["saveView" .. i], "View " .. i .. " was shown")
+        end
+        assert(mod.db.hiddenConsole.zoomIn and not mod.db.hiddenConsole.view1 and not mod.db.hiddenConsole.readyCheck)
+        assert(mod:SetEntryVisible("console", 9, true) and mod.db.hiddenConsole.view2 == nil)
+        mod:InitPresets()
+        assert(mod.db.hiddenConsole.view2 == nil, "A view shown in settings was hidden again")
+        mod.db.consoleStartHidden = savedStart
+
+        mod.db.hiddenConsole = nil
+        local function Use(index)
+            printed = nil
+            if not mod.display:IsShown() then mod:ToggleQuickChat() end
+            mod:SelectGrid("console")
+            mod.selected = index
+            mod:SendSelected()
+            return not mod.display:IsShown()
+        end
+        assert(not Use(6) and left == 0 and printed == "You are not in a group.")
+        assert(not Use(1) and checks == 0 and printed == "You are not in a group.")
+        inGroup = true
+        mod:SelectGrid("console")
+        SelectEntry(6)
+        assert(mod.selected == 6 and mod.wheelDetail:GetText():find("click to leave", 1, true))
+        FireStick("Right", 0, 0, 0)
+        assert(left == 0 and mod.display:IsShown(), "Letting go of the stick left the party")
+        assert(Use(6) and left == 1, "Leave party did not work")
+        assistant = true
+        assert(not Use(1) and checks == 0 and printed:find("Only the group leader", 1, true))
+        inRaid = true
+        assert(Use(1) and checks == 1, "A raid assistant could not start a ready check")
+        inRaid, assistant, leader = false, false, true
+        assert(Use(1) and checks == 2, "The leader could not start a ready check")
+        assert(Use(2) and polls == 1 and checks == 2, "The leader could not start a role check")
+        leader = false
+        assert(not Use(2) and polls == 1 and printed:find("can start a role check", 1, true))
+        leader, InitiateRolePoll = true, nil
+        assert(not Use(2) and printed == "Could not start a role check.")
+
+        -- Pull countdown, roll and reset: a release does nothing, a press does.
+        local used, inside, accepted = {}, false, true
+        C_PartyInfo.DoCountdown = function(seconds) used[#used + 1] = "pull " .. seconds; return accepted end
+        RandomRoll = function(low, high) used[#used + 1] = "roll " .. low .. "-" .. high end
+        ResetInstances = function() used[#used + 1] = "reset" end
+        IsInInstance = function() return inside end
+        for index, want in pairs({ [3] = "pull 10", [4] = "roll 1-100", [5] = "reset" }) do
+            used = {}
+            if not mod.display:IsShown() then mod:ToggleQuickChat() end
+            mod:SelectGrid("console")
+            SelectEntry(index)
+            FireStick("Right", 0, 0, 0)
+            assert(#used == 0 and mod.display:IsShown(), "Stick release used " .. want)
+            assert(Use(index) and #used == 1 and used[1] == want, "Wrong action for " .. want)
+        end
+        used, accepted = {}, false
+        assert(not Use(3) and printed == "Could not start a pull countdown.")
+        used, inside = {}, true
+        assert(not Use(5) and #used == 0 and printed:find("Leave the instance", 1, true))
+        inside, leader = false, false
+        assert(not Use(5) and #used == 0 and printed:find("Only the group leader", 1, true))
+        assert(not Use(3) and #used == 0 and printed:find("can start a pull countdown", 1, true))
+        inGroup = false
+        assert(Use(4) and Use(5) and used[1] == "roll 1-100" and used[2] == "reset", "Roll or reset failed alone")
+    end)
+    if mod.display:IsShown() then mod.display:Hide() end
+    for _, field in ipairs(fields) do mod.db[field] = savedDb[field] end
+    for _, name in ipairs(globals) do _G[name] = savedGlobals[name] end
+    inRaid, inGroup, mod.Print, mod.GetStickWedge = savedRaid, savedGroup, savedPrint, savedWedge
+    mod.showHidden = false
+    if not good then error(problem, 0) end
+end
+
 local ok, err = pcall(Run)
 if ok then ok, err = pcall(RunCustomPresets) end
 if ok then ok, err = pcall(RunEmoteGrid) end
@@ -5270,6 +5514,8 @@ if ok then ok, err = pcall(RunResetQuickChat) end
 if ok then ok, err = pcall(RunWheel) end
 if ok then ok, err = pcall(RunConsole) end
 if ok then ok, err = pcall(RunVisibility) end
+if ok then ok, err = pcall(RunMostUsed) end
+if ok then ok, err = pcall(RunHiddenAndGroup) end
 if saved.C_ChatInfo then
     saved.C_ChatInfo.SendChatMessage = savedSend
     saved.C_ChatInfo.PerformEmote = savedPerformEmote

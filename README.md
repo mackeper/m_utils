@@ -24,14 +24,20 @@ m_utils/
     m_stats.lua            <- per-hour gold, XP, kill and event rates
     m_userinterface.lua    <- class-colored health bars and optional low-mana warning
     m_flight.lua           <- flight timer with bundled route estimates
-    m_navigate.lua         <- saved map/minimap waypoints and removal list
+    m_navigate.lua         <- waypoints: /way, list, map markers and arrival
+    WaypointBeam.lua       <- follows a waypoint and draws its beam
+    m_supplies.lua         <- automatic vendor purchases and low-item warnings
+    SuppliesOpener.lua     <- opens looted containers
     m_addon_extender.lua   <- opt-in extensions for installed addons
     m_gamepad.lua          <- Quick Chat and gamepad, mouse, and keyboard wheels
     QuickChatBar8.lua      <- secure Macro Wheel with its own actions
     QuickChatHints.lua     <- the controls shown in Quick Chat
     QuickChatQuests.lua    <- the Quests tab of Quick Chat
+    QuestItemWheel.lua     <- finds and sorts the items of the Quest Item Wheel
     QuickChatQuestParty.lua <- party members' quests and progress
     QuickChatQuestMap.lua  <- its Show on map button
+    QuickChatLog.lua       <- recent player chat, its links and coordinates
+    QuickChatLogPane.lua   <- the Chat tab of Quick Chat
     m_macro.lua            <- account/character macro creation
     MacroBuilder.lua       <- gameplay command/condition building blocks
     MacroConsumables.lua   <- managed food/drink/potion selection and updates
@@ -52,7 +58,7 @@ m_utils/
 | `/mutils enable NAME` | Enable a module |
 | `/mutils disable NAME` | Disable a module |
 | `/mutils toggle NAME` | Toggle a module |
-| `/way 46, 74` | Add a waypoint in your character's current zone |
+| `/way 46, 74 Name` | Add a waypoint in your current zone; the name is optional |
 
 Module names are case-insensitive. Settings persist per character in
 `m_utilsDB` (`SavedVariablesPerCharacter`), including module states, tracked buffs,
@@ -67,7 +73,7 @@ selected feature's settings on the right.
 | Controller | Wheels & Quick Chat (`m_gamepad`), Macros (`m_macro`) |
 | Combat | Buff reminders (`m_buffs`), Threat (`m_aggro`), Health & mana (`m_userinterface`) |
 | World | Minimap button (`m_map_icon`), Waypoints (`m_navigate`), Flight timer (`m_flight`) |
-| Gold & skills | Fishing & activity sessions (`m_professions`), Hourly stats (`m_stats`) |
+| Gold & skills | Fishing & activity sessions (`m_professions`), Supplies (`m_supplies`), Hourly stats (`m_stats`) |
 | Extras | LayerSwap (`m_addon_extender`), Error log (`m_taint`) |
 
 Click a feature to see its settings; the checkbox beside it turns the module on or off. The search box
@@ -92,6 +98,8 @@ without using action bar slots. In settings, choose a slot on the wheel and then
 from the list beside it, or drag one onto the wheel. With a controller, the right stick points at a slot,
 A goes to the list and X empties the slot.
 Actions on Action Bar 8 are copied to the first wheel once; the bar itself is not changed.
+While a wheel is open, L1/R1 or Left/Right on the keyboard go to your other Macro Wheels, in combat too.
+Wheels without actions are skipped, and the names beside the title show which wheel comes next.
 Each wheel opens separately: bind **Open Macro Wheel** (2, 3 or 4) in WoW's key bindings, or drag
 its macro from settings. Wheels can be named in the settings tab.
 With a controller, press A on a wheel's icon (or the Quick Chat icon) in settings, then the button it should be on:
@@ -104,11 +112,26 @@ an action, or press A/R3; B cancels. **Use on stick release** turns the release 
 Release needs the game's `GamePadStickAxisButtons` setting, which is on only while the wheel is open. Wheel bindings temporarily
 override their normal bindings. Action use is designed to work in combat.
 
+The **Quest Item Wheel** fills itself with up to 12 usable quest items from your bags, nearest quest first, starting at the
+top. Items without a known distance and items of finished quests come last. Drag its bag icon from settings, put it on a
+controller button, or bind **Open Quest Item Wheel**. A, R3 or Enter without choosing uses the nearest item. The items
+are updated when the wheel opens and as combat starts, and stay as they are during combat. With Questie loaded, its
+data helps match items to quests.
+
 Quick Chat opens with `/quickchat`, its binding, or its draggable macro. Use
 Q/E to change tabs, Up/Down to select, Left/Right to page, Enter to
 use, C to change channel, and Escape to close. Mouse buttons and gamepad
 controls also work. **Slots** in settings sets how many entries (4 to 12) are on the wheel
 at a time; the rest go on further pages. Quick Chat consumes keyboard input while open.
+Turn on **Count uses** in settings to count how often you use each message and emote, then press
+**Sort by most used** to put those first in the shown list. The order never changes by itself.
+On a wheel with hidden entries, X or H shows them in gray, and hides them again. This applies to Messages,
+Emotes and Console until you next open Quick Chat; **Toggle hidden** on the Console wheel does the same.
+The Console wheel starts with group actions. **Ready check**, **Role check** and **Pull countdown** (10 seconds)
+are for the group leader or a raid assistant, and **Reset instances** for the group leader or when alone.
+**Roll 1-100** and **Leave party** work for anyone. Pull countdown, Roll, Reset instances and Leave party need
+A, R3, Enter or a click, not a stick release.
+Views 2-5 and Save view 2-5 start hidden; select them in the Console settings tab and check **Show on wheel** to use them.
 The controls at the bottom show your controller's own button icons, or key names after you press a key.
 
 The **Quests** tab lists your quest log beside the selected quest's objectives and full text.
@@ -120,6 +143,15 @@ a quest, and the two buttons send it.
 
 In a party, a number such as 2/3 on a row shows how many party members have the quest. The selected
 quest also lists each member and their progress. Party members do not need an addon.
+
+The **Chat** tab, one LB press from opening, lists recent player chat, newest first. Left/Right filters it: All, Links,
+Whispers, Group (with guild) or Channels. The selected line shows its item or quest link in full: items with what you
+wear in that slot, quests with whether you have or completed them. LT/RT or Page Up/Page Down change link, and the
+right stick or mouse wheel scrolls. A, R3 or Enter replies where the line came from and Y or C whispers the player,
+both with a message from the Messages wheel. X invites the player. View or M adds a waypoint from
+coordinates or a map pin link in the line, in the zone the line names, or else the zone you were in when it arrived. A reply to a public channel needs A, R3, Enter or a click, not a stick release.
+Lines are kept until you log out or reload, up to 100 each for nearby, group, whispers and channels.
+Text the game hides from addons is left out.
 
 **Show on map** (View on a controller, or M) opens the quest in the game's own quest log, which
 moves the map to it, and selects it there: its marker and area are highlighted, replacing any
@@ -137,23 +169,45 @@ No LayerSwap patch is required. See [setup and verification](docs/layerswap-auto
 
 ### m_navigate
 
-Enabled by default. `/way 46, 74` or `/way 46 74` adds a waypoint in your
-character's current zone (not the zone currently open on the world map).
-Decimal coordinates from 0 to 100 are accepted. Multiple waypoints save per
-character across reloads.
+Enabled by default. Waypoints show as numbered stars on the minimap and world map, and save per character.
 
-The **m_navigate** tab lists all saved waypoints with their zone and coordinates.
-Use **Remove** on a row or **Remove all** to clear the list. Numbered star
-markers appear on the minimap for the current zone and on the world map when
-viewing the waypoint's zone. World-map markers follow zoom and pan while keeping
-their icon size. With OpenMap installed, markers also appear across its seamless
-map using OpenMap's public coordinate API; no configuration is needed.
-Distant minimap markers remain at the edge to indicate direction.
-Disabling the module hides markers on both maps and stops
-updates without deleting waypoints. Waypoints are not removed on arrival.
-This module does not add a route arrow.
+- `/way 46, 74 Gold vein` adds one in your current zone. The name is optional, and the comma too.
+- `/way Westfall 46, 74 Gold vein` adds one in another zone. Write the zone's full name in the game's language.
+- `/way #1436 46, 74` uses a map ID.
 
-Only one addon should own `/way`; disable conflicting waypoint addons.
+**Following and the beam.** A new waypoint is followed right away; **Follow** in the settings list moves to another.
+The followed waypoint becomes the game's own map pin, with a gold beam of light and its name at the point. The beam is
+drawn on the screen over hills and buildings, so you can see it from far away. It disappears while the point is off
+screen; the game's own marker then shows the direction. There is no beam where the game gives no position, such as
+another continent. Quests, map pins and your corpse get a blue beam when the game follows them; choosing one of those
+replaces the waypoint until you press **Follow** or add a waypoint. **Show beam** and **Beam for quests and other
+targets** turn the beams off. The game follows one point at a time, and its in-game navigation setting must be on.
+
+In combat or with the world map open, a change of the followed waypoint waits until that ends, because the game can
+block it. Pins set by you or another addon are not removed.
+
+**Remove on arrival** (on by default) removes a waypoint within the **Arrival distance** (15 yards by default) and
+follows the nearest one left. Flying over it does not count, and neither does adding it where you already stand.
+
+The list shows each waypoint's name, place and distance in yards, also for other zones on the same continent. Click a
+name to change it. Hover a star on either map for the same details. Distant minimap stars stay at the edge to show the
+direction. With OpenMap installed, stars also appear across its seamless map.
+
+Disabling the module hides the stars and beam without deleting waypoints. Only one addon should own `/way`; disable
+conflicting waypoint addons.
+
+### m_supplies
+
+Enabled by default with an empty item list. Add food, water, ammo or any other vendor item from the **Add item**
+list (the last vendor's items and your bags), or drop it on the page. Each item has a checkbox and two amounts:
+
+- **Buy** and **Keep**: with Buy checked, opening a vendor that sells the item buys up to this amount, once per visit. Bundles are bought whole, so
+  you can get slightly more. Items that cost anything but gold are skipped. Chat shows what arrived and its cost.
+- **Warn below**: shows a draggable icon with the remaining count and prints one chat line. 0 turns it off.
+
+**Open looted containers** opens clams, bags and boxes that came from a loot window. It waits for combat, casting,
+fishing and open vendor, bank, mail, trade or auction windows to end, and for a free bag slot. Locked boxes and
+containers you got any other way are left alone.
 
 ### m_map_icon
 

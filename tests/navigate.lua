@@ -15,7 +15,15 @@ C_Map = {
         if available then return { GetXY = function() return 0.5, 0.5 end } end
     end,
     GetMapWorldSize = function() return 1000, 1000 end,
-    GetMapInfo = function(id) return { name = "Zone " .. id } end,
+    GetMapInfo = function(id)
+        if id == 947 then return { name = "Azeroth", parentMapID = 0 } end
+        if id < 1000 then return end
+        return { name = "Zone " .. id, parentMapID = 947 }
+    end,
+    GetMapChildrenInfo = function(id)
+        assert(id == 947)
+        return { { mapID = 1429, name = "Zone 1429" }, { mapID = 1453, name = "Zone 1453" }, { mapID = 1500, name = "Zone 14" } }
+    end,
 }
 C_Minimap = {
     GetViewRadius = function() return 100 end,
@@ -27,7 +35,7 @@ GetPlayerFacing = function() return facing end
 assert(mod.enabled and mod.db.enabled and #mod.db.waypoints == 0)
 assert(mod.empty.text:find("No waypoints", 1, true) and not mod.removeAll:IsEnabled())
 for _, input in ipairs({ "", "abc", "-1 20", "20 -1", "101, 50", "50 101", "1,2,3",
-    "1 2 label", "1..2 30", "nan 20", "1,,2" }) do
+    "1 2label", "1..2 30", "nan 20", "1,,2" }) do
     test.command(input)
     test.lastMessageContains("Usage:")
     assert(#mod.db.waypoints == 0)
@@ -187,6 +195,84 @@ assert(not mod.enabled and not mod.updater and #mod.db.waypoints == 1)
 assert(mod.rows[1]:IsShown(), "Disabled module lost its management list")
 mod.removeAll.scripts.OnClick()
 assert(#mod.db.waypoints == 0)
+
+-- Names, zones and map IDs.
+assert(addon:EnableModule("m_navigate"))
+mapID, available = 1429, true
+mod:RemoveAll()
+for _, case in ipairs({
+    { "46, 74  Gold   vein ", 1429, "Gold vein" }, { "46 74 Rare", 1429, "Rare" }, { "zone 1453 46, 74 Inn", 1453, "Inn" },
+    { "Zone 1453, 46, 74", nil }, { "Zone 14 46, 74", 1500 }, { "#1453 46 74", 1453 }, { "#12 46, 74", nil },
+    { "Nowhere 46, 74", nil }, { "46, 74 |cffff0000x", 1429, "cffff0000x" },
+}) do
+    local count = #mod.db.waypoints
+    test.command(case[1])
+    local waypoint = mod.db.waypoints[count + 1]
+    assert((waypoint and waypoint.mapID) == case[2] and (waypoint and waypoint.name) == case[3], case[1])
+    if waypoint then assert(waypoint.x == 0.46 and waypoint.y == 0.74, case[1]) end
+end
+assert(mod.rows[1].name:GetText() == "Gold vein")
+
+-- Renaming, and a name still being typed when its row goes away.
+mod:RemoveAll()
+test.command("46, 74 One"); test.command("55, 50 Two")
+local second = mod.db.waypoints[2]
+mod.rows[2].name:SetFocus(); mod.rows[2].name:SetText("Second")
+mod.rows[1].remove.scripts.OnClick()
+assert(#mod.db.waypoints == 1 and mod.db.waypoints[1] == second and second.name == "Second")
+mod.rows[1].name:SetFocus(); mod.rows[1].name:SetText(" ")
+mod.rows[1].name.scripts.OnEnterPressed()
+assert(second.name == nil)
+
+-- Distance: within the zone, then across zones of the same continent.
+assert(math.abs(mod:GetDistance(second) - 50) < 0.001)
+assert(mod.rows[1].label.text:find("50 yd", 1, true))
+mapID = 1453
+assert(mod:GetDistance(second) == nil)
+local savedVector, continents = CreateVector2D, { [1429] = 0, [1453] = 0 }
+CreateVector2D = function(x, y) return { GetXY = function() return x, y end } end
+C_Map.GetWorldPosFromMapPos = function(id, position)
+    local x, y = position:GetXY()
+    return continents[id], CreateVector2D(x * 1000 + (id == 1453 and 2000 or 0), y * 1000)
+end
+assert(math.abs(mod:GetDistance(second) - 1950) < 0.001)
+continents[1453] = 1
+assert(mod:GetDistance(second) == nil, "Another continent got a distance")
+C_Map.GetWorldPosFromMapPos, CreateVector2D = nil, savedVector
+
+-- Arrival: only after having been away, not on a flight path, and only when on.
+local px, savedTaxi, flying = 0.5, UnitOnTaxi, false
+UnitOnTaxi = function() return flying end
+C_Map.GetPlayerMapPosition = function() return { GetXY = function() return px, 0.5 end } end
+mapID = 1429
+local function Tick() mod.updater.scripts.OnUpdate(mod.updater, 0.1) end
+mod:RemoveAll()
+test.command("50, 50 Here"); test.command("60, 50 There")
+Tick()
+assert(#mod.db.waypoints == 2, "A waypoint added on the spot was removed")
+px, flying = 0.6, true
+Tick()
+assert(#mod.db.waypoints == 2, "Flying over a waypoint removed it")
+flying = false
+mod.db.removeOnArrival = false
+Tick()
+assert(#mod.db.waypoints == 2)
+mod.db.removeOnArrival = nil
+px = 0.584
+Tick()
+assert(#mod.db.waypoints == 2, "Removed from 16 yards")
+px = 0.586
+Tick()
+assert(#mod.db.waypoints == 1 and mod.db.waypoints[1].name == "Here")
+test.lastMessageContains("Reached There.")
+px = 0.5
+Tick()
+assert(#mod.db.waypoints == 0, "Coming back did not count as arriving")
+UnitOnTaxi = savedTaxi
+
+assert(loadfile("tests/waypoint_beam.lua"))({ mod = mod, addon = addon, command = test.command, tick = Tick,
+    lastMessageContains = test.lastMessageContains, setMap = function(id) mapID = id end })
+
 C_Map, C_Minimap = saved.C_Map, saved.C_Minimap
 GetCVar, GetPlayerFacing = saved.GetCVar, saved.GetPlayerFacing
 WorldMapFrame = saved.WorldMapFrame

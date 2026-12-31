@@ -81,7 +81,7 @@ local function AssertNoSelection(context)
 end
 
 local function AssertMouseTargetsCleared(context)
-    for i = 1, 48 do
+    for i = 1, 60 do
         local mouse = owner:GetFrameRef("mouse" .. i)
         assert(mouse:GetAttribute("type") == nil and not mouse:IsShown(),
             (context or "Macro Wheel") .. " left mouse target " .. i .. " armed")
@@ -197,7 +197,7 @@ local ok, err = pcall(function()
     end
     assert(HasBinding(action, "Keyboard"), "Macro Wheel did not bind keyboard confirmation")
     assert(bindings.UP.button == "KeyPrevious" and bindings.DOWN.button == "KeyNext")
-    assert(bindings.LEFT.button == "Noop" and bindings.RIGHT.button == "Noop")
+    assert(bindings.LEFT.button == "WheelPrevious" and bindings.RIGHT.button == "WheelNext")
     assert(bindings.ENTER.button == "Keyboard")
     Press("RIGHT", true)
     AssertNoSelection("Right")
@@ -698,6 +698,167 @@ local ok, err = pcall(function()
     assert(slider.value == 6)
     slider:SetValue(12)
     AssertSlot(12, "spell", 5)
+
+    -- The Quest Item Wheel fills itself, and can use its nearest item without aiming.
+    do
+        local savedCollect, found = mod.CollectQuestItems, {}
+        mod.CollectQuestItems = function()
+            local copy = {}
+            for i, entry in ipairs(found) do copy[i] = entry end
+            return copy
+        end
+        -- The secure action is an item here, which Press does not expect.
+        local function Use(key, down)
+            local binding = assert(bindings[key])
+            local allow = RunSnippet(action.secureWrap.pre, action, binding.button, down)
+            if allow == false then return end
+            assert(action:GetAttribute("type") == "item")
+            local item = action:GetAttribute("item")
+            RunSnippet(action.secureWrap.post, action, binding.button, down)
+            CenterStickAndHide()
+            return item
+        end
+        local function Open()
+            owner.scripts.PreClick(owner, "QuestItems", true)
+            Click("QuestItems", true)
+        end
+        local function Center() return display.fonts[2].text end
+        CenterStickAndHide()
+        Open()
+        assert(owner:GetAttribute("wheel") == 5 and owner:GetAttribute("slots5") == 4 and display.fonts[1].text
+            == "Quest Item Wheel" and Center() == "No usable quest items", "Empty quest wheel is not explained")
+        Use("PAD1", true)
+        assert(not Use("PAD1", false) and owner:GetAttribute("open"), "An empty quest wheel used something")
+        found = { { type = "item", id = 501, quest = "Near quest", distance = 12.4 }, { type = "item", id = 502 } }
+        mod:RefreshQuestWheel()
+        assert(owner:GetAttribute("value5-1") == nil, "Items changed while their wheel was open")
+        Open()
+        assert(not owner:GetAttribute("open"), "The opener did not close the quest wheel")
+
+        Open()
+        assert(owner:GetAttribute("value5-1") == "item:501" and owner:GetAttribute("kind5-3") == nil)
+        assert(Center():find("Nearest", 1, true) and Center():find("Near quest", 1, true) and Center():find("12 yd", 1, true),
+            "The nearest item is not described: " .. tostring(Center()))
+        assert(not Use("PAD1", false) and owner:GetAttribute("open"), "Releasing the opener's button used an item")
+        for _, key in ipairs({ "PAD1", "PADRSTICK", "ENTER" }) do
+            if not owner:GetAttribute("open") then Open() end
+            assert(not Use(key, true))
+            assert(Use(key, false) == "item:501", key .. " did not use the nearest item")
+        end
+        -- Another selection wins, and pointing at an empty slot uses nothing.
+        Open()
+        SendOwnerClick("KeyNext"); SendOwnerClick("KeyNext")
+        Use("PAD1", true)
+        assert(not Use("PAD1", false), "A used the nearest item although the keyboard selected another")
+        Use("ENTER", true)
+        assert(Use("ENTER", false) == "item:502")
+        Open()
+        stick.x, stick.y, stick.len = 0, -1, 1
+        Use("PAD1", true)
+        assert(not Use("PAD1", false) and owner:GetAttribute("open"), "Pointing at an empty slot used the nearest item")
+        SendOwnerClick("Cancel")
+        CenterStickAndHide()
+
+        -- Combat keeps the items; the last change is just before it.
+        found = { found[2] }
+        mod._eventFrame.scripts.OnEvent(mod._eventFrame, "PLAYER_REGEN_DISABLED")
+        assert(owner:GetAttribute("value5-1") == "item:502", "Items were not refreshed as combat started")
+        InCombatLockdown = function() return true end
+        found = {}
+        Open()
+        assert(owner:GetAttribute("value5-1") == "item:502" and Center():find("First", 1, true))
+        Use("PAD1", true)
+        assert(Use("PAD1", false) == "item:502", "The quest wheel did not work in combat")
+        InCombatLockdown = function() return false end
+        for i = 1, 14 do found[i] = { type = "item", id = 600 + i } end
+        mod:RefreshQuestWheel()
+        assert(owner:GetAttribute("slots5") == 12 and owner:GetAttribute("value5-12") == "item:612"
+            and owner:GetAttribute("value5-13") == nil)
+        assert(mod.db.macroWheels[5] == nil and #settings.wheelTabs == 4, "The quest wheel was saved or is editable")
+        found = {}
+        mod:RefreshQuestWheel()
+        mod.CollectQuestItems = savedCollect
+
+        -- The Macro Wheels still need a selection.
+        Click("LeftButton", true)
+        assert(not Press("PAD1", true) and not Press("PAD1", false) and owner:GetAttribute("open"),
+            "A Macro Wheel used an action without a selection")
+        SendOwnerClick("Cancel")
+        CenterStickAndHide()
+    end
+
+    -- L1/R1 and Left/Right go to the other Macro Wheels that have actions, in combat too.
+    do
+        local savedNames, savedWheelSlots = mod.db.macroWheelNames, mod.db.macroWheelSlots
+        mod.db.macroWheelNames, mod.db.macroWheelSlots = { [2] = "Mounts" }, { [4] = 6 }
+        -- Wheel 3 is empty, and wheel 4 has six slots.
+        mod.db.macroWheels = { { { type = "spell", id = 11 } }, { { type = "spell", id = 21 }, { type = "spell", id = 22 } },
+            {}, { { type = "spell", id = 41 } } }
+        mod:ApplyMacroWheel()
+        InCombatLockdown = function() return true end
+        local function Shown(wheel)
+            assert(owner:GetAttribute("wheel") == wheel and owner:GetAttribute("open") and display:IsShown(),
+                "Expected wheel " .. wheel .. ", got " .. tostring(owner:GetAttribute("wheel")))
+            for i = 1, 60 do
+                local first = (wheel - 1) * 12
+                assert(owner:GetFrameRef("mouse" .. i):IsShown()
+                    == (i > first and i <= first + owner:GetAttribute("slots" .. wheel)), "Wrong click target " .. i)
+            end
+        end
+        CenterStickAndHide()
+        Click("LeftButton", true)
+        Shown(1)
+        assert(display.fonts[4].text:find("Macro Wheel 4", 1, true) and display.fonts[5].text:find("Mounts", 1, true),
+            "The neighboring wheels are not named")
+        SendOwnerClick("KeyNext")
+        Press("PADRSHOULDER", true); Press("PADRSHOULDER", false)
+        Shown(2)
+        assert(display.fonts[1].text == "Mounts")
+        AssertNoSelection("Switching wheels")
+        Press("RIGHT", true)
+        Shown(4)
+        Press("PADRSHOULDER", true)
+        Shown(1)
+        Press("PADLSHOULDER", true)
+        Shown(4)
+        Press("LEFT", true)
+        Shown(2)
+        Aim(2)
+        assert(Press("PAD1", false) == 22, "The new wheel did not use its own action")
+        assert(next(bindings) == nil)
+        AssertMouseTargetsCleared("Switched wheel")
+        CenterStickAndHide()
+
+        -- A stick already tilted when switching uses nothing until it points elsewhere.
+        Click("LeftButton", true)
+        Aim(1)
+        Press("PADRSTICKUP", true)
+        Press("PADRSHOULDER", true)
+        Tick()
+        stick.x, stick.y, stick.len = 0, 0, 0
+        assert(Press("PADRSTICKUP", false) == nil and owner:GetAttribute("open"), "Release after switching used an action")
+        Aim(2)
+        Press("PADRSTICKUP", true)
+        stick.x, stick.y, stick.len = 0, 0, 0
+        assert(Press("PADRSTICKUP", false) == 22, "The stick did not work after switching")
+        CenterStickAndHide()
+
+        -- The Quest Item Wheel is not in the row, and a single wheel stays where it is.
+        Click("QuestItems", true)
+        Press("PADRSHOULDER", true)
+        Shown(5)
+        assert(display.fonts[4].text == "" and display.fonts[5].text == "")
+        SendOwnerClick("Cancel")
+        InCombatLockdown = function() return false end
+        mod.db.macroWheels = { { { type = "spell", id = 11 } }, {}, {}, {} }
+        mod:ApplyMacroWheel()
+        Click("LeftButton", true)
+        Press("PADLSHOULDER", true)
+        Shown(1)
+        assert(display.fonts[4].text == "" and display.fonts[5].text == "", "An empty wheel was offered")
+        SendOwnerClick("Cancel")
+        mod.db.macroWheelNames, mod.db.macroWheelSlots = savedNames, savedWheelSlots
+    end
 
     -- Settings saved with a single wheel become the first of four.
     mod.db.macroWheels, mod.db.macroWheel = nil, { { type = "spell", id = 30 } }

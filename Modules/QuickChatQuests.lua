@@ -61,6 +61,10 @@ local function GetDistance(questID)
     return type(squared) == "number" and squared >= 0 and onContinent ~= false and math.sqrt(squared) or nil
 end
 
+function mod:GetQuestDistance(questID)
+    return GetDistance(questID)
+end
+
 local function ByLevel(a, b)
     if a.level ~= b.level then return (a.level or 999) < (b.level or 999) end
     if a.title ~= b.title then return a.title < b.title end

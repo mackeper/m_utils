@@ -978,15 +978,16 @@ for line in io.lines("m_utils.toc") do
     if path then load(path) end
 end
 assert(perCharacterVariables and accountVariables, "Character settings or shared flight data are not declared")
-assert(#m_utils:GetModules() == 12 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
+assert(#m_utils:GetModules() == 13 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
     and m_utils:GetModule("m_aggro") and m_utils:GetModule("m_stats") and m_utils:GetModule("m_userinterface")
     and m_utils:GetModule("m_flight") and m_utils:GetModule("m_macro") and m_utils:GetModule("m_professions")
     and m_utils:GetModule("m_navigate") and m_utils:GetModule("m_addon_extender")
-    and m_utils:GetModule("m_gamepad") and m_utils:GetModule("m_taint"))
+    and m_utils:GetModule("m_gamepad") and m_utils:GetModule("m_taint")
+    and m_utils:GetModule("m_supplies"))
 assert(not m_utils:GetModule("Example"), "Example template loaded in production")
 -- These behavior tests explicitly exercise saved opt-outs; defaults are
 -- checked separately below without activating APIs before their mocks exist.
-for _, name in ipairs({ "m_aggro", "m_stats", "m_flight", "m_professions" }) do
+for _, name in ipairs({ "m_aggro", "m_stats", "m_flight", "m_professions", "m_supplies" }) do
     m_utilsDB.modules[name] = m_utilsDB.modules[name] or { enabled = false }
 end
 -- Seed the client color before the module first paints the bars.
@@ -1011,6 +1012,7 @@ assert(m_utilsConfigTab9.fonts[1].text == "Waypoints")
 assert(m_utilsConfigTab10.fonts[1].text == "LayerSwap")
 assert(m_utilsConfigTab11.fonts[1].text == "Wheels & Quick Chat")
 assert(m_utilsConfigTab12.fonts[1].text == "Error log")
+assert(m_utilsConfigTab13.fonts[1].text == "Supplies")
 assert(loadfile("tests/taint.lua"))({
     addon = m_utils, mod = m_utils:GetModule("m_taint"), fire = fire,
     commandKey = commandKey, lastMessageContains = lastMessageContains,
@@ -1018,9 +1020,11 @@ assert(loadfile("tests/taint.lua"))({
 assert(loadfile("tests/wheel_art.lua"))()
 assert(loadfile("tests/gamepad.lua"))({ mod = m_utils:GetModule("m_gamepad"), addon = m_utils })
 assert(loadfile("tests/gamepad_bar8.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
+assert(loadfile("tests/quest_item_wheel.lua"))(m_utils:GetModule("m_gamepad"))
 assert(loadfile("tests/gamepad_bar8_visual.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
 assert(loadfile("tests/button_assign.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
 assert(loadfile("tests/quickchat_keyboard.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
+assert(loadfile("tests/quickchat_log.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
 assert(loadfile("tests/addon_extender.lua"))({
     addon = m_utils, mod = m_utils:GetModule("m_addon_extender"), fire = fire,
 })
@@ -1253,6 +1257,7 @@ local function reloadNavigate(db)
     load("ConfigStyle.lua")
     load("Config.lua")
     load("Modules/m_navigate.lua")
+    load("Modules/WaypointBeam.lua")
     fire("ADDON_LOADED", "m_utils")
     fire("PLAYER_LOGIN")
     return m_utils:GetModule("m_navigate"), m_utils
@@ -1263,6 +1268,15 @@ assert(loadfile("tests/navigate.lua"))({
     command = function(input) SlashCmdList[commandKey("way")](input) end,
     lastMessageContains = lastMessageContains,
 })
+local function reloadSupplies(db)
+    frames, m_utilsDB = {}, db or { version = 1, modules = {} }
+    for _, path in ipairs({ "Core.lua", "ConfigStyle.lua", "Config.lua", "Modules/m_supplies.lua",
+        "Modules/SuppliesOpener.lua" }) do load(path) end
+    fire("ADDON_LOADED", "m_utils")
+    fire("PLAYER_LOGIN")
+    return m_utils:GetModule("m_supplies"), m_utils
+end
+assert(loadfile("tests/supplies.lua"))({ fire = fire, reload = reloadSupplies, messages = messages })
 
 -- Diagnostics are opt-in. Explicit saved settings override module defaults.
 frames, m_utilsDB = {}, nil
@@ -1287,4 +1301,4 @@ for _, mod in ipairs(m_utils:GetModules()) do
 end
 
 print = output
-print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, party buffs, presets, Blizzard discovery, conditions, minimap icon, party aggro, stats, frames, flight timer, macros, macro builder, best food/drink/potions, bound equipment, one-button fishing, activity sessions/history, navigation waypoints, and LayerSwap auto-accept")
+print("PASS: persistence, lifecycle, callbacks, commands, config, buffs, party buffs, presets, Blizzard discovery, conditions, minimap icon, party aggro, stats, frames, flight timer, macros, macro builder, best food/drink/potions, bound equipment, one-button fishing, activity sessions/history, navigation waypoints, supplies, and LayerSwap auto-accept")

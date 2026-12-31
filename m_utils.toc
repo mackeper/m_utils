@@ -33,11 +33,17 @@ Modules/ActivitySession.lua
 Modules/ActivityTracking.lua
 Modules/ActivityHistory.lua
 Modules/m_navigate.lua
+Modules/WaypointBeam.lua
 Modules/m_addon_extender.lua
 Modules/m_gamepad.lua
 Modules/QuickChatBar8.lua
 Modules/QuickChatHints.lua
 Modules/QuickChatQuests.lua
+Modules/QuestItemWheel.lua
 Modules/QuickChatQuestParty.lua
 Modules/QuickChatQuestMap.lua
+Modules/QuickChatLog.lua
+Modules/QuickChatLogPane.lua
 Modules/m_taint.lua
+Modules/m_supplies.lua
+Modules/SuppliesOpener.lua
