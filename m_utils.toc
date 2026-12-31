@@ -47,3 +47,4 @@ Modules/QuickChatLogPane.lua
 Modules/m_taint.lua
 Modules/m_supplies.lua
 Modules/SuppliesOpener.lua
+Modules/m_auction.lua

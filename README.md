@@ -38,6 +38,7 @@ m_utils/
     QuickChatQuestMap.lua  <- its Show on map button
     QuickChatLog.lua       <- recent player chat, its links and coordinates
     QuickChatLogPane.lua   <- the Chat tab of Quick Chat
+    m_auction.lua          <- auction house controller support (so far only a check)
     m_macro.lua            <- account/character macro creation
     MacroBuilder.lua       <- gameplay command/condition building blocks
     MacroConsumables.lua   <- managed food/drink/potion selection and updates
@@ -70,7 +71,7 @@ selected feature's settings on the right.
 
 | Group | Features |
 | --- | --- |
-| Controller | Wheels & Quick Chat (`m_gamepad`), Macros (`m_macro`) |
+| Controller | Wheels & Quick Chat (`m_gamepad`), Macros (`m_macro`), Auction house (`m_auction`) |
 | Combat | Buff reminders (`m_buffs`), Threat (`m_aggro`), Health & mana (`m_userinterface`) |
 | World | Minimap button (`m_map_icon`), Waypoints (`m_navigate`), Flight timer (`m_flight`) |
 | Gold & skills | Fishing & activity sessions (`m_professions`), Supplies (`m_supplies`), Hourly stats (`m_stats`) |
@@ -208,6 +209,18 @@ list (the last vendor's items and your bags), or drop it on the page. Each item 
 **Open looted containers** opens clams, bags and boxes that came from a loot window. It waits for combat, casting,
 fishing and open vendor, bank, mail, trade or auction windows to end, and for a free bag slot. Locked boxes and
 containers you got any other way are left alone.
+
+### m_auction
+
+Enabled by default. Meant to make Blizzard's auction house work with a controller; so far it only records what the
+controller cursor does there. It never buys or posts anything. The log is saved with the character's settings.
+
+| Command | Action |
+| --- | --- |
+| `/ahpad` | Record the cursor |
+| `/ahpad focus` | Try to move the cursor to the auction house, and record the result |
+| `/ahpad sell` | Put the first sellable bag item in the sell form, without posting it |
+| `/ahpad clear` | Empty the log |
 
 ### m_map_icon
 

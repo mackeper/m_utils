@@ -978,12 +978,12 @@ for line in io.lines("m_utils.toc") do
     if path then load(path) end
 end
 assert(perCharacterVariables and accountVariables, "Character settings or shared flight data are not declared")
-assert(#m_utils:GetModules() == 13 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
+assert(#m_utils:GetModules() == 14 and m_utils:GetModule("m_buffs") and m_utils:GetModule("m_map_icon")
     and m_utils:GetModule("m_aggro") and m_utils:GetModule("m_stats") and m_utils:GetModule("m_userinterface")
     and m_utils:GetModule("m_flight") and m_utils:GetModule("m_macro") and m_utils:GetModule("m_professions")
     and m_utils:GetModule("m_navigate") and m_utils:GetModule("m_addon_extender")
     and m_utils:GetModule("m_gamepad") and m_utils:GetModule("m_taint")
-    and m_utils:GetModule("m_supplies"))
+    and m_utils:GetModule("m_supplies") and m_utils:GetModule("m_auction"))
 assert(not m_utils:GetModule("Example"), "Example template loaded in production")
 -- These behavior tests explicitly exercise saved opt-outs; defaults are
 -- checked separately below without activating APIs before their mocks exist.
@@ -1013,8 +1013,13 @@ assert(m_utilsConfigTab10.fonts[1].text == "LayerSwap")
 assert(m_utilsConfigTab11.fonts[1].text == "Wheels & Quick Chat")
 assert(m_utilsConfigTab12.fonts[1].text == "Error log")
 assert(m_utilsConfigTab13.fonts[1].text == "Supplies")
+assert(m_utilsConfigTab14.fonts[1].text == "Auction house")
 assert(loadfile("tests/taint.lua"))({
     addon = m_utils, mod = m_utils:GetModule("m_taint"), fire = fire,
+    commandKey = commandKey, lastMessageContains = lastMessageContains,
+})
+assert(loadfile("tests/auction.lua"))({
+    addon = m_utils, mod = m_utils:GetModule("m_auction"), fire = fire,
     commandKey = commandKey, lastMessageContains = lastMessageContains,
 })
 assert(loadfile("tests/wheel_art.lua"))()

@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controller auction house layouts</title>
+<style>
+:root{color-scheme:dark;--gold:#ffd100;--ink:#f3e9d2;--dim:#b9ab8d;--line:#5b4a30;--panel:#14110d}
+*{box-sizing:border-box;min-width:0}
+html{scrollbar-gutter:stable}
+body{margin:0;background:#191612;color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:inherit;cursor:pointer}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+header,#notes{max-width:1232px;margin:auto;padding:20px 16px}
+h1{font:400 32px/1.1 Georgia,serif;margin:0 0 14px}
+.bar{display:flex;flex-wrap:wrap;gap:8px 24px}.pick{display:flex;flex-wrap:wrap;gap:6px}
+.pick button{min-height:44px;padding:0 16px;background:#2c261e;border-radius:4px}
+.pick button:hover{background:#3b3327}.pick [aria-pressed=true]{background:var(--ink);color:#191612}
+header p{margin:14px 0 0;max-width:75ch}
+kbd{font:600 12px/1 system-ui;color:#fff;background:#443a2a;border:1px solid #7b6846;border-radius:4px;padding:3px 6px;white-space:nowrap}
+#wrap{overflow-x:auto}#fit{position:relative;margin:auto;overflow:hidden}
+#stage{position:absolute;left:0;top:0;width:1200px;height:700px;transform-origin:0 0;overflow:hidden;font:15px/1.25 "Friz Quadrata TT",Georgia,serif;outline-offset:-3px;
+ background:linear-gradient(#5d7c96 0,#c9b184 43%,#8d7a3f 43.2%,#4e4a26 100%)}
+.win{position:absolute;top:34px;height:538px;background:#2b2723;border:3px solid #8b8478;border-radius:8px 8px 4px 4px;box-shadow:inset 0 0 0 1px #000,0 0 0 1px #000,0 12px 30px #0008}
+.title{height:24px;text-align:center;line-height:23px;color:var(--gold);background:linear-gradient(#5b554c,#37322b);border-bottom:1px solid #000}
+.face{position:absolute;left:-12px;top:-12px;width:62px;height:62px;border-radius:50%;border:4px solid #a08c5c;background:radial-gradient(circle at 50% 38%,#d9a679 0 24%,#5c3a22 25% 38%,#30465c 39%);z-index:1}
+.x{position:absolute;right:4px;top:3px;width:18px;height:18px;line-height:17px;text-align:center;background:#7d1d14;border:1px solid #c9a24a;border-radius:3px;color:var(--gold);font:700 12px/16px system-ui}
+.body{position:absolute;inset:66px 8px 34px;display:flex;gap:6px}
+.inset{background:var(--panel);border:1px solid #6d665b;box-shadow:inset 0 0 0 1px #000;overflow:hidden;display:flex;flex-direction:column}
+.search{position:absolute;left:62px;right:12px;top:32px;display:flex;gap:8px;justify-content:flex-end}
+.box{width:250px;height:26px;line-height:24px;padding:0 10px;background:#000;border:1px solid #7a7265;border-radius:3px;color:var(--dim)}
+.red{display:block;height:26px;line-height:24px;text-align:center;padding:0 16px;color:var(--gold);background:linear-gradient(#a02318,#5f0f09);border:1px solid #1c0503;border-radius:3px;box-shadow:inset 0 0 0 1px #c4573d}
+.wide{width:100%}.red.off{color:#8d8578;background:#3f3b36;box-shadow:inset 0 0 0 1px #5d5850}
+.cats{width:166px;padding:5px;gap:2px}.cats button{height:25px;padding:0 8px;background:linear-gradient(#4b4236,#2c261e);border:1px solid #17130e;color:var(--gold);font-size:13px;flex:none}
+.head,.row{display:grid;align-items:center;width:100%;padding:0 10px;gap:10px}
+.head{height:24px;flex:none;color:#fff;font-size:13px;background:#3a342b;border-bottom:1px solid #000}
+.row{height:30px;flex:none}.row:nth-child(even){background:#201b15}.row:hover{background:#322a1e}
+.r-browse{grid-template-columns:150px 1fr 90px}.r-list{grid-template-columns:1fr 80px}.r-sell{grid-template-columns:1fr 128px 128px}
+.num{text-align:right}.sel{background:#5b4716!important}
+.nm{display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden}.nm span:last-child{overflow:hidden;text-overflow:ellipsis}
+.ic{flex:none;width:22px;height:22px;border:1px solid #000;border-radius:3px;box-shadow:inset 0 0 0 1px #fff4}
+.ic.big{width:40px;height:40px}
+.q1{color:#fff}.q2{color:#1eff00}.q3{color:#4a9bff}
+.coin{white-space:nowrap;color:#fff}.coin i{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 4px 0 2px;vertical-align:-1px;box-shadow:inset 0 0 0 1px #0006}
+.coin i:last-child{margin-right:0}.g{background:#f2c52e}.s{background:#c3c7cc}.c{background:#c4713a}
+.none{color:var(--dim)}.warn{color:#ff9a4a}
+.form{padding:14px;gap:10px}.slot{display:flex;align-items:center;gap:12px;min-height:52px;padding:5px;border:1px solid var(--line);background:#0c0a07}
+.f{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:26px}.f>span:first-child{color:var(--gold)}
+.field{min-width:132px;height:26px;line-height:24px;padding:0 8px;background:#000;border:1px solid #7a7265;border-radius:3px;text-align:right}
+.two{border-block:1px solid var(--line);padding:6px 0}.push{margin-top:auto}
+.tabs{position:absolute;left:18px;bottom:-31px;display:flex;gap:3px}.tabs button{height:30px;padding:0 20px;background:#2b2723;border:2px solid #8b8478;border-top:0;border-radius:0 0 7px 7px;color:var(--gold)}
+.tabs .on{color:#fff;background:#4a4339}
+.money{position:absolute;left:10px;bottom:6px;padding:1px 10px;border:1px solid #7b6846;background:#0b0907}
+.pickr{width:330px}.pickr .inset{position:absolute;inset:32px 8px 8px}
+.item{display:grid;grid-template-columns:30px 1fr auto;gap:2px 8px;padding:6px 9px;width:100%;flex:none;border-bottom:1px solid #000;align-items:center}
+.item:hover{background:#322a1e}.item .ic{width:28px;height:28px;grid-row:span 2}.item .t{grid-column:2/4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item dl{grid-column:2/4;margin:0;display:grid;grid-template-columns:1fr auto;font-size:14px}.item dt{color:var(--dim)}.item dd{margin:0;text-align:right}
+.scroll{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#7b6846 #1b1712;flex:1}
+.at{background:#5b471688!important;box-shadow:inset 0 0 0 1px var(--gold)}
+.red.at,.tabs .at,.cats .at{background:linear-gradient(#c93a2a,#7d1a10)!important}
+#ptr{position:absolute;z-index:9;width:30px;height:30px;pointer-events:none;filter:drop-shadow(0 1px 2px #000)}
+.shade{position:absolute;inset:0;background:#0009;z-index:5}
+.dlg{position:absolute;z-index:6;left:50%;top:150px;transform:translateX(-50%);width:350px;padding:18px;text-align:center;background:#0e0c0af5;border:4px solid #8b8478;border-radius:8px;box-shadow:0 0 0 1px #000}
+.dlg .nm{justify-content:center;margin:10px 0}.btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.legend{position:absolute;z-index:7;right:16px;bottom:12px;display:flex;gap:16px;background:#0f0d0ae6;border-radius:4px;padding:8px 12px;font-size:14px}
+.pad{display:inline-block;min-width:22px;height:22px;line-height:21px;border-radius:11px;padding:0 6px;text-align:center;font:700 12px/22px system-ui;background:#333;color:#fff;margin-right:5px}
+.chat{position:absolute;left:16px;bottom:14px;color:#ffff66;text-shadow:1px 1px 1px #000;max-width:560px}
+#notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px 40px}
+#notes h2{font:400 21px/1.2 Georgia,serif;margin:8px 0 4px}#notes p{margin:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+</head>
+<body>
+<header>
+<h1>Controller auction house</h1>
+<div class="bar">
+<div class="pick" role="group" aria-label="Design"><button data-set="d:A">A: Blizzard window + sell picker</button><button data-set="d:B">B: Separate window</button></div>
+<div class="pick" role="group" aria-label="Screen"><button data-set="tab:buy">Buy</button><button data-set="tab:sell">Sell</button></div>
+<div class="pick" role="group" aria-label="Prices"><button data-set="loading:toggle">Prices still loading</button></div>
+</div>
+<p>Click the game view, then use the arrow keys as the D-pad, <kbd>Enter</kbd> for A, <kbd>Esc</kbd> for B, and <kbd>Q</kbd> <kbd>E</kbd> for the bumpers. The mouse works too. All prices are made up.</p>
+</header>
+<div id="wrap"><div id="fit"><div id="stage" tabindex="0" role="application" aria-label="Game view"></div></div></div>
+<div id="live" class="sr" aria-live="polite"></div>
+<section id="notes"></section>
+<script>
+const CUT=.05, $=s=>document.querySelector(s), stage=$('#stage');
+const goods=[
+ {n:'Linen Cloth',q:1,c:'#b9ad92',p:120,have:3480},{n:'Wool Cloth',q:1,c:'#8f8a80',p:410,have:1265},
+ {n:'Silk Cloth',q:1,c:'#c9b7d6',p:675,have:2210},{n:'Copper Ore',q:1,c:'#b86d3c',p:230,have:940},
+ {n:'Peacebloom',q:1,c:'#d8d6a8',p:95,have:1802},{n:'Light Leather',q:1,c:'#a9763f',p:14,have:1530},
+ {n:'Swiftness Potion',q:1,c:'#58a8c9',p:2150,have:64},{n:'Pathfinder Gloves',q:2,c:'#5d7f45',p:8400,have:2,gear:1},
+ {n:'Glimmering Mail Boots',q:2,c:'#8792a0',p:14500,have:1,gear:1},{n:'Staff of Westfall',q:3,c:'#7a5a94',p:62000,have:1,gear:1}];
+const bags=()=>[
+ {n:'Linen Cloth',q:1,c:'#b9ad92',k:40,min:120,v:13},{n:'Copper Ore',q:1,c:'#b86d3c',k:20,min:230,v:5},
+ {n:'Light Leather',q:1,c:'#a9763f',k:20,min:14,v:15},{n:'Swiftness Potion',q:1,c:'#58a8c9',k:5,min:2150,v:50},
+ {n:'Pathfinder Gloves',q:2,c:'#5d7f45',k:1,min:8400,v:1260},{n:'Bristlebark Cape',q:2,c:'#6f8a52',k:1,min:null,v:830},
+ {n:'Peacebloom',q:1,c:'#d8d6a8',k:32,min:95,v:10}];
+const cats=['Weapons','Armor','Containers','Consumables','Trade Goods','Recipes','Miscellaneous','Quest Items'];
+const S={d:'A',tab:'buy',open:null,item:null,cur:0,dlg:null,at:'b0',loading:false,msg:'',bag:bags(),dur:2};
+
+const coin=(x)=>{const p=[[Math.floor(x/1e4),'g','gold'],[Math.floor(x/100)%100,'s','silver'],[x%100,'c','copper']].filter(a=>a[0]);
+ if(!p.length)p.push([0,'c','copper']);
+ return `<span class="coin">${p.map(a=>`${a[0]}<i class="${a[1]}" title="${a[2]}"></i>`).join('')}</span>`};
+const icon=(o,b='')=>`<span class="ic ${b}" style="background:linear-gradient(135deg,${o.c},#1d1812)"></span>`;
+const name=(o,k)=>`<span class="nm">${icon(o)}<span class="q${o.q}">${o.n}${k>1?' x'+k:''}</span></span>`;
+const nav=(id,label,cls='',html=label,extra='')=>`<button tabindex="-1" class="${cls}${S.at===id?' at':''}" data-n="${id}" aria-label="${label}" ${extra}>${html}</button>`;
+const vendorBetter=o=>o.min!=null&&!S.loading&&o.v>o.min*(1-CUT);
+const minHtml=o=>S.loading?'<span class="none">Loading…</span>':o.min==null?'<span class="none">No auctions</span>':coin(o.min);
+const vendHtml=o=>`<span class="${vendorBetter(o)?'warn':''}">${vendorBetter(o)?'▲ ':''}${coin(o.v)}</span>`;
+const price=o=>o.min==null||S.loading?Math.ceil(o.v*1.5):o.min;
+const hours=[2,8,24];
+
+function frame(w,left,inner,search){return `<div class="win" style="left:${left}px;width:${w}px"><div class="face"></div><div class="title">Auction House</div><div class="x">x</div>
+ ${search?`<div class="search">${nav('search','Search box','box','Search')}${nav('go','Search','red')}</div>`:''}${inner}
+ <div class="money">${coin(273481)}</div>
+ <div class="tabs">${nav('t-buy','Buy',S.tab=='buy'?'on':'')}${nav('t-sell','Sell',S.tab=='sell'?'on':'')}${nav('t-auc','Auctions')}</div></div>`}
+const browse=()=>`<div class="inset" style="flex:1"><div class="head r-browse"><span class="num">Price</span><span>Name</span><span class="num">Available</span></div><div class="scroll">
+ ${goods.map((o,i)=>nav('b'+i,o.n,'row r-browse'+(S.d=='B'&&S.cur==i?' sel':''),`<span class="num">${coin(o.p)}</span>${name(o)}<span class="num">${o.have}</span>`)).join('')}</div></div>`;
+const listings=o=>o.gear?[o.p,Math.round(o.p*1.2)].slice(0,o.have).map(p=>[p,1]):[[o.p,Math.ceil(o.have*.1)],[o.p+4,Math.ceil(o.have*.3)],[o.p+15,Math.ceil(o.have*.4)]];
+const qty=o=>o.gear?1:20;
+const listBox=rows=>`<div class="inset" style="flex:1"><div class="head r-list"><span>Buyout each</span><span class="num">Available</span></div>
+ ${rows.map(r=>`<div class="row r-list"><span>${coin(r[0])}</span><span class="num">${r[1]}</span></div>`).join('')||'<p class="none" style="text-align:center">No auctions</p>'}</div>`;
+const buyForm=o=>`<div class="slot">${icon(o,'big')}<span class="q${o.q}">${o.n}</span></div>
+ <div class="f"><span>Quantity</span>${o.gear?'<span>1</span>':nav('bq','Quantity','field','20')}</div>
+ <div class="f"><span>Unit price</span>${coin(o.p)}</div><div class="f"><span>Total price</span>${coin(o.p*qty(o))}</div>
+ <div class="push">${nav('buyout',o.gear?'Buyout':'Buy Now','red wide')}</div>`;
+const sellForm=o=>!o?`<div class="slot none">Choose an item to sell</div><div class="push"><span class="red off">Create Auction</span></div>`:
+ `<div class="slot">${icon(o,'big')}<span class="q${o.q}">${o.n}</span></div>
+ <div class="two"><div class="f"><span>Min buyout, each</span>${minHtml(o)}</div><div class="f"><span>Vendor, each</span>${vendHtml(o)}</div>${vendorBetter(o)?'<div class="warn">A vendor pays more after the 5% cut.</div>':''}</div>
+ <div class="f"><span>Quantity</span>${nav('sq','Quantity','field',''+o.k)}</div>
+ <div class="f"><span>Buyout each</span>${S.loading?'<span class="field none">Loading…</span>':nav('sp','Buyout price each','field',coin(price(o)))}</div>
+ <div class="f"><span>Duration</span>${nav('sd','Duration','field',hours[S.dur]+' hours')}</div>
+ <div class="f"><span>Total price</span>${S.loading?'<span class="none">Loading…</span>':coin(price(o)*o.k)}</div>
+ <div class="push">${S.loading?'<span class="red off">Create Auction</span>':nav('post','Create Auction','red wide')}</div>`;
+const sellRows=o=>!o||o.min==null||S.loading?[]:[[o.min,o.k],[o.min+3,o.k*4],[o.min+11,o.k*9]];
+const empty='<p class="none" style="text-align:center">Nothing left to sell</p>';
+
+function screen(){
+ if(S.d=='A'){
+  if(S.tab=='buy'){const o=goods[S.open];
+   return frame(800,200,o?`<div class="body"><div class="inset form" style="width:300px">${nav('back','Back','red')}${buyForm(o)}</div>${listBox(listings(o))}</div>`
+    :`<div class="body"><div class="inset cats">${cats.map((c,i)=>nav('c'+i,c)).join('')}</div>${browse()}</div>`,true)}
+  const o=S.bag[S.item];
+  return frame(800,24,`<div class="body"><div class="inset form" style="width:363px">${sellForm(o)}</div>${listBox(sellRows(o))}</div>`)+
+  `<div class="win pickr" style="left:838px"><div class="title">Items to sell</div><div class="inset"><div class="scroll">${S.bag.map((o,i)=>nav('s'+i,o.n,'item'+(S.item===i?' sel':''),
+   `${icon(o)}<span class="t q${o.q}">${o.n}${o.k>1?' x'+o.k:''}</span><dl><dt>Min buyout, each</dt><dd>${minHtml(o)}</dd><dt>Vendor, each</dt><dd>${vendHtml(o)}</dd></dl>`)).join('')||empty}</div></div></div>`}
+ if(S.tab=='buy')return frame(980,110,`<div class="body">${browse()}<div style="width:330px;display:flex;flex-direction:column;gap:6px"><div class="inset form" style="flex:1.7">${buyForm(goods[S.cur])}</div>${listBox(listings(goods[S.cur]))}</div></div>`,true);
+ const cur=S.bag[S.cur];
+ return frame(980,110,`<div class="body" style="top:52px"><div class="inset" style="flex:1"><div class="head r-sell"><span>Item</span><span class="num">Min buyout, each</span><span class="num">Vendor, each</span></div><div class="scroll">
+  ${S.bag.map((o,i)=>nav('s'+i,o.n,'row r-sell'+(S.cur==i?' sel':''),`${name(o,o.k)}<span class="num">${minHtml(o)}</span><span class="num">${vendHtml(o)}</span>`,'style="height:38px"')).join('')||empty}</div></div>
+  <div class="inset form" style="width:330px">${sellForm(cur)}</div></div>`)}
+
+function dialog(){const o=S.dlg;if(!o)return'';
+ return `<div class="shade"></div><div class="dlg">${o.gear?'Buy out auction for:':'Buy this item?'}<div class="nm">${icon(o)}<span class="q${o.q}">${o.n}${qty(o)>1?' x'+qty(o):''}</span></div>${coin(o.p*qty(o))}
+ <div class="btns">${nav('ok',o.gear?'Accept':'Buy Now','red')}${nav('no','Cancel','red')}</div></div>`}
+function legend(){const a=S.at,l=S.dlg?(a=='ok'?'Buy':'Cancel'):/^b\d/.test(a)?(S.d=='A'?'Open item':'Go to buy'):/^s\d/.test(a)?'Choose item':a=='post'?'Post':a=='buyout'?'Buy':/^(search|bq|sq|sp)$/.test(a)?'Type':a=='sd'?'Change':'Select';
+ return `<div class="legend"><span><b class="pad">A</b>${l}</span><span><b class="pad">B</b>${S.dlg?'Cancel':deep()?'Back':'Close'}</span><span><b class="pad">LB</b><b class="pad">RB</b>Tabs</span></div>`}
+const deep=()=>S.tab=='buy'?(S.d=='A'?S.open!=null:/^(buyout|bq)$/.test(S.at)):/^(post|sq|sp|sd)$/.test(S.at);
+
+const notes={
+A:[['Look','The auction window is Blizzard’s own. The addon adds only the controller cursor and the item list beside the sell form.'],
+ ['Selling','Two presses per item: A chooses it, A posts it. The cursor then moves to the next item.'],
+ ['Trade-off','Opening an item to buy still replaces the results, as it does today. Blizzard changes to the window could need small fixes.']],
+B:[['Look','A new window drawn with Blizzard’s frame art. It resembles vanilla but is not the original window.'],
+ ['Selling','Also two presses per item. Prices line up in columns, so items are easier to compare.'],
+ ['Trade-off','Buying keeps the results visible, but the addon must handle its own searches, lists and prices. This is much more work.']]};
+
+function draw(){
+ const tops=[...stage.querySelectorAll('.scroll')].map(e=>e.scrollTop);
+ stage.innerHTML=screen()+dialog()+`<div class="chat">${S.msg}</div>`+legend()+`<svg id="ptr" viewBox="0 0 30 30"><path d="M3 9h13V3l12 12-12 12v-6H3z" fill="#ffe7a0" stroke="#3a2a08" stroke-width="2"/></svg>`;
+ stage.querySelectorAll('.scroll').forEach((e,i)=>e.scrollTop=tops[i]||0);
+ let el=find(S.at);if(!el){el=items()[0];if(el){S.at=el.dataset.n;el.classList.add('at')}}
+ if(el){const sc=el.closest('.scroll');if(sc){const a=el.getBoundingClientRect(),b=sc.getBoundingClientRect(),k=scale;
+   if(a.top<b.top)sc.scrollTop-=(b.top-a.top)/k;if(a.bottom>b.bottom)sc.scrollTop+=(a.bottom-b.bottom)/k}
+  const r=rect(el),p=$('#ptr');p.style.left=Math.max(0,r.l-26)+'px';p.style.top=r.y-15+'px';$('#live').textContent=el.getAttribute('aria-label')}
+ else $('#ptr').style.display='none';
+ document.querySelectorAll('[data-set]').forEach(b=>{const[k,v]=b.dataset.set.split(':');b.setAttribute('aria-pressed',v=='toggle'?S[k]:S[k]==v)});
+ $('#notes').innerHTML=notes[S.d].map(n=>`<div><h2>${n[0]}</h2><p>${n[1]}</p></div>`).join('');
+}
+const items=()=>[...stage.querySelectorAll((S.dlg?'.dlg ':'')+'[data-n]')], find=id=>items().find(e=>e.dataset.n==id);
+let scale=1;
+function rect(e){const a=e.getBoundingClientRect(),b=stage.getBoundingClientRect(),l=(a.left-b.left)/scale,t=(a.top-b.top)/scale,w=a.width/scale,h=a.height/scale;return{l,t,r:l+w,b:t+h,x:l+w/2,y:t+h/2}}
+function focus(id){S.at=id;if(S.d=='B'&&/^[bs]\d/.test(id))S.cur=+id.slice(1);draw()}
+function move(dx,dy){const from=find(S.at);if(!from)return;const a=rect(from);let best,score=1e9;
+ for(const e of items()){if(e==from)continue;const b=rect(e),ahead=dx?(dx>0?b.l-a.r:a.l-b.r):(dy>0?b.t-a.b:a.t-b.b);if(ahead<-2)continue;
+  const gap=dx?Math.max(0,b.t-a.b,a.t-b.b):Math.max(0,b.l-a.r,a.l-b.r),off=dx?Math.abs(b.y-a.y):Math.abs(b.l-a.l),s=ahead+gap*4+off*.3;if(s<score){score=s;best=e}}
+ if(best){S.msg='';focus(best.dataset.n)}}
+function tab(t){S.tab=t;S.open=S.item=S.dlg=null;S.cur=0;S.msg='';if(t=='sell'&&!S.bag.length)S.bag=bags();focus(t=='buy'?'b0':'s0')}
+function press(id){S.msg='';let i=+id.slice(1);
+ if(/^b\d/.test(id)){if(S.d=='A')S.open=i;else S.cur=i;return focus('buyout')}
+ if(/^s\d/.test(id)){if(S.loading){S.msg='Wait for the price before posting.';return focus(id)}if(S.d=='A')S.item=i;else S.cur=i;return focus('post')}
+ if(id=='buyout'){S.dlg=goods[S.d=='A'?S.open:S.cur];return focus('ok')}
+ if(id=='ok'){const o=S.dlg;S.msg=`You won an auction for ${o.n}.`;S.dlg=null;return focus('buyout')}
+ if(id=='no'){S.dlg=null;return focus('buyout')}
+ if(id=='post'){const k=S.d=='A'?S.item:S.cur,o=S.bag[k];S.bag.splice(k,1);S.msg=`Auction created: ${o.n}${o.k>1?' x'+o.k:''}.`;S.item=null;return focus('s'+Math.max(0,Math.min(k,S.bag.length-1)))}
+ if(id=='sd'){S.dur=(S.dur+1)%3;return focus(id)}
+ if(id=='back')return back();
+ if(id=='t-buy')return tab('buy');if(id=='t-sell')return tab('sell');
+ S.msg=id=='t-auc'?'The Auctions tab is not part of this sketch.':/^(search|bq|sq|sp)$/.test(id)?'The Forever Controller Tweaks keyboard opens here.':'Not part of this sketch.';focus(id)}
+function back(){S.msg='';if(S.dlg){S.dlg=null;return focus('buyout')}
+ if(S.tab=='buy'){if(S.d=='A'&&S.open!=null){const i=S.open;S.open=null;return focus('b'+i)}if(deep())return focus('b'+S.cur)}
+ else if(deep()){const i=S.d=='A'?S.item:S.cur;S.item=null;return focus('s'+i)}
+ S.msg='B closes the auction house here.';draw()}
+document.addEventListener('keydown',e=>{if(e.target.closest('header')||e.ctrlKey||e.metaKey||e.altKey)return;
+ const k={ArrowUp:()=>move(0,-1),ArrowDown:()=>move(0,1),ArrowLeft:()=>move(-1,0),ArrowRight:()=>move(1,0),Enter:()=>press(S.at),Escape:back,q:()=>S.dlg||tab('buy'),e:()=>S.dlg||tab('sell')}[e.key.length==1?e.key.toLowerCase():e.key];
+ if(k){e.preventDefault();k()}});
+stage.addEventListener('click',e=>{const b=e.target.closest('[data-n]');stage.focus({preventScroll:true});if(b&&(!S.dlg||b.closest('.dlg')))press(b.dataset.n)});
+$('header').addEventListener('click',e=>{const b=e.target.closest('[data-set]');if(!b)return;const[k,v]=b.dataset.set.split(':');
+ if(k=='loading'){S.loading=!S.loading;draw()}else if(k=='d'){S.d=v;tab(S.tab)}else tab(v);if(e.detail)stage.focus({preventScroll:true})});
+function fit(){const w=$('#wrap').clientWidth;scale=Math.max(.7,Math.min(1.1,w/1200));stage.style.transform=`scale(${scale})`;$('#fit').style.width=1200*scale+'px';$('#fit').style.height=700*scale+'px';draw()}
+addEventListener('resize',fit);fit();
+</script>
+</body>
+</html>

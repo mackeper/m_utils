@@ -11,6 +11,7 @@ local GROUPS = { "Controller", "Combat", "World", "Gold & skills", "Extras" }
 local FEATURES = {
     { "m_gamepad", "Controller", "Wheels & Quick Chat", "INV_Misc_Gear_01", 500 },
     { "m_macro", "Controller", "Macros", "INV_Misc_Note_01", 540 },
+    { "m_auction", "Controller", "Auction house", "INV_Misc_Coin_02", 48 },
     { "m_buffs", "Combat", "Buff reminders", "Spell_Holy_WordFortitude", 500 },
     { "m_aggro", "Combat", "Threat", "Ability_Defend", 250 },
     { "m_userinterface", "Combat", "Health & mana", "INV_Potion_54", 330 },
