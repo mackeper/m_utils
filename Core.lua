@@ -87,6 +87,27 @@ function ModuleMixin:TrackFrame(frame)
     return frame
 end
 
+-- Positions are saved in self.db[key] as offsets from the screen center in UIParent units, so they survive a new scale.
+function ModuleMixin:RestorePosition(frame, key, defaultX, defaultY)
+    local position = self.db[key]
+    local x, y = position and position.x or defaultX, position and position.y or defaultY
+    local ratio = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    frame:ClearAllPoints()
+    frame:SetPoint("CENTER", UIParent, "CENTER", x / ratio, y / ratio)
+end
+
+-- Ends a drag that set self[flag], and saves where the frame was left. Does nothing when it was not dragged.
+function ModuleMixin:StopDragging(frame, flag, key)
+    if not self[flag] then return end
+    self[flag] = false
+    frame:StopMovingOrSizing()
+    local x, y = frame:GetCenter()
+    local parentX, parentY = UIParent:GetCenter()
+    local ratio = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    self.db[key] = { x = x * ratio - parentX, y = y * ratio - parentY }
+    self:RestorePosition(frame, key)
+end
+
 function ModuleMixin:RegisterSlashCommand(command, handler)
     local key = self._slashKeys[command]
     if not key then

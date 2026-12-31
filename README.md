@@ -94,7 +94,7 @@ macros, assign a fishing key, or enable Activity auto-start choices.
 
 ### m_gamepad
 
-The Macro Wheel replaces `m_action_ring` and has four wheels per character with up to 12 actions each,
+The Macro Wheel has four wheels per character with up to 12 actions each,
 without using action bar slots. In settings, choose a slot on the wheel and then a spell, item or macro
 from the list beside it, or drag one onto the wheel. With a controller, the right stick points at a slot,
 A goes to the list and X empties the slot.
@@ -342,19 +342,15 @@ when mana reaches the threshold. Existing `m_frames` settings migrate automatica
 ### m_flight
 
 Enabled by default. Shows a timer while taking a
-flight path. New routes show elapsed time; after completing a route, subsequent
-flights from that origin to that destination show an estimated countdown.
-Each direction is learned separately, using the latest completed flight.
-Estimates can vary if your available connections change the path taken.
+flight path. Routes with a bundled time show an estimated countdown; other routes show elapsed time.
+Each direction has its own time, and a route without one is added up from its stops when all of them are known.
+Estimates account for the Frequent Flier perk. The addon does not learn times from your flights.
 The timer hides on landing, not when the estimate reaches zero.
 
 Drag the timer with the left mouse button during a flight to reposition it.
-Learned times are shared across all characters in `m_utilsFlightDB`; the timer
-position stays per character. Existing per-character times are imported when
-the module is enabled, without replacing already-shared routes. Early-landing requests
-switch to elapsed time and do not replace the saved estimate. Reloading,
+The position is saved per character. Requesting an early landing switches to elapsed time. Reloading,
 logging in, or enabling the module mid-flight starts an elapsed-only timer
-from that point; partial flights are not learned. Disabling stops tracking.
+from that point. Times learned by older versions stay in `m_utilsFlightDB` but are not used.
 
 ### m_macro
 
@@ -1045,6 +1041,8 @@ Available as `self:` inside `OnEnable`/`OnDisable` and event callbacks:
 - `self.db` — this module's saved table (`m_utilsDB.modules["Name"]`), available after the addon's `ADDON_LOADED` event and in lifecycle callbacks, not during file loading.
 - `self:RegisterEvent(event, handler)` — handler signature is `(self, event, ...)`.
 - `self:TrackFrame(frame)` — frame is hidden on disable; set its visibility in `OnEnable`.
+- `self:RestorePosition(frame, key, x, y)` — places the frame at the position saved in `self.db[key]`, or at the default offset from the screen center.
+- `self:StopDragging(frame, flag, key)` — ends a drag that set `self[flag]` and saves the position in `self.db[key]`.
 - `self:RegisterSlashCommand(command, handler)` — handler receives `(self, msg)`; supports multiple commands per module and no-ops while disabled.
 - `self:Print(msg)` — prefixed chat message.
 - `self:IsEnabled()`.
@@ -1067,6 +1065,6 @@ They also cover condition parsing, restricted execution, helper functions, condi
 editor controls, controller navigation of the options window, self and party reminders, party subtab separation, restricted party
 auras, live reminder updates, condition persistence, stats sampling,
 attribution, rate windows, reset, long-term snapshots, class-colored health bars,
-hook repainting, flight timing, learned estimates, macro scopes and creation safeguards, preset/import previews,
+hook repainting, flight timing, bundled estimates, macro scopes and creation safeguards, preset/import previews,
 read-only Blizzard discovery, and persistence.
 Check appearance and behavior in-game as well; mocks do not replace client testing.

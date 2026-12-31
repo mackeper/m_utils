@@ -450,25 +450,11 @@ function mod:UpdateBuffs()
 end
 
 function mod:StopMoving()
-    if not self.dragging then return end
-    self.display:StopMovingOrSizing()
-    self.dragging = false
-    local x, y = self.display:GetCenter()
-    local parentX, parentY = UIParent:GetCenter()
-    self.db.position = { x = x - parentX, y = y - parentY }
-    self.display:ClearAllPoints()
-    self.display:SetPoint("CENTER", UIParent, "CENTER", self.db.position.x, self.db.position.y)
+    self:StopDragging(self.display, "dragging", "position")
 end
 
 function mod:StopPartyMoving()
-    if not self.partyDragging then return end
-    self.partyDisplay:StopMovingOrSizing()
-    self.partyDragging = false
-    local x, y = self.partyDisplay:GetCenter()
-    local parentX, parentY = UIParent:GetCenter()
-    self.db.partyPosition = { x = x - parentX, y = y - parentY }
-    self.partyDisplay:ClearAllPoints()
-    self.partyDisplay:SetPoint("CENTER", UIParent, "CENTER", self.db.partyPosition.x, self.db.partyPosition.y)
+    self:StopDragging(self.partyDisplay, "partyDragging", "partyPosition")
 end
 
 local function PartyUnits()
@@ -612,14 +598,7 @@ function mod:UpdateProcs()
 end
 
 function mod:StopProcMoving()
-    if not self.procDragging then return end
-    self.procDisplay:StopMovingOrSizing()
-    self.procDragging = false
-    local x, y = self.procDisplay:GetCenter()
-    local parentX, parentY = UIParent:GetCenter()
-    self.db.procPosition = { x = x - parentX, y = y - parentY }
-    self.procDisplay:ClearAllPoints()
-    self.procDisplay:SetPoint("CENTER", UIParent, "CENTER", self.db.procPosition.x, self.db.procPosition.y)
+    self:StopDragging(self.procDisplay, "procDragging", "procPosition")
 end
 
 function mod:OnEnable()
@@ -662,9 +641,7 @@ function mod:OnEnable()
         self.procIcon:SetScript("OnDragStop", function() self:StopProcMoving() end)
     end
     self.procDisplay:SetMovable(not self.db.procPositionLocked)
-    local procPosition = self.db.procPosition or { x = 0, y = -70 }
-    self.procDisplay:ClearAllPoints()
-    self.procDisplay:SetPoint("CENTER", UIParent, "CENTER", procPosition.x, procPosition.y)
+    self:RestorePosition(self.procDisplay, "procPosition", 0, -70)
     self:FindMongooseSpell()
     for _, event in ipairs({ "SPELL_UPDATE_USABLE", "SPELL_UPDATE_COOLDOWN",
         "SPELLS_CHANGED", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED" }) do
@@ -695,13 +672,9 @@ function mod:OnEnable()
         self.partyIcons = {}
     end
     self.display:SetMovable(not self.db.positionLocked)
-    local position = self.db.position or { x = 0, y = -120 }
-    self.display:ClearAllPoints()
-    self.display:SetPoint("CENTER", UIParent, "CENTER", position.x, position.y)
+    self:RestorePosition(self.display, "position", 0, -120)
     self.partyDisplay:SetMovable(not self.db.partyPositionLocked)
-    local partyPosition = self.db.partyPosition or { x = 0, y = -180 }
-    self.partyDisplay:ClearAllPoints()
-    self.partyDisplay:SetPoint("CENTER", UIParent, "CENTER", partyPosition.x, partyPosition.y)
+    self:RestorePosition(self.partyDisplay, "partyPosition", 0, -180)
     self:RegisterEvent("UNIT_AURA", function(self, _, unit)
         if unit == "player" then self:UpdateBuffs() end
         if IsPartyUnit(unit) then self:UpdatePartyBuffs() end

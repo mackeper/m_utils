@@ -321,14 +321,7 @@ function mod:UpdateTargets()
 end
 
 function mod:StopMoving()
-    if not self.dragging then return end
-    self.display:StopMovingOrSizing()
-    self.dragging = false
-    local x, y = self.display:GetCenter()
-    local parentX, parentY = UIParent:GetCenter()
-    self.db.position = { x = x - parentX, y = y - parentY }
-    self.display:ClearAllPoints()
-    self.display:SetPoint("CENTER", UIParent, "CENTER", self.db.position.x, self.db.position.y)
+    self:StopDragging(self.display, "dragging", "position")
 end
 
 function mod:OnEnable()
@@ -358,9 +351,7 @@ function mod:OnEnable()
         -- Keep polling even while an empty display is hidden.
         self.updater = self:TrackFrame(CreateFrame("Frame", nil, UIParent))
     end
-    local position = self.db.position or { x = -320, y = 80 }
-    self.display:ClearAllPoints()
-    self.display:SetPoint("CENTER", UIParent, "CENTER", position.x, position.y)
+    self:RestorePosition(self.display, "position", -320, 80)
     self.markers = self.markers or {}
     self.threatMarkers = self.threatMarkers or {}
     self:SeedNameplates()

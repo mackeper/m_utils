@@ -207,19 +207,11 @@ function mod:CreateDisplay()
     display:SetScript("OnHide", function() self:StopMoving() end)
     display:Hide()
     self.display, self.icons = display, {}
-    local position = self.db.position or { x = 0, y = -160 }
-    display:SetPoint("CENTER", UIParent, "CENTER", position.x, position.y)
+    self:RestorePosition(display, "position", 0, -160)
 end
 
 function mod:StopMoving()
-    if not self.dragging then return end
-    self.dragging = false
-    self.display:StopMovingOrSizing()
-    local x, y = self.display:GetCenter()
-    local parentX, parentY = UIParent:GetCenter()
-    self.db.position = { x = x - parentX, y = y - parentY }
-    self.display:ClearAllPoints()
-    self.display:SetPoint("CENTER", UIParent, "CENTER", self.db.position.x, self.db.position.y)
+    self:StopDragging(self.display, "dragging", "position")
 end
 
 function mod:CreateIcon(index)

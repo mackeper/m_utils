@@ -124,14 +124,7 @@ function mod:ResetFlight()
 end
 
 function mod:StopMoving()
-    if not self.dragging then return end
-    self.display:StopMovingOrSizing()
-    self.dragging = false
-    local x, y = self.display:GetCenter()
-    local parentX, parentY = UIParent:GetCenter()
-    self.db.position = { x = x - parentX, y = y - parentY }
-    self.display:ClearAllPoints()
-    self.display:SetPoint("CENTER", UIParent, "CENTER", self.db.position.x, self.db.position.y)
+    self:StopDragging(self.display, "dragging", "position")
 end
 
 function mod:OnEnable()
@@ -173,9 +166,7 @@ function mod:OnEnable()
         end
         self.hooked = true
     end
-    local position = self.db.position or { x = 0, y = 160 }
-    self.display:ClearAllPoints()
-    self.display:SetPoint("CENTER", UIParent, "CENTER", position.x, position.y)
+    self:RestorePosition(self.display, "position", 0, 160)
     self:RegisterEvent("TAXIMAP_OPENED", self.CaptureTaxiMap)
     self:RegisterEvent("PLAYER_CONTROL_LOST", self.UpdateFlight)
     self:RegisterEvent("PLAYER_CONTROL_GAINED", self.UpdateFlight)

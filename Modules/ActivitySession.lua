@@ -97,16 +97,7 @@ function mod:RefreshActivityZone()
 end
 
 function mod:StopMovingActivityFrame()
-    if not self.activityDragging then return end
-    local frame = self.sessionFrame
-    frame:StopMovingOrSizing()
-    self.activityDragging = false
-    local x, y = frame:GetCenter()
-    local parentX, parentY = UIParent:GetCenter()
-    local ratio = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    self.db.sessionPosition = { x = x * ratio - parentX, y = y * ratio - parentY }
-    frame:ClearAllPoints()
-    frame:SetPoint("CENTER", UIParent, "CENTER", self.db.sessionPosition.x / ratio, self.db.sessionPosition.y / ratio)
+    self:StopDragging(self.sessionFrame, "activityDragging", "sessionPosition")
 end
 
 function mod:ApplyActivityScale()
@@ -114,10 +105,7 @@ function mod:ApplyActivityScale()
     if not frame then return end
     self:StopMovingActivityFrame()
     frame:SetScale(self.db.sessionScale or 1)
-    local position = self.db.sessionPosition or { x = 196, y = 0 }
-    local ratio = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    frame:ClearAllPoints()
-    frame:SetPoint("CENTER", UIParent, "CENTER", position.x / ratio, position.y / ratio)
+    self:RestorePosition(frame, "sessionPosition", 196, 0)
 end
 
 local function CopySessionValue(value)
