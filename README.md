@@ -841,6 +841,9 @@ buffs are absent. Hover a checkbox or reminder icon for its spell tooltip.
 On clients that restrict aura access (for example, during combat), reminders hide
 and the buff list pauses until aura data becomes available again. Clients without
 these restrictions continue updating in combat.
+A tracked buff also shows shortly before it ends, for you and for party members, with a sweep that finishes when the
+buff does: the last tenth of its duration, but at most 60 seconds. **Warn before a buff ends** changes that limit
+(up to 5 minutes) or turns the warning off. In a group, the buff that lasts longest counts.
 Drag any reminder icon with the left mouse button to move the entire group.
 Use **Lock position** in the **m_buffs** tab to prevent dragging, or **Unlock
 position** to move the group again. The lock state persists across reloads;

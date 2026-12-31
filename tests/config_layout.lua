@@ -17,7 +17,8 @@ end
 assert(buffList and buffList.width == buffsPage.width - 70 and buffList.height == buffsPage.height - 182,
     "Buff list retained its old dimensions")
 assert(buffList.child.width == buffList.width)
-assert(m_utilsBuffSizeSlider.width == buffsPage.width - 298)
+assert(m_utilsBuffSizeSlider.point[2] + m_utilsBuffSizeSlider.width < m_utilsBuffWarningSlider.point[2]
+    and m_utilsBuffWarningSlider.point[2] + m_utilsBuffWarningSlider.width < m_utilsBuffLockButton.point[2])
 assert(m_utilsBuffLockButton.point[2] + m_utilsBuffLockButton.width == buffsPage.width - 24)
 assert(m_utilsBuffGroupsButton.point[2] + m_utilsBuffGroupsButton.width == buffsPage.width - 24)
 for _, frame in ipairs(frames) do

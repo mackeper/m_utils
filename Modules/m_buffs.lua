@@ -181,6 +181,11 @@ function mod:SetGroupTracked(index, tracked, party)
     if self.RefreshConfigBuffs then self:RefreshConfigBuffs() end
 end
 
+local function Plain(value)
+    if issecretvalue and issecretvalue(value) then return nil end
+    return value
+end
+
 local function ActiveBuffs(unit)
     unit = unit or "player"
     local active = {}
@@ -189,17 +194,26 @@ local function ActiveBuffs(unit)
         return active, false
     end
     for i = 1, 40 do
-        local name, icon, spellID
+        local name, icon, spellID, duration, expires
         if C_UnitAuras and C_UnitAuras.GetBuffDataByIndex then
             local aura = C_UnitAuras.GetBuffDataByIndex(unit, i)
             if not aura then break end
             name, icon, spellID = aura.name, aura.icon, aura.spellId
+            duration, expires = Plain(aura.duration), Plain(aura.expirationTime)
         else
-            local count, debuffType, duration, expiration, source, stealable, personal
-            name, icon, count, debuffType, duration, expiration, source, stealable, personal, spellID = UnitBuff(unit, i)
+            local count, debuffType, source, stealable, personal
+            name, icon, count, debuffType, duration, expires, source, stealable, personal, spellID = UnitBuff(unit, i)
         end
         if not name then break end
-        if spellID then active[spellID] = { name = name, icon = icon } end
+        if spellID then
+            -- Buffs that last until cancelled have no duration.
+            if not duration or duration <= 0 or not expires then duration, expires = nil, nil end
+            local known = active[spellID]
+            -- The same buff from two casters counts as the one that lasts longer.
+            if not known or known.expires and (not expires or expires > known.expires) then
+                active[spellID] = { id = spellID, name = name, icon = icon, duration = duration, expires = expires }
+            end
+        end
     end
     return active, true
 end
@@ -341,26 +355,53 @@ function mod:SetBuffTracked(id, tracked, party)
     if self.enabled then self:UpdateScope(party) end
 end
 
-local function GroupPresent(group, active)
+-- The active buff of a group that lasts longest, or nil.
+local function GroupBuff(group, active)
+    local best
+    local function Consider(aura)
+        if not best or best.expires and (not aura.expires or aura.expires > best.expires) then best = aura end
+    end
     for _, id in ipairs(group.ids) do
-        if active[id] then return true end
+        if active[id] then Consider(active[id]) end
         local name = SpellInfo(id)
         if name then
             for _, aura in pairs(active) do
-                if aura.name == name then return true end
+                if aura.name == name then Consider(aura) end
             end
         end
     end
-    return false
+    return best
 end
 
-local function MissingBuffs(self, ids, groups, active, context, party)
+local function GroupPresent(group, active)
+    return GroupBuff(group, active) ~= nil
+end
+
+-- A reminder for a buff that is about to end, or nil. The last tenth of its duration counts, up to the chosen time.
+-- No event tells when that starts, so wake.at keeps the first moment to look again.
+local function EndingBuff(self, aura, wake, groupName)
+    local limit = self.db.expiryWarning or 60
+    if limit <= 0 or not aura.expires then return end
+    local lead = math.min(limit, aura.duration * 0.1)
+    local start = aura.expires - lead
+    if GetTime() < start then
+        wake.at = math.min(wake.at or start, start)
+        return
+    end
+    return { id = aura.id, icon = aura.icon, groupName = groupName, start = start, lead = lead }
+end
+
+-- Buffs that are missing or about to end.
+local function MissingBuffs(self, ids, groups, active, context, party, wake)
     local missing = {}
     context = context or self:NewConditionContext(active)
     for _, id in ipairs(ids) do
         local name, texture = SpellInfo(id)
-        if name and not active[id] and self:EvaluateConditions(id, nil, context, nil, party) then
-            missing[#missing + 1] = { id = id, icon = texture }
+        local reminder
+        if active[id] then reminder = EndingBuff(self, active[id], wake)
+        elseif name then reminder = { id = id, icon = texture } end
+        if reminder and self:EvaluateConditions(id, nil, context, nil, party) then
+            missing[#missing + 1] = reminder
         end
     end
     for _, group in ipairs(groups) do
@@ -372,8 +413,9 @@ local function MissingBuffs(self, ids, groups, active, context, party)
                     reminder = { id = id, icon = texture, groupName = group.name }
                 end
             end
-            if reminder and not GroupPresent(group, active)
-                and self:EvaluateConditions(nil, group, context, nil, party) then
+            local aura = GroupBuff(group, active)
+            if aura then reminder = EndingBuff(self, aura, wake, group.name) end
+            if reminder and self:EvaluateConditions(nil, group, context, nil, party) then
                 missing[#missing + 1] = reminder
             end
         end
@@ -402,6 +444,9 @@ local function CreateReminderIcon(self, isParty, display)
     local icon = CreateFrame("Frame", nil, display)
     icon.texture = icon:CreateTexture(nil, "ARTWORK")
     icon.texture:SetAllPoints()
+    icon.sweep = CreateFrame("Cooldown", nil, icon, "CooldownFrameTemplate")
+    icon.sweep:SetAllPoints()
+    icon.sweep:SetDrawBling(false)
     if isParty then
         icon.label = icon:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
         icon.label:SetJustifyH("CENTER")
@@ -411,21 +456,41 @@ local function CreateReminderIcon(self, isParty, display)
         GameTooltip:SetOwner(frame, "ANCHOR_RIGHT")
         GameTooltip:SetSpellByID(frame.spellID)
         if frame.groupName then GameTooltip:AddLine("Group: " .. frame.groupName) end
-        if isParty then GameTooltip:AddLine("Missing on: " .. frame.member) end
+        if isParty then
+            GameTooltip:AddLine((frame.ending and "About to end on: " or "Missing on: ") .. frame.member)
+        elseif frame.ending then
+            GameTooltip:AddLine("About to end")
+        end
         GameTooltip:Show()
     end)
     icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return icon
 end
 
+-- The sweep runs from the start of the warning until the buff ends. A missing buff has none.
+local function ShowReminder(icon, buff, size)
+    icon.spellID, icon.groupName, icon.ending = buff.id, buff.groupName, buff.start ~= nil
+    icon:SetSize(size, size)
+    icon.texture:SetTexture(buff.icon)
+    if buff.start then
+        icon.sweep:SetHideCountdownNumbers(C_CVar.GetCVar("countdownForCooldowns") ~= "1")
+        icon.sweep:SetCooldown(buff.start, buff.lead)
+    else
+        icon.sweep:Clear()
+    end
+end
+
 function mod:UpdateBuffs()
+    self.buffWake = nil
     local active, readable = ActiveBuffs("player")
     if not readable then
         self.display:Hide()
         return
     end
     local groups = self:GetGroups()
-    local missing = MissingBuffs(self, self.db.buffs or {}, groups, active)
+    local wake = {}
+    local missing = MissingBuffs(self, self.db.buffs or {}, groups, active, nil, nil, wake)
+    self.buffWake = wake.at
     local size = self.db.iconSize or 36
     local spacing = size + 4
 
@@ -435,10 +500,7 @@ function mod:UpdateBuffs()
             icon = CreateReminderIcon(self)
             self.icons[i] = icon
         end
-        icon.spellID = buff.id
-        icon.groupName = buff.groupName
-        icon:SetSize(size, size)
-        icon.texture:SetTexture(buff.icon)
+        ShowReminder(icon, buff, size)
         icon:ClearAllPoints()
         icon:SetPoint("TOPLEFT", (i - 1) % 10 * spacing, -math.floor((i - 1) / 10) * spacing)
         icon:Show()
@@ -472,6 +534,7 @@ end
 
 function mod:UpdatePartyBuffs()
     if not self.partyDisplay then return end
+    self.partyWake = nil
     local db = PartyDB(self)
     local groups = self:GetGroups(true)
     local hasRules = #(db.buffs or {}) > 0
@@ -485,17 +548,18 @@ function mod:UpdatePartyBuffs()
         self.partyDisplay:Hide()
         return
     end
-    local missing = {}
+    local missing, wake = {}, {}
     for _, member in ipairs(PartyUnits()) do
         local active, readable = ActiveBuffs(member.unit)
         if readable then
             local context = self:NewConditionContext(active, member.unit)
-            for _, buff in ipairs(MissingBuffs(self, db.buffs or {}, groups, active, context, true)) do
+            for _, buff in ipairs(MissingBuffs(self, db.buffs or {}, groups, active, context, true, wake)) do
                 buff.unit, buff.unitIndex, buff.member = member.unit, member.index, member.name
                 missing[#missing + 1] = buff
             end
         end
     end
+    self.partyWake = wake.at
     table.sort(missing, function(a, b)
         if a.unitIndex ~= b.unitIndex then return a.unitIndex < b.unitIndex end
         local nameA, nameB = SpellInfo(a.id) or "", SpellInfo(b.id) or ""
@@ -511,10 +575,8 @@ function mod:UpdatePartyBuffs()
             icon = CreateReminderIcon(self, true)
             self.partyIcons[i] = icon
         end
-        icon.spellID, icon.groupName = buff.id, buff.groupName
+        ShowReminder(icon, buff, size)
         icon.unit, icon.member = buff.unit, buff.member
-        icon:SetSize(size, size)
-        icon.texture:SetTexture(buff.icon)
         icon.label:SetText(buff.member)
         icon.label:SetPoint("TOP", icon, "BOTTOM", 0, -2)
         icon:ClearAllPoints()
@@ -657,6 +719,9 @@ function mod:OnEnable()
         if elapsed < 0.1 then return end
         elapsed = 0
         self:UpdateProcs()
+        local now = GetTime()
+        if self.buffWake and now >= self.buffWake then self:UpdateBuffs() end
+        if self.partyWake and now >= self.partyWake then self:UpdatePartyBuffs() end
     end)
     self:UpdateProcs()
     if not self.display then
@@ -1193,10 +1258,11 @@ function mod:BuildConfigUI(parent, offset)
     sizeLabel:SetPoint("TOPLEFT", 24, offset - 36)
     sizeLabel:SetText("Reminder icon size")
     local sizeValue = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    sizeValue:SetPoint("TOPLEFT", width - 210, offset - 58)
+    local sliderWidth = (width - 280) / 2
+    sizeValue:SetPoint("TOPRIGHT", parent, "TOPLEFT", 24 + sliderWidth, offset - 36)
     local slider = CreateFrame("Slider", "m_utilsBuffSizeSlider", parent, "OptionsSliderTemplate")
     slider:SetPoint("TOPLEFT", 24, offset - 58)
-    slider:SetSize(width - 250, 16)
+    slider:SetSize(sliderWidth, 16)
     slider:SetMinMaxValues(16, 96)
     slider:SetValueStep(1)
     slider:SetObeyStepOnDrag(true)
@@ -1214,6 +1280,35 @@ function mod:BuildConfigUI(parent, offset)
         end
     end)
     slider:SetValue(self.db.iconSize or 36)
+
+    local warningX = 54 + sliderWidth
+    local warningLabel = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    warningLabel:SetPoint("TOPLEFT", warningX, offset - 36)
+    warningLabel:SetText("Warn before a buff ends")
+    local warningValue = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    warningValue:SetPoint("TOPRIGHT", parent, "TOPLEFT", warningX + sliderWidth, offset - 36)
+    local warning = CreateFrame("Slider", "m_utilsBuffWarningSlider", parent, "OptionsSliderTemplate")
+    warning:SetPoint("TOPLEFT", warningX, offset - 58)
+    warning:SetSize(sliderWidth, 16)
+    warning:SetMinMaxValues(0, 300)
+    warning:SetValueStep(15)
+    warning:SetObeyStepOnDrag(true)
+    _G.m_utilsBuffWarningSliderLow:SetText("Off")
+    _G.m_utilsBuffWarningSliderHigh:SetText("5 min")
+    _G.m_utilsBuffWarningSliderText:SetText("")
+    warning:SetScript("OnValueChanged", function(_, value)
+        local seconds = math.floor(value / 15 + 0.5) * 15
+        self.db.expiryWarning = seconds
+        warningValue:SetText(seconds == 0 and "Off" or "up to " .. seconds .. " s")
+        if self.enabled then
+            self:UpdateBuffs()
+            self:UpdatePartyBuffs()
+        end
+    end)
+    warning:SetValue(self.db.expiryWarning or 60)
+    addon:SetConfigHelp(warning, "Warn before a buff ends",
+        "Shows a tracked buff during its last tenth, but never longer than this. The sweep ends when the buff does. "
+        .. "In a group, the buff that lasts longest counts.")
 
     local lock = addon:CreateButton("action", "m_utilsBuffLockButton", parent)
     lock:SetPoint("TOPLEFT", buttonX, offset - 54)

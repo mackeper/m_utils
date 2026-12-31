@@ -22,6 +22,7 @@ end
 
 UnregisterStateDriver = function() end
 C_Timer = { After = function(_, fn) fn() end }
+GetTime = function() return 0 end
 local cvars = { GamePadStickAxisButtons = "0" }
 C_CVar = {
     GetCVar = function(name) return cvars[name] end,
@@ -177,7 +178,7 @@ for _, name in ipairs({ "RegisterForDrag", "SetBackdropColor",
     "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetFrameStrata", "SetWordWrap",
     "RegisterForClicks", "SetHighlightTexture", "SetHitRectInsets", "SetMaxBytes",
     "HighlightText", "SetBackdrop", "SetPushedTextOffset", "SetShadowColor", "EnableMouseWheel", "Clear",
-    "SetDrawBling", "SetDrawEdge", "SetSwipeColor", "SetHideCountdownNumbers" }) do
+    "SetDrawBling", "SetDrawEdge", "SetSwipeColor", "SetHideCountdownNumbers", "SetCooldown" }) do
     Frame[name] = noop
 end
 
@@ -903,6 +904,9 @@ assert(loadfile("tests/buff_restrictions.lua"))({
 })
 assert(loadfile("tests/buff_party.lua"))({
     mod = missing, addon = addon, fire = fire, buffCheck = buffCheck, partyAuras = partyAuras,
+})
+assert(loadfile("tests/buff_ending.lua"))({
+    mod = missing, addon = addon, fire = fire, partyAuras = partyAuras,
 })
 assert(loadfile("tests/buff_presets.lua"))({
     mod = missing, addon = addon, fire = fire, spells = spells, frames = function() return frames end,
