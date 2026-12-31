@@ -5304,7 +5304,13 @@ local function RunMostUsed()
         mod.db.messageUses, mod.db.emoteUses, mod.db.countUses = nil, nil, nil
         mod.editorGrid, mod.editIndex = "messages", 4
 
-        -- Nothing is counted until the setting is on.
+        -- Uses are counted by default, and not with the setting off.
+        Use("messages", 1)
+        assert(mod.db.messageUses.a == 1, "A use was not counted by default")
+        mod.db.messageUses = nil
+        mod.countUsesCheck:SetChecked(false)
+        mod.countUsesCheck.scripts.OnClick(mod.countUsesCheck)
+        assert(mod.db.countUses == false, "Turning the setting off was not saved")
         Use("messages", 1)
         assert(mod.db.messageUses == nil, "A use was counted with the setting off")
         click(mod.sortByUseButton)
@@ -5342,7 +5348,7 @@ local function RunMostUsed()
     end)
     if mod.display:IsShown() then mod.display:Hide() end
     for _, field in ipairs(fields) do mod.db[field] = savedDb[field] end
-    mod.countUsesCheck:SetChecked(mod.db.countUses == true)
+    mod.countUsesCheck:SetChecked(mod.db.countUses ~= false)
     mod.editorGrid, mod.editIndex = savedGrid, savedIndex
     mod:RefreshPresetEditor()
     if not good then error(problem, 0) end

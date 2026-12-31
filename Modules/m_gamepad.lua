@@ -377,7 +377,7 @@ local function UseCount(self, grid, entry)
 end
 
 local function CountUse(self, grid, entry)
-    if self.db.countUses ~= true then return end
+    if self.db.countUses == false then return end
     local field = useFields[grid]
     if type(self.db[field]) ~= "table" then self.db[field] = {} end
     self.db[field][UseKey(grid, entry)] = UseCount(self, grid, entry) + 1
@@ -631,7 +631,7 @@ function mod:RefreshPresetEditor(preserveEdit)
     local kind = isConsole and "Console action" or isEmote and "Emote" or "Message"
     self.presetPosition:SetText(self.editIndex and (kind .. " " .. self.editIndex .. " / " .. count)
         or (isConsole and "No Console actions" or isEmote and "No emotes" or "No messages"))
-    if entry and not isConsole and self.db.countUses == true then
+    if entry and not isConsole and self.db.countUses ~= false then
         self.presetPosition:SetText(self.presetPosition:GetText() .. ", used " .. UseCount(self, grid, entry) .. "x")
     end
     self.showOnWheelCheck:Show()
@@ -1607,7 +1607,7 @@ function mod:BuildConfigUI(parent, offset)
         if self:SortByMostUsed(self.editorGrid) then
             self.presetStatus:SetText("Sorted " .. kind .. " by most used.")
         else
-            self.presetStatus:SetText(self.db.countUses == true and "No " .. kind .. " have been used yet."
+            self.presetStatus:SetText(self.db.countUses ~= false and "No " .. kind .. " have been used yet."
                 or "Turn on Count uses first, then use some " .. kind .. ".")
         end
     end)
@@ -1617,7 +1617,7 @@ function mod:BuildConfigUI(parent, offset)
     self.countUsesCheck:SetSize(24, 24)
     self.countUsesCheck:SetPoint("TOPLEFT", 544, offset - 424)
     _G.m_utilsQuickChatCountUsesText:SetText("Count uses")
-    self.countUsesCheck:SetChecked(self.db.countUses == true)
+    self.countUsesCheck:SetChecked(self.db.countUses ~= false)
     self.countUsesCheck:SetScript("OnClick", function(check)
         self:CancelQuickChatReset()
         self.presetStatus:SetText("")
@@ -1625,7 +1625,7 @@ function mod:BuildConfigUI(parent, offset)
         self:RefreshPresetEditor(true)
     end)
     addon:SetConfigHelp(self.countUsesCheck, "Count uses",
-        "Counts how often you use each message and emote, for Sort by most used. Turning it off keeps the counts.")
+        "Counts how often you use each message and emote, for Sort by most used. On by default. Turning it off keeps the counts.")
     self:CreateBar8Settings(parent, offset)
     self:RefreshPresetEditor()
 
@@ -1634,7 +1634,7 @@ function mod:BuildConfigUI(parent, offset)
         .. "Choose an emote from the dropdown or enter a custom token, such as WAVE, DANCE or BYE. "
         .. "A message's emote is optional and may be visible nearby even when you whisper; WoW may block it in combat. "
         .. "The grids and visibility are saved per character. Reset both grids restores messages and emotes. "
-        .. "Turn on Count uses to count what you send, then press Sort by most used to reorder the shown list. It is never reordered by itself.\n\n"
+        .. "Count uses is on by default and counts what you send. Press Sort by most used to reorder the shown list. It is never reordered by itself.\n\n"
         .. "Drag the chat icon to an action bar, or click it and then click an action slot. "
         .. "This creates a character macro when needed; existing same-name macros are picked up unchanged. "
         .. "Macro creation and pickup require being out of combat.\n\n"

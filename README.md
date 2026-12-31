@@ -126,7 +126,7 @@ Q/E to change tabs, Up/Down to select, Left/Right to page, Enter to
 use, C to change channel, and Escape to close. Mouse buttons and gamepad
 controls also work. **Slots** in settings sets how many entries (4 to 12) are on the wheel
 at a time; the rest go on further pages. Quick Chat consumes keyboard input while open.
-Turn on **Count uses** in settings to count how often you use each message and emote, then press
+**Count uses** in settings, on by default, counts how often you use each message and emote. Press
 **Sort by most used** to put those first in the shown list. The order never changes by itself.
 On a wheel with hidden entries, X or H shows them in gray, and hides them again. This applies to Messages,
 Emotes and Console until you next open Quick Chat; **Toggle hidden** on the Console wheel does the same.
