@@ -176,7 +176,8 @@ for _, name in ipairs({ "RegisterForDrag", "SetBackdropColor",
     "SetBackdropBorderColor", "SetAllPoints", "ClearAllPoints",
     "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetFrameStrata", "SetWordWrap",
     "RegisterForClicks", "SetHighlightTexture", "SetHitRectInsets", "SetMaxBytes",
-    "HighlightText", "SetBackdrop", "SetPushedTextOffset", "SetShadowColor", "EnableMouseWheel" }) do
+    "HighlightText", "SetBackdrop", "SetPushedTextOffset", "SetShadowColor", "EnableMouseWheel", "Clear",
+    "SetDrawBling", "SetDrawEdge", "SetSwipeColor", "SetHideCountdownNumbers" }) do
     Frame[name] = noop
 end
 
@@ -1027,6 +1028,7 @@ assert(loadfile("tests/gamepad.lua"))({ mod = m_utils:GetModule("m_gamepad"), ad
 assert(loadfile("tests/gamepad_bar8.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
 assert(loadfile("tests/quest_item_wheel.lua"))(m_utils:GetModule("m_gamepad"))
 assert(loadfile("tests/gamepad_bar8_visual.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
+assert(loadfile("tests/wheel_status.lua"))(m_utils:GetModule("m_gamepad"), m_utils, fire)
 assert(loadfile("tests/button_assign.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
 assert(loadfile("tests/quickchat_keyboard.lua"))(m_utils:GetModule("m_gamepad"), m_utils)
 assert(loadfile("tests/quickchat_log.lua"))(m_utils:GetModule("m_gamepad"), m_utils)

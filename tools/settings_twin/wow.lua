@@ -293,7 +293,8 @@ for _, name in ipairs({ "SetMovable", "SetClampedToScreen", "SetHighlightTexture
     "SetBlendMode", "SetDrawLayer", "AddMaskTexture", "RemoveMaskTexture", "WrapScript", "EnableKeyboard", "EnableGamePadButton",
     "EnableGamePadStick", "SetPropagateKeyboardInput", "SetPassThroughButtons", "SetNonSpaceWrap", "SetShadowOffset",
     "SetSpacing", "SetTextInsets", "SetToplevel", "SetUserPlaced", "SetIgnoreParentAlpha",
-    "SetPushedTextOffset", "SetStatusBarDesaturated", "SetStatusBarTexture", "SetType" }) do Region[name] = function() end end
+    "SetPushedTextOffset", "SetStatusBarDesaturated", "SetStatusBarTexture", "SetType", "Clear", "SetCooldown",
+    "SetCooldownFromDurationObject", "SetDrawBling", "SetDrawEdge", "SetSwipeColor", "SetHideCountdownNumbers" }) do Region[name] = function() end end
 
 function CreateFrame(kind, name, parent, template)
     local frame = New(kind, name, parent, template)

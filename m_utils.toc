@@ -36,6 +36,7 @@ Modules/m_navigate.lua
 Modules/WaypointBeam.lua
 Modules/m_addon_extender.lua
 Modules/m_gamepad.lua
+Modules/WheelStatus.lua
 Modules/QuickChatBar8.lua
 Modules/QuickChatHints.lua
 Modules/QuickChatQuests.lua

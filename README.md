@@ -31,6 +31,7 @@ m_utils/
     m_addon_extender.lua   <- opt-in extensions for installed addons
     m_gamepad.lua          <- Quick Chat and gamepad, mouse, and keyboard wheels
     QuickChatBar8.lua      <- secure Macro Wheel with its own actions
+    WheelStatus.lua        <- cooldowns, counts and gray icons on the open wheel
     QuickChatHints.lua     <- the controls shown in Quick Chat
     QuickChatQuests.lua    <- the Quests tab of Quick Chat
     QuestItemWheel.lua     <- finds and sorts the items of the Quest Item Wheel
@@ -109,7 +110,8 @@ bars, on the page shown. A slot that is in use asks for a second press first. Ou
 **Slots** sets how many slots each wheel has: 4, 6, 8, 10 or 12. Actions in removed slots are kept and return
 when the slots do. Up/Down select occupied slots, Enter uses the selection,
 and Escape cancels. Click an icon with the mouse. Tilt the right stick and let it go to use
-an action, or press A/R3; B cancels. **Use on stick release** turns the release off.
+an action, or press A/R3; B cancels. The open wheel shows cooldowns and counts, and grays out what you
+cannot use now, in combat too. A macro shows the state of the spell or item it would use, when the game can tell. **Use on stick release** turns the release off.
 Release needs the game's `GamePadStickAxisButtons` setting, which is on only while the wheel is open. Wheel bindings temporarily
 override their normal bindings. Action use is designed to work in combat.
 

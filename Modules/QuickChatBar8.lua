@@ -867,6 +867,14 @@ local function CreateDisplay(owner)
         icon:SetSize(44, 44)
         icons[wedge] = icon
     end
+    local status = mod:CreateWheelStatus(frame, icons, function(slot)
+        local index = owner:GetAttribute("wheel")
+        if slot > (owner:GetAttribute("slots" .. index) or maxSlots) then return end
+        local key = index .. "-" .. slot
+        return owner:GetAttribute("kind" .. key), owner:GetAttribute("value" .. key),
+            mod:GetMacroWheelActions(index)[slot] ~= nil
+    end)
+    frame.status = status
 
     local previewSlot, previewKeyboardSlot, previewQuick, waited
     local slots = maxSlots
@@ -944,6 +952,7 @@ local function CreateDisplay(owner)
                 icon:Hide()
             end
         end
+        status:Update()
         previewSlot, previewKeyboardSlot = false, false
         RefreshPreview()
     end
