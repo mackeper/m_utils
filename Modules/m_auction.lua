@@ -8,7 +8,8 @@ local mod = addon:RegisterModule({
 })
 
 mod.configHelp = "Choose an item from the list, on any tab. It goes into Blizzard's sell form with all you have of it "
-    .. "(gear one at a time) at the current minimum buyout, and Create Auction posts it. An orange vendor price means that a "
+    .. "(gear one at a time) at the current minimum buyout, and Create Auction posts it. Items that sell for the most above "
+    .. "their vendor price come first. An orange vendor price means that a "
     .. "vendor pays more than the auction house would after its 5% cut."
 
 local WIDTH, ROW_HEIGHT = 330, 52
@@ -62,11 +63,33 @@ function mod:FindItems()
             end
         end
     end
-    table.sort(items, function(a, b)
+    return items
+end
+
+-- The items that sell for the most above their vendor price come first, and those without a price last. While a price is
+-- asked for again the item keeps its place.
+function mod:SortItems()
+    local gains = self.gains
+    for _, item in ipairs(self.items) do
+        local price = self.prices[item.key]
+        if type(price) == "number" then
+            gains[item.key] = price - (item.vendor or 0)
+        elseif price ~= nil then
+            gains[item.key] = nil
+        end
+    end
+    table.sort(self.items, function(a, b)
+        local gainA, gainB = gains[a.key], gains[b.key]
+        if gainA ~= gainB then
+            if gainA and gainB then return gainA > gainB end
+            return gainA ~= nil
+        end
         if a.name ~= b.name then return a.name < b.name end
         return a.key < b.key
     end)
-    return items
+    for index, item in ipairs(self.items) do
+        if item.key == self.chosen then self.chosenIndex = index end
+    end
 end
 
 -- Prices ------------------------------------------------------------------------------------------------------------
@@ -152,6 +175,7 @@ function mod:FinishRequest(failed, lost)
     if failed then
         for _, item in ipairs(asked) do self.prices[item.key] = UNKNOWN end
     end
+    self:SortItems()
     self:Draw()
     self:ChooseWaiting()
     self:RequestPrices()
@@ -371,6 +395,7 @@ function mod:CreatePicker()
     picker.rows = {}
     picker:Hide()
     self.picker = self:TrackFrame(picker)
+    self.gains = {} -- by item key: the last known minimum buyout minus the vendor price
     hooksecurefunc(window, "SetDisplayMode", function() self:UpdateShown() end)
     hooksecurefunc(window, "SetPostItem", function() self.waiting = nil end)
     hooksecurefunc(window, "SendBrowseQueryInternal", function() self:OnSearch() end)
@@ -408,6 +433,7 @@ end
 function mod:Refresh()
     if not self.picker or not self.picker:IsShown() then return end
     self.items = self:FindItems()
+    self:SortItems()
     self:Draw()
     if #self.items ~= self.knownRows then
         self.knownRows = #self.items

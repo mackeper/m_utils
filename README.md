@@ -221,6 +221,7 @@ containers you got any other way are left alone. A container that does not open 
 
 Enabled by default. The auction house shows a list of everything in your bags that you can sell, beside Blizzard's window
 and on every tab. Each item shows its minimum buyout and vendor price, both for one.
+The items with the largest difference between the two come first, and items without a price last.
 
 Choose an item to put it in Blizzard's sell form, which opens the **Sell** tab and looks up the price again: all you have of it, or one piece of gear, at the minimum buyout.
 **Create Auction** posts it. With a controller the cursor goes to that button, and to the next item after posting.

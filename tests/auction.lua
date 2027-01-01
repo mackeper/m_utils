@@ -159,32 +159,33 @@ fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 assert(not list.heard, "Blizzard's results list was replaced by the prices")
 runTimers()
 assert(list.events.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED and list.events.AUCTION_HOUSE_BROWSE_FAILURE, "Blizzard's list stayed muted")
-assert(rows[1].min.text == "Not sure" and rows[2].min.text == "No auctions" and rows[3].min.text == "99c" and rows[4].min.text == "120c")
-assert(rows[3].vendorBetter and not rows[4].vendorBetter, "The 5% cut is not counted")
+-- The largest difference to the vendor price comes first, and items without a price last.
+assert(rows[3].min.text == "Not sure" and rows[4].min.text == "No auctions" and rows[2].min.text == "99c" and rows[1].min.text == "120c")
+assert(rows[2].vendorBetter and not rows[1].vendorBetter, "The 5% cut is not counted")
 
 -- Choosing fills the form and sends the cursor to Blizzard's button.
-rows[4].scripts.OnClick()
+rows[1].scripts.OnClick()
 local form = window.CommoditiesSellFrame
 assert(form.max and form.PriceInput.amount == 120 and cursor == form.PostButton)
 -- The form's own lookup is newer, but a price you typed stays.
 commodity[1] = 110
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1)
-assert(form.PriceInput.amount == 110 and rows[4].min.text == "110c")
+assert(form.PriceInput.amount == 110 and rows[1].min.text == "110c")
 form.PriceInput.amount, commodity[1] = 105, 90
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1)
-assert(form.PriceInput.amount == 105 and rows[4].min.text == "90c")
+assert(form.PriceInput.amount == 105 and rows[1].min.text == "90c")
 
 -- Without a sure price the field is empty. With no auctions Blizzard's starting price stays.
-rows[1].scripts.OnClick()
+rows[3].scripts.OnClick()
 assert(window.ItemSellFrame.PriceInput.amount == 0)
-rows[2].scripts.OnClick()
+rows[4].scripts.OnClick()
 assert(window.ItemSellFrame.PriceInput.amount == 450)
 
--- After posting, the item leaves the list and the cursor goes to the one that took its place.
+-- After posting, the item leaves the list and the cursor stays at that place in the list.
 table.remove(bags, 6)
 fire("AUCTION_HOUSE_AUCTION_CREATED")
 runTimers()
-assert(#mod.items == 3 and cursor == rows[2] and rows[2].name.text == "Leather x10" and not rows[4]:IsShown() and #searches == 2)
+assert(#mod.items == 3 and cursor == rows[3] and rows[3].name.text == "Boots" and not rows[4]:IsShown() and #searches == 2)
 
 -- In combat the cursor is left alone, because Blizzard blocks that.
 combat, cursor = true, nil
@@ -205,16 +206,17 @@ for _, mode in ipairs({ Mode.Buy, Mode.ItemBuy, Mode.Auctions }) do
     window:SetDisplayMode(mode)
     form.item, window.ItemSellFrame.item, form.PriceInput.amount, cursor = nil, nil, 0, nil
     popup = "BUYOUT_AUCTION"
-    rows[3].scripts.OnClick()
+    rows[1].scripts.OnClick()
     popup = nil
     window.BuyDialog:Show()
-    rows[3].scripts.OnClick()
+    rows[1].scripts.OnClick()
     window.BuyDialog:Hide()
     assert(window.mode == mode, "Choosing an item closed a purchase")
     local before = #searches
-    rows[3].scripts.OnClick()
+    rows[1].scripts.OnClick()
     runTimers()
-    assert(window:IsListingAuctions() and #searches == before + 1 and not form.item and cursor == nil and rows[3].selected:IsShown())
+    assert(window:IsListingAuctions() and #searches == before + 1 and not form.item and cursor == nil and rows[1].selected:IsShown(),
+        "The item lost its place while its price was asked for again")
     fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
     assert(form.item and form.PriceInput.amount == 120 and cursor == form.PostButton, "The chosen item was not filled in")
     runTimers()
@@ -222,7 +224,7 @@ end
 
 -- An item you put in the form yourself is not replaced by the one that was waiting.
 window:SetDisplayMode(Mode.Buy)
-rows[3].scripts.OnClick()
+rows[1].scripts.OnClick()
 window:SetPostItem({ slot = 5 })
 fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 assert(form.item.slot == 5)
