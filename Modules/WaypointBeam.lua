@@ -9,6 +9,18 @@ local RESTORE_WAIT = 1                          -- after login, the game may not
 local MIN_WIDTH, MAX_WIDTH = 36, 90
 local GOLD, BLUE = { 1, 0.78, 0.2 }, { 0.35, 0.75, 1 }
 
+-- scale: width compared to the soft light. ratio: height of a repeating texture compared to its width.
+-- speed: repeats per second; above 0 moves down to the point, below 0 up.
+local TEXTURES = "Interface\\AddOns\\m_utils\\Textures\\"
+mod.beamDesigns = {
+    { key = "soft", name = "Soft light", texture = "WaypointBeam", scale = 1 },
+    { key = "line", name = "Thin line", texture = "WaypointBeamLine", scale = 0.5 },
+    { key = "pillar", name = "Pillar", texture = "WaypointBeamPillar", scale = 0.7 },
+    { key = "arrows", name = "Arrows (moving)", texture = "WaypointBeamArrows", scale = 0.7, ratio = 1, speed = 0.8 },
+    { key = "sparks", name = "Sparks (moving)", texture = "WaypointBeamSparks", scale = 1, ratio = 4, speed = -0.15 },
+    { key = "spiral", name = "Spiral (moving)", texture = "WaypointBeamSpiral", scale = 0.8, ratio = 2, speed = 0.35 },
+}
+
 local function Plain(value)
     if issecretvalue and issecretvalue(value) then return nil end
     return value
@@ -157,8 +169,29 @@ local function FindTarget(self)
     if Ask(C_SuperTrack, "IsSuperTrackingCorpse") then return BLUE, CORPSE or "Corpse" end
 end
 
+function mod:GetBeamDesign()
+    for _, design in ipairs(self.beamDesigns) do
+        if design.key == self.db.beamDesign then return design end
+    end
+    return self.beamDesigns[1]
+end
+
+function mod:SetBeamDesign(key)
+    self.db.beamDesign = key ~= self.beamDesigns[1].key and key or nil
+    self:RefreshBeamTarget()
+end
+
+function mod:ApplyBeamDesign()
+    local beam, design = self.beam, self:GetBeamDesign()
+    if beam.design == design then return end
+    beam.design = design
+    beam.texture:SetTexture(TEXTURES .. design.texture, "CLAMP", design.ratio and "REPEAT" or "CLAMP")
+    beam.texture:SetTexCoord(0, 1, 0, 1)
+end
+
 function mod:RefreshBeamTarget()
     if not self.beam then return end
+    self:ApplyBeamDesign()
     local color, name = FindTarget(self)
     self.beamActive = color ~= nil
     if color then
@@ -186,7 +219,14 @@ function mod:UpdateBeam()
     end
     local distance = Ask(C_Navigation, "GetDistance")
     if type(distance) ~= "number" or distance <= 0 then distance = 100 end
-    beam:SetSize(math.max(MIN_WIDTH, math.min(MAX_WIDTH, 5000 / distance)), UIParent:GetHeight() * 1.2)
+    local design = beam.design
+    local width = math.max(MIN_WIDTH, math.min(MAX_WIDTH, 5000 / distance)) * design.scale
+    local height = UIParent:GetHeight() * 1.2
+    beam:SetSize(width, height)
+    if design.ratio then
+        local bottom = 1 - GetTime() * design.speed % 1
+        beam.texture:SetTexCoord(0, 1, bottom - height / (width * design.ratio), bottom)
+    end
     beam:SetAlpha(math.max(0, math.min(1, (distance - 3) / 7)))
     beam:Show()
 end
@@ -198,7 +238,6 @@ function mod:EnableBeam()
         beam:EnableMouse(false)
         beam:Hide()
         beam.texture = beam:CreateTexture(nil, "BACKGROUND")
-        beam.texture:SetTexture("Interface\\AddOns\\m_utils\\Textures\\WaypointBeam")
         beam.texture:SetAllPoints()
         beam.label = beam:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         -- Above the game's own marker, which has the distance below it.

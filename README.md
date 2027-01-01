@@ -188,7 +188,7 @@ drawn on the screen over hills and buildings, so you can see it from far away. I
 screen; the game's own marker then shows the direction. There is no beam where the game gives no position, such as
 another continent. Quests, map pins and your corpse get a blue beam when the game follows them; choosing one of those
 replaces the waypoint until you press **Follow** or add a waypoint. **Show beam** and **Beam for quests and other
-targets** turn the beams off. The game follows one point at a time, and its in-game navigation setting must be on.
+targets** turn the beams off. **Beam design** changes the look: Soft light, Thin line, Pillar, Arrows, Sparks or Spiral. The game follows one point at a time, and its in-game navigation setting must be on.
 
 In combat or with the world map open, a change of the followed waypoint waits until that ends, because the game can
 block it. Pins set by you or another addon are not removed.

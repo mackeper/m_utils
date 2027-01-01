@@ -79,6 +79,35 @@ local ok, err = xpcall(function()
     navigation = "1"; mod:RefreshBeamTarget()
     assert(mod:GetConfigStatus() == "On")
 
+    -- Designs change right away, from the settings too. Moving ones scroll; the others stay still.
+    local dropdown = m_utilsNavigateBeamDesign
+    assert(dropdown.label:GetText() == "Soft light" and beam.texture.textureID:find("WaypointBeam$"))
+    local savedTime, now = GetTime, 100
+    GetTime = function() return now end
+    addon:FillMenu(dropdown.list, dropdown, 26) -- the settings are closed here; opening the list does this
+    for index, design in ipairs(mod.beamDesigns) do
+        local file = assert(io.open("Textures/" .. design.texture .. ".tga", "rb"), design.texture .. " is missing")
+        local data = file:read("*a")
+        file:close()
+        local width, height = data:byte(13) + data:byte(14) * 256, data:byte(15) + data:byte(16) * 256
+        assert(width == 64 and #data == 18 + width * height * 4 and data:byte(17) == 32 and data:byte(18) == 40)
+        assert(not design.ratio or height / width == design.ratio, design.name .. " is stretched")
+        dropdown.list.buttons[index].scripts.OnClick()
+        assert(dropdown.label:GetText() == design.name and beam.texture.textureID:find(design.texture .. "$"))
+        assert(Shown("One") and beam.width == 36 * design.scale)
+        local before = beam.texture.texCoord
+        now = now + 0.3
+        assert(Shown())
+        local after = beam.texture.texCoord
+        assert((after[4] ~= before[4]) == (design.ratio ~= nil), design.name .. " moves wrongly")
+        assert(design.ratio or after[3] == 0 and after[4] == 1, design.name .. " kept another design's position")
+    end
+    GetTime = savedTime
+    assert(mod.db.beamDesign == "spiral")
+    mod.db.beamDesign = "removed"; mod:RefreshBeamTarget()
+    assert(beam.design.key == "soft" and Shown("One"))
+    mod:SetBeamDesign("soft"); assert(mod.db.beamDesign == nil)
+
     -- The nearest waypoint left takes over.
     command("52, 50 Three"); command("95, 50 Four")
     mod:RemoveWaypoint(4)

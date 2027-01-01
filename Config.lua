@@ -243,6 +243,14 @@ function addon:PlaceConfigSlider(page, y, slider, label, helpText)
     return y - height
 end
 
+function addon:PlaceConfigDropdown(page, y, dropdown, label, helpText)
+    local height = PlaceRow(page, y, dropdown, 220, label, helpText)
+    dropdown:ClearAllPoints()
+    dropdown:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, y - (height - 28) / 2)
+    dropdown:SetSize(220, 28)
+    return y - height
+end
+
 function addon:ScrollConfigPage(distance)
     local range = math.max(0, content:GetHeight() - scroll:GetHeight())
     scroll:SetVerticalScroll(math.max(0, math.min(scroll:GetVerticalScroll() + distance, range)))

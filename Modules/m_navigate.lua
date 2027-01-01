@@ -470,6 +470,19 @@ function mod:BuildConfigUI(parent, offset)
     end
     Check("m_utilsNavigateBeam", "showBeam", "Show beam",
         "A beam of light at the waypoint you follow, visible from far away.")
+    local design = addon:CreateMenuDropdown("m_utilsNavigateBeamDesign", parent, {}, function(dropdown, root)
+        for _, entry in ipairs(self.beamDesigns) do
+            root:CreateButton(entry.name, function()
+                self:SetBeamDesign(entry.key)
+                dropdown.label:SetText(entry.name)
+            end)
+        end
+    end)
+    design.label:SetText(self:GetBeamDesign().name)
+    local designLabel = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    designLabel:SetText("Beam design")
+    offset = addon:PlaceConfigDropdown(parent, offset, design, designLabel,
+        "How the beam looks. It changes right away, so you can compare while following a waypoint.")
     Check("m_utilsNavigateBeamOthers", "beamOthers", "Beam for quests and other targets",
         "A blue beam when the game follows a quest, a map pin or your corpse.")
     Check("m_utilsNavigateArrival", "removeOnArrival", "Remove on arrival",
