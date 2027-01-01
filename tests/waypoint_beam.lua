@@ -1,6 +1,7 @@
 local test = ...
 local mod, addon, command, tick = test.mod, test.addon, test.command, test.tick
-local names = { "UiMapPoint", "C_SuperTrack", "C_Navigation", "C_QuestLog", "InCombatLockdown", "WorldMapFrame", "issecretvalue" }
+local names = { "UiMapPoint", "C_SuperTrack", "C_Navigation", "C_QuestLog", "InCombatLockdown", "WorldMapFrame", "issecretvalue",
+    "C_Minimap" }
 local saved = {}
 for _, name in ipairs(names) do saved[name] = _G[name] end
 local savedCVar = C_CVar.GetCVar
@@ -37,6 +38,8 @@ C_Navigation = {
     WasClampedToScreen = function() return clamped end,
     GetDistance = function() return distance end,
 }
+local area
+C_Minimap = setmetatable({ IsInsideQuestBlob = function(id) return id == area end }, { __index = saved.C_Minimap })
 C_QuestLog = { GetTitleForQuestID = function(id) return "Quest " .. id end }
 C_CVar.GetCVar = function(name) if name == "showInGameNavigation" then return navigation end return savedCVar(name) end
 InCombatLockdown = function() return combat end
@@ -117,12 +120,18 @@ local ok, err = xpcall(function()
     FollowQuest(77)
     mod:RefreshList() -- the settings are closed here; opening them does this
     assert(Shown("Quest 77") and mod.rows[3].follow:GetText() == "Follow")
+    -- No beam inside the quest's area; it is back when you leave.
+    area = 77; assert(not Shown(), "The beam stayed inside the quest area")
+    area = 78; assert(Shown("Quest 77"))
+    area = nil; assert(Shown("Quest 77"))
     mod.db.beamOthers = false; mod:RefreshBeamTarget(); assert(not Shown())
     mod.db.beamOthers = nil; mod:RefreshBeamTarget()
     mod:RemoveWaypoint(3)
     assert(quest == 77 and Shown("Quest 77") and pin == nil, "Removing a waypoint took the quest's beam")
     mod.rows[2].follow.scripts.OnClick()
     assert(Shown("Two") and quest == 0)
+    area = 77; assert(Shown("Two"), "A quest area hid a waypoint's beam")
+    area = nil
 
     -- In combat, and with the map open, changes wait and the old point has no beam.
     combat = true

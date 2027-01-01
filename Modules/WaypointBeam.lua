@@ -147,7 +147,7 @@ end
 
 -- Beam -------------------------------------------------------------------------------------------------------------
 
--- Returns the color and name for what the game follows, or nil for no beam. Pins of the game's own map icons are left
+-- Returns the color, name and quest ID (if any) of what the game follows, or nil for no beam. Pins of the game's own map icons are left
 -- out: ForeverDungeonJournal follows those for a moment to find your position.
 local function FindTarget(self)
     if self.db.showBeam == false or BeamProblem() then return end
@@ -165,7 +165,7 @@ local function FindTarget(self)
     end
     if self.db.beamOthers == false then return end
     local questID = Ask(C_SuperTrack, "GetSuperTrackedQuestID")
-    if questID and questID ~= 0 then return BLUE, Ask(C_QuestLog, "GetTitleForQuestID", questID) or "" end
+    if questID and questID ~= 0 then return BLUE, Ask(C_QuestLog, "GetTitleForQuestID", questID) or "", questID end
     if Ask(C_SuperTrack, "IsSuperTrackingCorpse") then return BLUE, CORPSE or "Corpse" end
 end
 
@@ -192,8 +192,8 @@ end
 function mod:RefreshBeamTarget()
     if not self.beam then return end
     self:ApplyBeamDesign()
-    local color, name = FindTarget(self)
-    self.beamActive = color ~= nil
+    local color, name, questID = FindTarget(self)
+    self.beamActive, self.beamQuest = color ~= nil, questID
     if color then
         self.beam.texture:SetVertexColor(color[1], color[2], color[3], 0.9)
         self.beam.label:SetTextColor(color[1], color[2], color[3])
@@ -202,13 +202,19 @@ function mod:RefreshBeamTarget()
     self:UpdateBeam()
 end
 
+-- For a quest with an area, the game points at the nearest part of its border, also from the inside.
+local function InQuestArea(questID)
+    return Ask(C_Minimap, "IsInsideQuestBlob", questID) == true
+end
+
 -- Runs every frame while there is a target. The beam is anchored to the game's frame, so it moves with it.
 function mod:UpdateBeam()
     local beam = self.beam
     local target = self.beamActive and Ask(C_Navigation, "GetFrame")
     -- A clamped position is at the edge of the screen, not at the point.
     if not target or Ask(C_Navigation, "HasValidScreenPosition") ~= true
-        or Ask(C_Navigation, "WasClampedToScreen") ~= false then
+        or Ask(C_Navigation, "WasClampedToScreen") ~= false
+        or self.beamQuest and InQuestArea(self.beamQuest) then
         beam:Hide()
         return
     end
