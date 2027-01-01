@@ -264,6 +264,25 @@ fire("MERCHANT_CLOSED"); tick(1)
 assert(#opened == 1)
 finishOpening(CLAM, 0); tick(1)
 
+-- The game can learn only later that a new item is a container, also while you fight. Other loot is soon forgotten.
+opened = {}
+combat = true; loot(CLAM, 1); bags[CLAM].hasLoot = false; tick(2)
+bags[CLAM].hasLoot = true; tick(4); combat = false; tick(1)
+assert(#opened == 1, "Missed a container whose details came late")
+finishOpening(CLAM, 0); tick(1)
+loot(TOKEN, 1); bags[TOKEN].hasLoot = false; tick(8)
+assert(#opened == 1 and not mod.updater:IsShown(), "Kept watching an item that is not a container")
+setCount(TOKEN, 0); fire("BAG_UPDATE_DELAYED")
+
+-- A refused opening is tried again, but not for ever.
+opened = {}
+loot(CLAM, 1); tick(1); assert(#opened == 1)
+tick(3.5); assert(#opened == 2, "A refused opening was not tried again")
+for _ = 1, 6 do tick(3.5) end
+assert(#opened == 3 and not mod.updater:IsShown(), "Kept opening a container that does not open")
+setCount(CLAM, 0); fire("BAG_UPDATE_DELAYED")
+now = now + 10
+
 opened = {}
 loot(BOX, 1, { boxLocked = true }); tick(4)
 assert(#opened == 0 and not mod.updater:IsShown(), "Tried to open a locked box")

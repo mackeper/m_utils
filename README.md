@@ -215,7 +215,7 @@ list (the last vendor's items and your bags), or drop it on the page. Each item 
 
 **Open looted containers** opens clams, bags and boxes that came from a loot window. It waits for combat, casting,
 fishing and open vendor, bank, mail, trade or auction windows to end, and for a free bag slot. Locked boxes and
-containers you got any other way are left alone.
+containers you got any other way are left alone. A container that does not open is tried three times.
 
 ### m_auction
 

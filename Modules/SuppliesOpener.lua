@@ -6,6 +6,9 @@ if not mod then return end
 local OPEN_DELAY = 0.5   -- after a loot window closes
 local GAIN_WAIT = 2      -- looted items can reach the bags after the window has closed
 local OPEN_TIMEOUT = 3   -- when an opened container shows no loot window
+local MAX_TRIES = 3      -- so a container that cannot be emptied is not opened over and over
+local LOOK_EVERY = 0.2
+local LOAD_WAIT = 5      -- a new item can be in the bags before the game knows that it is a container
 
 -- While one of these is open, using an item sells, stores, attaches or trades it instead of opening it.
 local WINDOWS = {
@@ -17,21 +20,22 @@ local WINDOWS = {
     { "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" },
 }
 
+-- pending[id] = { count, tries, expires } for looted items, until each turns out to be a container or not.
 local windows, counts, pending = {}, {}, {}
-local looting, gainUntil, openAt = false, 0, 0
+local looting, gainUntil, openAt, lookAt = false, 0, 0, 0
 
-local function EachContainer(visit)
+local function EachItem(visit)
     for bag = 0, NUM_BAG_SLOTS or 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
-            if info and info.hasLoot and visit(bag, slot, info) then return end
+            if info and visit(bag, slot, info) then return end
         end
     end
 end
 
-local function CountContainers()
+local function CountItems()
     local found = {}
-    EachContainer(function(_, _, info)
+    EachItem(function(_, _, info)
         found[info.itemID] = (found[info.itemID] or 0) + (info.stackCount or 1)
     end)
     return found
@@ -65,14 +69,22 @@ function mod:HasContainersToOpen()
 end
 
 function mod:OnContainersChanged()
-    local current = CountContainers()
-    if self.db.openContainers ~= false and (looting or GetTime() < gainUntil) and not next(windows) then
-        for id, count in pairs(current) do
-            local gained = count - (counts[id] or 0)
-            if gained > 0 then
-                pending[id] = (pending[id] or 0) + gained
-                self.updater:Show()
-            end
+    local current = CountItems()
+    local looted = self.db.openContainers ~= false and (looting or GetTime() < gainUntil) and not next(windows)
+    for id, count in pairs(current) do
+        local gained = count - (counts[id] or 0)
+        if looted and gained > 0 then
+            local item = pending[id] or { count = 0, tries = 0 }
+            item.count, item.expires = item.count + gained, GetTime() + LOAD_WAIT
+            pending[id] = item
+            self.updater:Show()
+        end
+    end
+    for id, item in pairs(pending) do
+        local lost = (counts[id] or 0) - (current[id] or 0)
+        if lost > 0 then
+            item.count, item.tries = item.count - lost, 0
+            if item.count <= 0 then pending[id] = nil end
         end
     end
     counts = current
@@ -81,25 +93,43 @@ end
 function mod:UpdateOpener(now)
     if not next(pending) then return end
     if self.db.openContainers == false then pending = {}; return end
-    if now < openAt or IsBusy() then return end
-    local id = next(pending)
-    local bag, slot, moving
-    EachContainer(function(b, s, info)
-        if info.itemID ~= id then return end
-        if info.isLocked then moving = true
-        elseif not IsLockedBox(b, s) then bag, slot = b, s; return true end
+    if now < openAt or now < lookAt then return end
+    lookAt = now + LOOK_EVERY
+    local slots = {}
+    EachItem(function(bag, slot, info)
+        if info.hasLoot and pending[info.itemID] then
+            slots[#slots + 1] = { id = info.itemID, bag = bag, slot = slot, moving = info.isLocked }
+        end
     end)
-    if not bag and moving then return end
-    -- One try each, so a container that cannot be emptied is not opened over and over.
-    pending[id] = bag and pending[id] > 1 and pending[id] - 1 or nil
-    if not bag then return end
-    openAt = now + OPEN_TIMEOUT
-    C_Container.UseContainerItem(bag, slot)
+    local found = {}
+    for _, place in ipairs(slots) do found[place.id] = true end
+    for id, item in pairs(pending) do
+        if not found[id] and now >= item.expires then pending[id] = nil end
+    end
+    if #slots == 0 or IsBusy() then return end
+    local useful = {}
+    for _, place in ipairs(slots) do
+        if place.moving then
+            useful[place.id] = true
+        elseif not IsLockedBox(place.bag, place.slot) then
+            local item = pending[place.id]
+            if item.tries < MAX_TRIES then
+                item.tries = item.tries + 1
+                openAt = now + OPEN_TIMEOUT
+                C_Container.UseContainerItem(place.bag, place.slot)
+                return
+            end
+        end
+    end
+    -- Only locked boxes and containers that would not open are left.
+    for id in pairs(found) do
+        if not useful[id] then pending[id] = nil end
+    end
 end
 
 function mod:EnableOpener()
-    windows, pending, looting, gainUntil, openAt = {}, {}, false, 0, 0
-    counts = CountContainers()
+    windows, pending, looting, gainUntil, openAt, lookAt = {}, {}, false, 0, 0, 0
+    counts = CountItems()
     for _, events in ipairs(WINDOWS) do
         if C_EventUtils.IsEventValid(events[1]) and C_EventUtils.IsEventValid(events[2]) then
             self:RegisterEvent(events[1], function() windows[events[1]] = true end)
@@ -115,7 +145,7 @@ function mod:EnableOpener()
     end)
     self:RegisterEvent("PLAYER_ENTERING_WORLD", function()
         windows, looting, gainUntil = {}, false, 0
-        counts = CountContainers()
+        counts = CountItems()
     end)
     self:RegisterEvent("BAG_UPDATE_DELAYED", self.OnContainersChanged)
 end
