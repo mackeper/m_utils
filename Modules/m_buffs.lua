@@ -467,6 +467,38 @@ local function CreateReminderIcon(self, isParty, display)
     return icon
 end
 
+-- The pop-in shared by procs and reminders: small, up to three times the size, then settling at normal size.
+local POP_TIME = 0.5
+local function PopScale(elapsed)
+    if elapsed >= POP_TIME then return 1 end
+    if elapsed < 0.25 then
+        local remaining = 1 - elapsed / 0.25
+        return 3 - 2.5 * remaining * remaining
+    end
+    local remaining = (POP_TIME - elapsed) / 0.25
+    return 1 + 2 * remaining * remaining
+end
+
+-- Anchor offsets are scaled with the icon, so they are divided by the scale to keep its center in place.
+local function UpdateReminderPop(icon)
+    local elapsed = GetTime() - icon.popStart
+    local scale = PopScale(elapsed)
+    icon:SetScale(scale)
+    icon:ClearAllPoints()
+    icon:SetPoint("CENTER", icon:GetParent(), "TOPLEFT", icon.centerX / scale, icon.centerY / scale)
+    if elapsed >= POP_TIME then icon:SetScript("OnUpdate", nil) end
+end
+
+-- Icons are reused by position, so the pop-in follows the reminder: "before" and "shown" map each one to the
+-- time it appeared. A buff that runs out after its warning is still the same reminder.
+local function PlaceReminder(icon, buff, before, shown, centerX, centerY)
+    local key = (buff.unit or "player") .. ":" .. (buff.groupName and "group:" .. buff.groupName or buff.id)
+    shown[key] = before[key] or GetTime()
+    icon.popStart, icon.centerX, icon.centerY = shown[key], centerX, centerY
+    icon:SetScript("OnUpdate", UpdateReminderPop)
+    UpdateReminderPop(icon)
+end
+
 -- The sweep runs from the start of the warning until the buff ends. A missing buff has none.
 local function ShowReminder(icon, buff, size)
     icon.spellID, icon.groupName, icon.ending = buff.id, buff.groupName, buff.start ~= nil
@@ -484,6 +516,7 @@ function mod:UpdateBuffs()
     self.buffWake = nil
     local active, readable = ActiveBuffs("player")
     if not readable then
+        self.shownReminders = nil
         self.display:Hide()
         return
     end
@@ -493,6 +526,8 @@ function mod:UpdateBuffs()
     self.buffWake = wake.at
     local size = self.db.iconSize or 36
     local spacing = size + 4
+    local before, shown = self.shownReminders or {}, {}
+    self.shownReminders = shown
 
     for i, buff in ipairs(missing) do
         local icon = self.icons[i]
@@ -501,8 +536,8 @@ function mod:UpdateBuffs()
             self.icons[i] = icon
         end
         ShowReminder(icon, buff, size)
-        icon:ClearAllPoints()
-        icon:SetPoint("TOPLEFT", (i - 1) % 10 * spacing, -math.floor((i - 1) / 10) * spacing)
+        PlaceReminder(icon, buff, before, shown, (i - 1) % 10 * spacing + size / 2,
+            -math.floor((i - 1) / 10) * spacing - size / 2)
         icon:Show()
     end
     for i = #missing + 1, #self.icons do self.icons[i]:Hide() end
@@ -544,6 +579,7 @@ function mod:UpdatePartyBuffs()
         end
     end
     if not hasRules then
+        self.shownPartyReminders = nil
         for i = 1, #self.partyIcons do self.partyIcons[i]:Hide() end
         self.partyDisplay:Hide()
         return
@@ -569,6 +605,8 @@ function mod:UpdatePartyBuffs()
     end)
     local size = self.db.iconSize or 36
     local spacingX, spacingY = size + 4, size + 22
+    local before, shown = self.shownPartyReminders or {}, {}
+    self.shownPartyReminders = shown
     for i, buff in ipairs(missing) do
         local icon = self.partyIcons[i]
         if not icon then
@@ -579,8 +617,8 @@ function mod:UpdatePartyBuffs()
         icon.unit, icon.member = buff.unit, buff.member
         icon.label:SetText(buff.member)
         icon.label:SetPoint("TOP", icon, "BOTTOM", 0, -2)
-        icon:ClearAllPoints()
-        icon:SetPoint("TOPLEFT", (i - 1) % 10 * spacingX, -math.floor((i - 1) / 10) * spacingY)
+        PlaceReminder(icon, buff, before, shown, (i - 1) % 10 * spacingX + size / 2,
+            -math.floor((i - 1) / 10) * spacingY - size / 2)
         icon:Show()
     end
     for i = #missing + 1, #self.partyIcons do self.partyIcons[i]:Hide() end
@@ -676,17 +714,11 @@ function mod:OnEnable()
         self.procIcon:SetPoint("CENTER")
         self.procDisplay:SetScript("OnShow", function()
             local elapsed = 0
-            self.procIcon:SetScale(0.5)
+            self.procIcon:SetScale(PopScale(0))
             self.procIcon:SetScript("OnUpdate", function(icon, delta)
-                elapsed = math.min(0.5, elapsed + delta)
-                if elapsed < 0.25 then
-                    local remaining = 1 - elapsed / 0.25
-                    icon:SetScale(3 - 2.5 * remaining * remaining)
-                else
-                    local remaining = (0.5 - elapsed) / 0.25
-                    icon:SetScale(1 + 2 * remaining * remaining)
-                end
-                if elapsed >= 0.5 then icon:SetScript("OnUpdate", nil) end
+                elapsed = elapsed + delta
+                icon:SetScale(PopScale(elapsed))
+                if elapsed >= POP_TIME then icon:SetScript("OnUpdate", nil) end
             end)
         end)
         self.procIcon.glow = self.procIcon:CreateTexture(nil, "OVERLAY")
@@ -762,6 +794,7 @@ end
 
 function mod:OnDisable()
     self._eventFrame:SetScript("OnUpdate", nil)
+    self.shownReminders, self.shownPartyReminders = nil, nil
     if self.procDisplay then self.procDisplay:Hide() end
     self.display:Hide()
     if self.partyDisplay then self.partyDisplay:Hide() end

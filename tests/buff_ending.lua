@@ -127,6 +127,45 @@ now = now + 40
 Tick()
 assert(icons[1].member == "Party One" and icons[1].ending and icons[2].member == "Party Two" and not icons[2].ending)
 
+-- A reminder pops in once, around its own center, wherever its icon ends up.
+do
+    local function Frame(icon) if icon.scripts.OnUpdate then icon.scripts.OnUpdate(icon) end end
+    Set("player", { Aura(1, 0, 0), Aura(2, 0, 0) })
+    db.buffs = { 1, 2 }
+    Set("player", { Aura(1, 0, 0) })
+    local icon = mod.icons[1]
+    assert(icon.spellID == 2 and icon.scale == 0.5, "A missing buff did not start small")
+    now = now + 0.25
+    Frame(icon)
+    assert(icon.scale == 3, "A missing buff did not reach full scale")
+    assert(math.abs(icon.point[4] * 3 - icon.width / 2) < 0.001, "The pop-in moved the icon's center")
+    Set("player", { Aura(1, 0, 0) })
+    assert(icon.scale == 3, "An aura update restarted the pop-in")
+    -- Another buff takes the first icon while this one is still popping.
+    Set("player", {})
+    assert(icon.spellID == 1 and icon.scale == 0.5, "The new reminder did not pop in")
+    assert(mod.icons[2].spellID == 2 and mod.icons[2].scale == 3, "The pop-in did not follow its reminder")
+    now = now + 0.5
+    Frame(icon)
+    Frame(mod.icons[2])
+    assert(icon.scale == 1 and not icon.scripts.OnUpdate and mod.icons[2].scale == 1, "The pop-in did not settle")
+    Set("player", {})
+    assert(icon.scale == 1 and not icon.scripts.OnUpdate, "A settled reminder popped in again")
+    Set("player", { Aura(1, 0, 0), Aura(2, 0, 0) })
+    Set("player", { Aura(1, 0, 0) })
+    assert(icon.scale == 0.5, "A buff missing again did not pop in")
+    Set("player", { Aura(1, 0, 0), Aura(2, 1800, 30) })
+    now = now + 31
+    Set("player", { Aura(1, 0, 0) })
+    assert(icon.spellID == 2 and not icon.ending and icon.scale == 1, "The end of a warning popped in again")
+    Frame(icons[1])
+    assert(icons[1].scale == 1)
+    Set("party1", { Aura(1, 0, 0) })
+    Set("party1", {})
+    assert(icons[1].member == "Party One" and icons[1].scale == 0.5, "A missing party buff did not pop in")
+    assert(icons[2].member == "Party Two" and icons[2].scale == 1, "Another member's reminder popped in")
+end
+
 -- Hidden buff data in combat hides the warning, and it comes back afterwards.
 Set("party2", { Aura(1, 0, 0) })
 db.buffs = { 1 }

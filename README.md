@@ -884,6 +884,7 @@ case-insensitive matches) and click results to add members. Search includes your
 spellbook, active buffs, presets, and saved groups, not every spell in the game.
 An exact name or ID may also resolve through the client's spell lookup.
 Each search result and group member represents **all ranks** of that spell.
+A new reminder pops in with the same half-second animation as a proc alert.
 Group members appear in a scrollable icon grid:
 hover for the spell tooltip and ID, or click an icon to remove it. Unknown spells
 use a question-mark icon. Additions and removals are drafts until you save the
