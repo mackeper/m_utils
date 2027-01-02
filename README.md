@@ -99,8 +99,9 @@ macros, assign a fishing key, or enable Activity auto-start choices.
 
 The Macro Wheel has four wheels per character with up to 12 actions each,
 without using action bar slots. In settings, choose a slot on the wheel and then a spell, item or macro
-from the list beside it, or drag one onto the wheel. With a controller, the right stick points at a slot,
-A goes to the list and X empties the slot.
+from the list beside it, or drag one onto the wheel. With a controller, the right stick points at a slot
+and the D-pad goes around the wheel without leaving it. The slot you are on is the one you fill. A goes to the list,
+X empties the slot, L1/R1 go to your other Macro Wheels and B goes to the wheel tabs. A on a tab goes back to its wheel.
 Actions on Action Bar 8 are copied to the first wheel once; the bar itself is not changed.
 While a wheel is open, L1/R1 or Left/Right on the keyboard go to your other Macro Wheels, in combat too.
 Wheels without actions are skipped, and the names beside the title show which wheel comes next.

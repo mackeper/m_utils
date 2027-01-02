@@ -288,6 +288,19 @@ local sources = {
     { name = "Macros", list = SavedMacros, empty = "No macros yet." },
 }
 
+-- The slot a D-pad press goes to: the neighbor on the ring that lies most in that direction, clockwise if both do.
+-- Without one it stays, so the D-pad never leaves the wheel.
+local function RingNeighbor(slot, slots, direction)
+    local function Along(index)
+        local angle = (index - 1) * 2 * math.pi / slots
+        if direction == "up" or direction == "down" then return math.cos(angle) * (direction == "up" and 1 or -1) end
+        return math.sin(angle) * (direction == "right" and 1 or -1)
+    end
+    local clockwise, counter = slot % slots + 1, (slot - 2) % slots + 1
+    local best = Along(counter) > Along(clockwise) + 0.01 and counter or clockwise
+    return Along(best) > Along(slot) + 0.01 and best or slot
+end
+
 -- The action's name below its icon, on at most two lines.
 local function CreateNameLabel(button, width)
     local label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -332,8 +345,9 @@ function mod:ShowWheelActions(source)
             end)
             button:SetScript("OnEnter", function(clicked) ShowEntryTooltip(clicked, clicked.entry) end)
             button:SetScript("OnLeave", function() GameTooltip:Hide() end)
-            local function Slot() return frame.buttons[self.editSlot] end
-            button.configNext, button.configBack, button.configHint = Slot, Slot, "Put it in the slot"
+            button.configNext, button.configBack, button.configHint = frame.EditedSlot, frame.EditedSlot, "Put it in the slot"
+            button.configBackHint = "Wheel"
+            if i % 5 == 1 then button.configMove = frame.LeftToWheel end
             frame.actions[i] = button
         end
         button.entry = entry
@@ -418,6 +432,14 @@ function mod:CreateBar8Settings(parent, offset)
         local wedge = self:GetStickWedge(self:GetMacroWheelSlots(self.editWheel))
         return wedge and frame.buttons[wedge]
     end
+    local function EditedSlot() return frame.buttons[self.editSlot] end
+    frame.EditedSlot = EditedSlot
+    -- For the controls right of the wheel.
+    function frame.LeftToWheel(direction) return direction == "left" and EditedSlot() or nil end
+    local function StepWheel(step)
+        self:SelectMacroWheel((self.editWheel - 1 + step) % macroWheels + 1)
+        return EditedSlot()
+    end
     local function EmptySlot(slot)
         if not InCombatLockdown() then self:SetMacroWheelSlot(self.editWheel, slot, nil) end
     end
@@ -426,7 +448,18 @@ function mod:CreateBar8Settings(parent, offset)
         local button = addon:CreateButton("slot", nil, frame)
         button:SetSize(40, 40)
         button.configHint = "Choose an action"
-        button.configNext = function() return frame.actions[1] end
+        button.configNext = function()
+            local first = frame.actions[1]
+            return first and first:IsShown() and first or frame.sourceTabs[self.wheelSource]
+        end
+        button.configBack = function() return frame.wheelTabs[self.editWheel] end
+        button.configBackHint = "Wheel tabs"
+        button.configMove = function(direction)
+            return frame.buttons[RingNeighbor(i, self:GetMacroWheelSlots(self.editWheel), direction)]
+        end
+        button.configEntry = EditedSlot
+        button.configFocus = function() self:SelectWheelSlot(i) end
+        button.configStep, button.configStepHint = StepWheel, "Next wheel"
         button.configClear = function() EmptySlot(i) end
         button.configStick = PointedSlot
         button.wheelSlot = i
@@ -474,6 +507,7 @@ function mod:CreateBar8Settings(parent, offset)
         tab:SetSize(168, 26)
         tab:SetPoint("TOPLEFT", (i - 1) * 176, 0)
         tab:SetScript("OnClick", function() self:SelectMacroWheel(i) end)
+        tab.configNext, tab.configHint = EditedSlot, "Edit this wheel"
         frame.wheelTabs[i] = tab
     end
     local nameLabel = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -491,6 +525,7 @@ function mod:CreateBar8Settings(parent, offset)
     end)
     nameEdit:SetScript("OnEditFocusLost", function(box) self:RenameMacroWheel(self.editWheel, box:GetText() or "") end)
     nameEdit:SetScript("OnHide", function(box) box:ClearFocus() end)
+    nameEdit.configMove = frame.LeftToWheel
     frame.nameEdit = nameEdit
     nameEdit:SetText((self.db.macroWheelNames or {})[1] or "")
 
@@ -511,6 +546,7 @@ function mod:CreateBar8Settings(parent, offset)
         tab:SetPoint("TOPLEFT", 360 + (i - 1) * 106, -114)
         tab:SetText(source.name)
         tab:SetScript("OnClick", function() self:ShowWheelActions(i) end)
+        if i == 1 then tab.configMove = frame.LeftToWheel end
         frame.sourceTabs[i] = tab
     end
     frame.actionScroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
@@ -525,6 +561,7 @@ function mod:CreateBar8Settings(parent, offset)
     frame.emptyButton:SetSize(150, 26)
     frame.emptyButton:SetPoint("TOPLEFT", 360, -364)
     frame.emptyButton:SetText("Empty this slot")
+    frame.emptyButton.configMove = frame.LeftToWheel
     frame.emptyButton:SetScript("OnClick", function() EmptySlot(self.editSlot) end)
 
     frame:SetScript("OnShow", function()

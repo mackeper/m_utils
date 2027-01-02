@@ -618,6 +618,42 @@ local ok, err = pcall(function()
     search.SpellbookIDs, search.SpellInfo = savedIDs, savedInfo
     assert(buttons[12].icon.textureID == savedItem)
 
+    -- On a controller the D-pad follows the ring and never leaves it, and the slot in focus is the one that is filled.
+    do
+        local function Index(button)
+            for i, other in ipairs(buttons) do if other == button then return i end end
+        end
+        local function Hold(slot, direction)
+            for _ = 1, 12 do
+                local target = Index(buttons[slot].configMove(direction))
+                assert(target and target <= mod:GetMacroWheelSlots(1), "The D-pad left the wheel")
+                if target == slot then return slot end
+                slot = target
+            end
+            error("Holding " .. direction .. " never stopped")
+        end
+        for _, slots in ipairs({ 4, 6, 8, 10, 12 }) do
+            mod:SetMacroWheelSlots(1, slots)
+            for slot = 1, slots do
+                assert(Hold(slot, "up") == 1 and Hold(slot, "down") == slots / 2 + 1, "Up or Down stopped early")
+                Hold(slot, "left")
+                Hold(slot, "right")
+            end
+        end
+        assert(Hold(1, "left") == 10 and Hold(1, "right") == 4 and Hold(10, "right") == 4)
+        assert(buttons[12].configMove("left") == buttons[11] and buttons[10].configMove("left") == buttons[10])
+
+        buttons[7].configFocus()
+        assert(mod.editSlot == 7 and buttons[7].highlighted and buttons[2].configEntry() == buttons[7])
+        assert(settings.actions[1].configMove("left") == buttons[7] and settings.actions[1].configMove("down") == nil)
+        assert(buttons[7].configNext() == settings.actions[1] and buttons[7].configBack() == settings.wheelTabs[1])
+        settings.actions[1]:Hide()
+        assert(buttons[7].configNext() == settings.sourceTabs[3], "An empty list could not be left for another")
+        settings.actions[1]:Show()
+        assert(buttons[7].configStep(-1) == buttons[7] and mod.editWheel == 4)
+        assert(buttons[7].configStep(1) == buttons[7] and mod.editWheel == 1)
+    end
+
     -- Each wheel is edited, named and opened separately.
     cursor = { "spell", 1, "spell", 20 }
     mod.bar8Settings.wheelTabs[2].scripts.OnClick(mod.bar8Settings.wheelTabs[2])

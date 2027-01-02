@@ -174,6 +174,26 @@ local ok, err = pcall(function()
     frame.scripts.OnUpdate()
     assert(pad.focus == box)
 
+    -- A control can choose where the D-pad goes, where others enter it, and what L1/R1 do.
+    pointed = nil
+    local arrived, stepped = 0, 0
+    slot.configFocus = function() arrived = arrived + 1 end
+    slot.configMove = function(direction) return direction == "left" and slot or direction == "up" and action or nil end
+    slot.configStep = function(step) stepped = stepped + step; return action end
+    pad:Focus(slot)
+    Press("PADDLEFT")
+    assert(pad.focus == slot and arrived == 1, "The control did not keep the selection")
+    Press("PADDRIGHT")
+    assert(pad.focus == action, "Without an answer the D-pad did not move by position")
+    Press("PADDLEFT")
+    assert(pad.focus == slot and arrived == 2)
+    Press("PADRSHOULDER")
+    assert(stepped == 1 and steps == 0 and pad.focus == action, "L1/R1 changed the feature")
+    slot.configEntry = function() return check end
+    Press("PADDLEFT")
+    assert(pad.focus == check, "A move by position ignored the entry")
+    slot.configFocus, slot.configMove, slot.configStep, slot.configEntry = nil, nil, nil, nil
+
     -- A control can have its own action for A, and pad.capture gets every press first.
     local activated, got = 0, nil
     box.configActivate = function() activated = activated + 1 end

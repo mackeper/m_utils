@@ -7,6 +7,12 @@ if not addon then return end
 --   configRow    region to highlight and to move by, instead of the control itself
 --   configNext   function returning the control to go to after A
 --   configBack   function returning the control to go to on B
+--   configBackHint  names where B goes
+--   configMove   function(direction) returning the control to go to, or the control itself to stay; nil moves by position
+--   configEntry  function returning the control to go to when a move by position reaches this one
+--   configFocus  function to run when the selection arrives
+--   configStep   function(step) to run on L1/R1 instead of changing feature, returning the control to go to;
+--                configStepHint names it
 --   configClear  function to run on X (elsewhere X turns the feature on or off); configClearHint names it
 --   configStick  function returning the control the right stick points at
 --   configActivate  function to run on A instead of a click; configHint names it
@@ -121,9 +127,10 @@ local function Hints()
         tips = { Tip("A", control.configHint or control:GetObjectType() == "EditBox" and "Type" or "Select") }
         if control.configClear then tips[#tips + 1] = Tip("X", control.configClearHint or "Empty this slot") end
         if control.configStick then tips[#tips + 1] = Tip("Right stick", "Point at a slot") end
-        tips[#tips + 1] = Tip("B", control.configNav and not IsSearching(control) and "Close" or "Back")
+        tips[#tips + 1] = Tip("B", control.configBackHint
+            or control.configNav and not IsSearching(control) and "Close" or "Back")
     end
-    tips[#tips + 1] = Tip("L1/R1", "Next feature")
+    tips[#tips + 1] = Tip("L1/R1", control.configStepHint or "Next feature")
     tips[#tips + 1] = Tip("L2/R2", "Scroll")
     return table.concat(tips, "     ")
 end
@@ -136,7 +143,8 @@ local function Leave(control)
 end
 
 function pad:Focus(control)
-    if self.focus and self.focus ~= control then Leave(self.focus) end
+    local arrived = self.focus ~= control
+    if self.focus and arrived then Leave(self.focus) end
     self.focus = control
     if not control then glow:Hide(); frame.footer:SetText(Hints()); return end
     local region = control.configRow or control
@@ -148,6 +156,7 @@ function pad:Focus(control)
     glow:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", 0, 0)
     glow:Show()
     ScrollIntoView(control)
+    if arrived and control.configFocus then control.configFocus() end
     -- The tooltip and the row highlight follow the selection as they follow the pointer.
     local onEnter = control:GetScript("OnEnter")
     if onEnter then onEnter(control) end
@@ -262,12 +271,15 @@ function pad:Move(direction)
         control:SetValue(control:GetValue() + (direction == "left" and -step or step))
         return self:Focus(control)
     end
+    local own = control.configMove and control.configMove(direction)
+    if own then return self:Focus(own) end
     if control.configNav then
         if direction == "right" or direction == "down" and IsSearching(control) then return self:EnterPane() end
     end
     -- Left from the first control in a row leaves the settings.
     local leaving = direction == "left" and not control.configNav and not self.dialog
     local target = Nearest(control, direction, (Controls()), leaving)
+    if target and target.configEntry then target = target.configEntry() end
     if target and target.configFeature then addon:SelectConfigFeature(target.configFeature) end
     if target then self:Focus(target)
     elseif leaving then self:Focus(addon:GetConfigHome()) end
@@ -287,6 +299,10 @@ function pad:Press(button)
     if not self.focus then return false end
     if step then
         if self.dialog then return true end
+        if self.focus.configStep then
+            self:Focus(self.focus.configStep(step))
+            return true
+        end
         addon:StepConfigFeature(step)
         self:Focus(addon:GetConfigHome())
     elseif direction then
