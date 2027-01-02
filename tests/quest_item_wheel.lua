@@ -53,6 +53,10 @@ local ok, err = pcall(function()
     class[103] = 12
     noUse[107], noUse[101] = true, true
     Expect("102:Near:10 101:Far:300 103:-:- 104:Finished:- 105:-:-", "Game data")
+    local usable = {}
+    for i, entry in ipairs(mod:CollectUsableItems()) do usable[i] = entry.id .. entry.name end
+    assert(table.concat(usable, " ") == "106Item 106 103Item 103 104Item 104 105Item 105 102Item 102",
+        "Usable items are not in bag order: " .. table.concat(usable, " "))
     whenComplete = true
     Expect("104:Finished:1 102:Near:10 101:Far:300 103:-:- 105:-:-", "Item shown when complete")
     whenComplete = false

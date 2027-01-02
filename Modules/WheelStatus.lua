@@ -2,7 +2,7 @@ local addon = _G.m_utils
 local mod = addon and addon:GetModule("m_gamepad")
 if not mod then return end
 
--- Cooldown sweeps, counts and gray icons on the open Macro Wheel or Quest Item Wheel.
+-- Cooldown sweeps, counts and gray icons on the open wheel.
 local events = { "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_USABLE", "SPELL_UPDATE_CHARGES", "BAG_UPDATE_COOLDOWN",
     "BAG_UPDATE_DELAYED", "PLAYER_TARGET_CHANGED", "MODIFIER_STATE_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
 

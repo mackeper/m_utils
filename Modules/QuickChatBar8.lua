@@ -18,14 +18,23 @@ local wheels = {
     { button = "Wheel2", icon = "INV_Potion_54" },
     { button = "Wheel3", icon = "Ability_Mount_RidingHorse" },
     { button = "Wheel4", icon = "INV_Sword_04" },
-    -- Fills itself with quest items (QuestItemWheel.lua), so it has no settings and is not saved.
+    -- These fill themselves from the bags (QuestItemWheel.lua), so they have no settings and are not saved.
     { button = "QuestItems", icon = "INV_Misc_Bag_08", name = "Quest Item Wheel" },
+    { button = "Items", icon = "INV_Misc_Bag_10", name = "Item Wheel" },
+    -- Without an opener: L1/R1 on the wheels above goes to these when the bags hold more items.
+    { name = "Item Wheel 2" },
+    { name = "Item Wheel 3" },
 }
-local questWheel = #wheels
-local macroWheels = questWheel - 1
+local macroWheels, questWheel, itemWheel = 4, 5, 6
 for i, wheel in ipairs(wheels) do
     wheel.name = wheel.name or i == 1 and "Macro Wheel" or "Macro Wheel " .. i
-    _G["BINDING_NAME_CLICK " .. openerName .. ":" .. wheel.button] = "Open " .. wheel.name
+    if wheel.button then _G["BINDING_NAME_CLICK " .. openerName .. ":" .. wheel.button] = "Open " .. wheel.name end
+end
+
+-- L1/R1 switch within a row: the Macro Wheels, or the wheels that fill themselves. Returns its first and last wheel.
+local function WheelRow(wheel)
+    if wheel <= macroWheels then return 1, macroWheels end
+    return questWheel, #wheels
 end
 
 function mod:GetMacroWheelName(wheel)
@@ -33,12 +42,12 @@ function mod:GetMacroWheelName(wheel)
 end
 
 function mod:GetMacroWheelActions(wheel)
-    if wheel == questWheel then return self.questWheelItems or {} end
+    if wheel > macroWheels then return (self.bagWheels or {})[wheel] or {} end
     return (self.db.macroWheels or {})[wheel] or {}
 end
 
 function mod:GetMacroWheelSlots(wheel)
-    if wheel == questWheel then return self:NormalizeWheelSlots(math.max(4, #self:GetMacroWheelActions(wheel))) end
+    if wheel > macroWheels then return self:NormalizeWheelSlots(math.max(4, #self:GetMacroWheelActions(wheel))) end
     return self:NormalizeWheelSlots((self.db.macroWheelSlots or {})[wheel])
 end
 
@@ -65,10 +74,11 @@ end
 
 function mod:CreateBar8Drag(parent, offset)
     local drag
-    for i, wheel in ipairs(wheels) do
+    for i = 1, itemWheel do
+        local wheel = wheels[i]
         drag = CreateFrame("Button", "m_utilsBar8WheelDrag" .. (i == 1 and "" or i), parent)
         drag:SetSize(32, 32)
-        drag:SetPoint("TOPLEFT", 226 + (i - 1) * 38, offset)
+        drag:SetPoint("TOPLEFT", 226 + (i - 1) * 34, offset)
         local texture = drag:CreateTexture(nil, "ARTWORK")
         texture:SetAllPoints()
         texture:SetTexture("Interface\\Icons\\" .. wheel.icon)
@@ -157,13 +167,25 @@ local function PickupEntry(entry)
     end
 end
 
--- Finds the quest items again. They stay as they are in combat, when the secure wheel is locked, and while their wheel
--- is open, so that no item moves under the stick.
-function mod:RefreshQuestWheel()
+-- Finds the items in the bags again. They stay as they are in combat, when the secure wheel is locked, and while one of
+-- their wheels is open, so that no item moves under the stick.
+function mod:RefreshBagWheels()
     local owner = self.bar8Owner
     if not owner or InCombatLockdown() then return end
-    if owner:GetAttribute("open") and owner:GetAttribute("wheel") == questWheel then return end
-    self.questWheelItems = self:CollectQuestItems()
+    if owner:GetAttribute("open") and owner:GetAttribute("wheel") > macroWheels then return end
+    local quest, shown = self:CollectQuestItems(), {}
+    self.bagWheels = { [questWheel] = quest }
+    for i = 1, math.min(maxSlots, #quest) do shown[quest[i].id] = true end
+    -- Items on the Quest Item Wheel are one press away, so they take no slot here.
+    local wheel, entries = itemWheel, {}
+    for _, entry in ipairs(self:CollectUsableItems()) do
+        if not shown[entry.id] then
+            if #entries == maxSlots then wheel, entries = wheel + 1, {} end
+            if wheel > #wheels then break end
+            self.bagWheels[wheel] = entries
+            entries[#entries + 1] = entry
+        end
+    end
     self:ApplyMacroWheel()
 end
 
@@ -251,21 +273,6 @@ local function KnownSpells()
     return entries
 end
 
-local function UsableItems()
-    local seen, entries = {}, {}
-    if not C_Container then return entries end
-    for bag = 0, NUM_BAG_SLOTS or 4 do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) do
-            local id = C_Container.GetContainerItemID(bag, slot)
-            if id and not seen[id] and C_Item.GetItemSpell(id) then
-                seen[id] = true
-                entries[#entries + 1] = { type = "item", id = id, name = C_Item.GetItemNameByID(id) }
-            end
-        end
-    end
-    return entries
-end
-
 local function SavedMacros()
     local accountCount, characterCount = GetNumMacros()
     local accountMax, entries = MAX_ACCOUNT_MACROS or 120, {}
@@ -277,7 +284,7 @@ end
 
 local sources = {
     { name = "Spells", list = KnownSpells, empty = "No spells found." },
-    { name = "Items", list = UsableItems, empty = "No usable items in your bags." },
+    { name = "Items", list = function() return mod:CollectUsableItems() end, empty = "No usable items in your bags." },
     { name = "Macros", list = SavedMacros, empty = "No macros yet." },
 }
 
@@ -566,7 +573,7 @@ local tickSnippet = [[
     if idle >= 2 then owner:SetAttribute("aimed", nil) end
 ]]
 
-local closeSnippet = [[
+local closeSnippet = ([[
     self:ClearBindings()
     self:SetAttribute("open", false)
     self:SetAttribute("keyboard-selected", 0)
@@ -578,14 +585,14 @@ local closeSnippet = [[
     local driver, was = self:GetFrameRef("driver"), self:GetAttribute("driver-was")
     if was and driver:GetAttribute("updatetime") == 0.05 then driver:SetAttribute("updatetime", was) end
     self:SetAttribute("driver-was", nil)
-    for i = 1, 60 do
+    for i = 1, %d do
         local mouse = self:GetFrameRef("mouse" .. i)
         mouse:SetAttribute("type", nil)
         mouse:Hide()
     end
     self:GetFrameRef("action"):SetAttribute("type", nil)
     self:CallMethod("DisplayChanged", ...)
-]]
+]]):format(#wheels * maxSlots)
 
 local controlSnippet = [[
     if not down or not self:GetAttribute("enabled") then return end
@@ -644,12 +651,13 @@ local controlSnippet = [[
         self:RunAttribute("close")
         return
     elseif button == "WheelPrevious" or button == "WheelNext" then
-        -- To the next Macro Wheel with an action. The Quest Item Wheel is not one of them.
-        local current, count = self:GetAttribute("wheel"), self:GetAttribute("macro-wheels")
-        if current > count then return end
+        -- To the next wheel with an action in the same row (WheelRow).
+        local current = self:GetAttribute("wheel")
+        local first, last = self:GetAttribute("first" .. current), self:GetAttribute("last" .. current)
+        local count = last - first + 1
         local direction, target = button == "WheelNext" and 1 or -1, nil
         for step = 1, count - 1 do
-            local candidate = (current - 1 + direction * step) % count + 1
+            local candidate = (current - first + direction * step) % count + first
             for slot = 1, self:GetAttribute("slots" .. candidate) do
                 if self:GetAttribute("kind" .. candidate .. "-" .. slot) then target = candidate; break end
             end
@@ -807,12 +815,12 @@ local function RefreshStickIndex(owner)
     owner:SetAttribute("right-stick-index", rawIndex or cameraIndex)
 end
 
--- The Macro Wheel that L1/R1 goes to, or nil; the same choice as in the secure click handler.
+-- The wheel that L1/R1 goes to, or nil; the same choice as in the secure click handler.
 local function NeighborWheel(owner, direction)
     local current = owner:GetAttribute("wheel")
-    if current > macroWheels then return end
-    for step = 1, macroWheels - 1 do
-        local wheel = (current - 1 + direction * step) % macroWheels + 1
+    local first, last = WheelRow(current)
+    for step = 1, last - first do
+        local wheel = (current - first + direction * step) % (last - first + 1) + first
         for slot = 1, owner:GetAttribute("slots" .. wheel) or 0 do
             if owner:GetAttribute("kind" .. wheel .. "-" .. slot) then return wheel end
         end
@@ -919,7 +927,8 @@ local function CreateDisplay(owner)
         end
         Describe("Stick", slot)
         Describe("Keyboard", keyboardSlot)
-        if wheelIndex == questWheel and #entries == 0 then lines[1] = "No usable quest items"
+        if wheelIndex > macroWheels and #entries == 0 then
+            lines[1] = wheelIndex == questWheel and "No usable quest items" or "No usable items"
         elseif quick then Describe(entries[1].distance and "Nearest" or "First", 1) end
         details:SetText(table.concat(lines, "\n"))
     end
@@ -936,8 +945,8 @@ local function CreateDisplay(owner)
         hint:SetText((owner:GetAttribute("release") and "Stick: select, release to use" or "Stick: select")
             .. "   Up / Down: select (blue = keyboard)\n"
             .. "A / R3 / Enter or click: use   B / Escape: close")
-        -- Quest names are long; keep them inside the ring.
-        details:SetWidth(owner:GetAttribute("wheel") == questWheel and 200 or 0)
+        -- Quest and item names are long; keep them inside the ring.
+        details:SetWidth(owner:GetAttribute("wheel") > macroWheels and 200 or 0)
         slots = owner:GetAttribute("slots" .. owner:GetAttribute("wheel")) or maxSlots
         wheel:SetTexture(mod:GetWheelTexture("Background", slots))
         mod:SetWheelHighlight(highlight, slots)
@@ -982,12 +991,18 @@ function mod:EnableBar8Prototype()
         -- GetFrameRef works only in secure snippets, so the code outside them keeps its own references.
         self.bar8Action, self.bar8Mouse = action, {}
         owner:SetAttribute("wheel", 1)
-        owner:SetAttribute("macro-wheels", macroWheels)
-        for i, wheel in ipairs(wheels) do owner:SetAttribute("opener-" .. wheel.button, i) end
+        for i, wheel in ipairs(wheels) do
+            if wheel.button then owner:SetAttribute("opener-" .. wheel.button, i) end
+            local first, last = WheelRow(i)
+            owner:SetAttribute("first" .. i, first)
+            owner:SetAttribute("last" .. i, last)
+        end
         owner:SetAttribute("quick" .. questWheel, true)
         -- Runs before the secure click that opens the wheel.
         owner:SetScript("PreClick", function(_, button, down)
-            if down and self.enabled and button == wheels[questWheel].button then self:RefreshQuestWheel() end
+            if down and self.enabled and (button == wheels[questWheel].button or button == wheels[itemWheel].button) then
+                self:RefreshBagWheels()
+            end
         end)
         local ticker = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
         ticker:SetFrameRef("owner", owner)
@@ -1036,17 +1051,17 @@ function mod:EnableBar8Prototype()
     self:ImportBar8(false)
     RefreshStickIndex(owner)
     self:ApplyMacroWheel()
-    self:RefreshQuestWheel()
+    self:RefreshBagWheels()
     for _, event in ipairs({ "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED", "PLAYER_REGEN_ENABLED" }) do
         self:RegisterEvent(event, function() RefreshStickIndex(owner) end)
     end
     self:RegisterEvent("PLAYER_ENTERING_WORLD", function()
         self:ImportBar8(true)
         self:ApplyMacroWheel()
-        self:RefreshQuestWheel()
+        self:RefreshBagWheels()
     end)
     -- This fires just before the client locks the secure wheel.
-    self:RegisterEvent("PLAYER_REGEN_DISABLED", function() self:RefreshQuestWheel() end)
+    self:RegisterEvent("PLAYER_REGEN_DISABLED", function() self:RefreshBagWheels() end)
     for _, event in ipairs({ "UPDATE_MACROS", "PLAYER_REGEN_ENABLED" }) do
         self:RegisterEvent(event, function() self:ApplyMacroWheel() end)
     end

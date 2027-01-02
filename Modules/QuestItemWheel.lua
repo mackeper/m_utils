@@ -2,7 +2,8 @@ local addon = _G.m_utils
 local mod = addon and addon:GetModule("m_gamepad")
 if not mod then return end
 
--- Finds the usable quest items in the bags for the Quest Item Wheel, nearest quest first.
+-- Finds the usable items in the bags: quest items for the Quest Item Wheel, nearest quest first, and all of them for
+-- the Item Wheel.
 local questClass = Enum and Enum.ItemClass and Enum.ItemClass.Questitem or 12
 
 local function Plain(value)
@@ -89,5 +90,21 @@ function mod:CollectQuestItems()
         if a.name ~= b.name then return (a.name or "") < (b.name or "") end
         return a.id < b.id
     end)
+    return entries
+end
+
+-- Returns { type = "item", id, name } for each item with a use, in bag order, so the player decides the order.
+function mod:CollectUsableItems()
+    local entries, seen = {}, {}
+    if not C_Container or not C_Item or not C_Item.GetItemSpell then return entries end
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local id = C_Container.GetContainerItemID(bag, slot)
+            if id and not seen[id] and C_Item.GetItemSpell(id) then
+                seen[id] = true
+                entries[#entries + 1] = { type = "item", id = id, name = C_Item.GetItemNameByID(id) }
+            end
+        end
+    end
     return entries
 end

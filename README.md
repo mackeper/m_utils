@@ -34,7 +34,7 @@ m_utils/
     WheelStatus.lua        <- cooldowns, counts and gray icons on the open wheel
     QuickChatHints.lua     <- the controls shown in Quick Chat
     QuickChatQuests.lua    <- the Quests tab of Quick Chat
-    QuestItemWheel.lua     <- finds and sorts the items of the Quest Item Wheel
+    QuestItemWheel.lua     <- finds the items of the Quest Item Wheel and the Item Wheel
     QuickChatQuestParty.lua <- party members' quests and progress
     QuickChatQuestMap.lua  <- its Show on map button
     QuickChatLog.lua       <- recent player chat, its links and coordinates
@@ -123,6 +123,12 @@ data helps match items to quests.
 
 Quick Chat opens with `/quickchat`, its binding, or its draggable macro. Use
 Q/E to change tabs, Up/Down to select, Left/Right to page, Enter to
+The **Item Wheel** does the same for every other item in your bags that has a use, such as potions, food and the
+Hearthstone. Items are in bag order, so move them in your bags to change the order. Above 12 items it continues on
+Item Wheel 2 and 3, for up to 36 items. L1/R1 or Left/Right go between the Quest Item Wheel and the Item Wheels, in
+combat too; empty ones are skipped. Here you always choose an item first. Drag its icon from settings, put it on a
+controller button, or bind **Open Item Wheel**.
+
 use, C to change channel, and Escape to close. Mouse buttons and gamepad
 controls also work. **Slots** in settings sets how many entries (4 to 12) are on the wheel
 at a time; the rest go on further pages. Quick Chat consumes keyboard input while open.

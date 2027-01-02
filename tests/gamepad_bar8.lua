@@ -81,7 +81,7 @@ local function AssertNoSelection(context)
 end
 
 local function AssertMouseTargetsCleared(context)
-    for i = 1, 60 do
+    for i = 1, 96 do
         local mouse = owner:GetFrameRef("mouse" .. i)
         assert(mouse:GetAttribute("type") == nil and not mouse:IsShown(),
             (context or "Macro Wheel") .. " left mouse target " .. i .. " armed")
@@ -730,7 +730,7 @@ local ok, err = pcall(function()
         Use("PAD1", true)
         assert(not Use("PAD1", false) and owner:GetAttribute("open"), "An empty quest wheel used something")
         found = { { type = "item", id = 501, quest = "Near quest", distance = 12.4 }, { type = "item", id = 502 } }
-        mod:RefreshQuestWheel()
+        mod:RefreshBagWheels()
         assert(owner:GetAttribute("value5-1") == nil, "Items changed while their wheel was open")
         Open()
         assert(not owner:GetAttribute("open"), "The opener did not close the quest wheel")
@@ -771,12 +771,12 @@ local ok, err = pcall(function()
         assert(Use("PAD1", false) == "item:502", "The quest wheel did not work in combat")
         InCombatLockdown = function() return false end
         for i = 1, 14 do found[i] = { type = "item", id = 600 + i } end
-        mod:RefreshQuestWheel()
+        mod:RefreshBagWheels()
         assert(owner:GetAttribute("slots5") == 12 and owner:GetAttribute("value5-12") == "item:612"
             and owner:GetAttribute("value5-13") == nil)
         assert(mod.db.macroWheels[5] == nil and #settings.wheelTabs == 4, "The quest wheel was saved or is editable")
         found = {}
-        mod:RefreshQuestWheel()
+        mod:RefreshBagWheels()
         mod.CollectQuestItems = savedCollect
 
         -- The Macro Wheels still need a selection.
@@ -799,7 +799,7 @@ local ok, err = pcall(function()
         local function Shown(wheel)
             assert(owner:GetAttribute("wheel") == wheel and owner:GetAttribute("open") and display:IsShown(),
                 "Expected wheel " .. wheel .. ", got " .. tostring(owner:GetAttribute("wheel")))
-            for i = 1, 60 do
+            for i = 1, 96 do
                 local first = (wheel - 1) * 12
                 assert(owner:GetFrameRef("mouse" .. i):IsShown()
                     == (i > first and i <= first + owner:GetAttribute("slots" .. wheel)), "Wrong click target " .. i)
@@ -843,7 +843,7 @@ local ok, err = pcall(function()
         assert(Press("PADRSTICKUP", false) == 22, "The stick did not work after switching")
         CenterStickAndHide()
 
-        -- The Quest Item Wheel is not in the row, and a single wheel stays where it is.
+        -- The Macro Wheels are not in the row of the Quest Item Wheel, and a single wheel stays where it is.
         Click("QuestItems", true)
         Press("PADRSHOULDER", true)
         Shown(5)
@@ -858,6 +858,62 @@ local ok, err = pcall(function()
         assert(display.fonts[4].text == "" and display.fonts[5].text == "", "An empty wheel was offered")
         SendOwnerClick("Cancel")
         mod.db.macroWheelNames, mod.db.macroWheelSlots = savedNames, savedWheelSlots
+    end
+
+    -- The Item Wheel has the other usable items, and L1/R1 go between it and the Quest Item Wheel, in combat too.
+    do
+        local savedQuest, savedUsable = mod.CollectQuestItems, mod.CollectUsableItems
+        local quest, usable = { { type = "item", id = 503, quest = "Quest" } }, {}
+        mod.CollectQuestItems = function() return quest end
+        mod.CollectUsableItems = function() return usable end
+        local function Open(button)
+            owner.scripts.PreClick(owner, button, true)
+            Click(button, true)
+        end
+        local function Shown(wheel, name)
+            assert(owner:GetAttribute("open") and owner:GetAttribute("wheel") == wheel and display.fonts[1].text == name,
+                "Expected " .. name .. ", got " .. tostring(display.fonts[1].text))
+        end
+        CenterStickAndHide()
+        Open("Items")
+        Shown(6, "Item Wheel")
+        assert(display.fonts[2].text == "No usable items")
+        SendOwnerClick("Cancel")
+        for i = 1, 14 do usable[i] = { type = "item", id = 500 + i } end
+        Open("Items")
+        assert(owner:GetAttribute("value6-2") == "item:502" and owner:GetAttribute("value6-3") == "item:504"
+            and owner:GetAttribute("value6-12") == "item:513" and owner:GetAttribute("value7-1") == "item:514"
+            and owner:GetAttribute("kind7-2") == nil and owner:GetAttribute("kind8-1") == nil, "Wrong items on the wheels")
+        InCombatLockdown = function() return true end
+        Press("PADLSHOULDER", true)
+        Shown(5, "Quest Item Wheel")
+        assert(display.fonts[4].text:find("Item Wheel 2", 1, true) and display.fonts[5].text:find("Item Wheel", 1, true))
+        Press("RIGHT", true)
+        Shown(6, "Item Wheel")
+        -- Nothing is used without a selection.
+        local binding = bindings.PAD1
+        local function A(down)
+            return RunSnippet(action.secureWrap.pre, action, binding.button, down) ~= false
+                and action:GetAttribute("item") or nil
+        end
+        assert(not A(true) and not A(false), "The Item Wheel used an item without a selection")
+        Press("PADRSHOULDER", true)
+        Shown(7, "Item Wheel 2")
+        assert(owner:GetFrameRef("mouse73"):IsShown() and not owner:GetFrameRef("mouse61"):IsShown())
+        Aim(1)
+        A(true)
+        assert(A(false) == "item:514", "Item Wheel 2 used the wrong item")
+        SendOwnerClick("Cancel")
+        AssertMouseTargetsCleared("Item Wheel")
+        CenterStickAndHide()
+        InCombatLockdown = function() return false end
+        for i = 1, 50 do usable[i] = { type = "item", id = 700 + i } end
+        mod:RefreshBagWheels()
+        assert(owner:GetAttribute("value8-12") == "item:736" and owner:GetAttribute("first8") == 5)
+        quest, usable = {}, {}
+        mod:RefreshBagWheels()
+        mod.CollectQuestItems, mod.CollectUsableItems = savedQuest, savedUsable
+        assert(_G["BINDING_NAME_CLICK m_utilsBar8WheelOpen:Items"] == "Open Item Wheel")
     end
 
     -- Settings saved with a single wheel become the first of four.
