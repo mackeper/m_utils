@@ -145,9 +145,9 @@ local function Run()
             and math.abs(numbers[2]) + button.height / 2 <= mod.display.height / 2,
             "Wheel button " .. i .. " did not fit inside Quick Chat")
     end
-    assert(#mod.db.presets == 28, "Expected 28 default messages, got " .. tostring(#mod.db.presets))
+    assert(#mod.db.presets == 29, "Expected 29 default messages, got " .. tostring(#mod.db.presets))
     assert(mod.previousPage:IsShown() and mod.nextPage:IsShown(),
-        "Default message paging controls were not shown for 28 messages")
+        "Default message paging controls were not shown for 29 messages")
     assert(mod.channelLabel and mod.channelLabel.text == "SAY", "Solo Quick Chat must open on SAY")
     assert(CycleTarget() == "PARTY", "First Y did not select PARTY")
     assert(CycleTarget() == "RAID", "Second Y did not select RAID")
@@ -350,7 +350,7 @@ local function Run()
     mod:MoveSelection(0, 1)
     assert(mod.selected == 24, "Selection moved past the bottom of page 2")
     mod:MoveSelection(1, 0)
-    assert(mod.firstRow == 2 and mod.selected == nil and mod.buttons[4]:GetText() == "Horde!",
+    assert(mod.firstRow == 2 and mod.selected == nil and mod.buttons[5]:GetText() == "Could I get a buff, please? :)",
         "Page 3 did not show the last default message")
     mod:MoveSelection(0, 1)
     mod:MoveSelection(1, 0)
@@ -607,7 +607,7 @@ local function RunCustomPresets()
             "Could I get an invite, please?", "Need help!", "One moment",
             "No problem", "Haha :D", "My kid is waking up",
             "Follow me", "Incoming!", "Alliance!",
-            "Horde!",
+            "Horde!", "Could I get a buff, please? :)",
         }
         local function Snapshot()
             local copy = {}
@@ -2059,7 +2059,7 @@ local function RunResetQuickChat()
         "Could I get an invite, please?", "Need help!", "One moment",
         "No problem", "Haha :D", "My kid is waking up",
         "Follow me", "Incoming!", "Alliance!",
-        "Horde!",
+        "Horde!", "Could I get a buff, please? :)",
     }
     local expectedEmotes = {
         { name = "Wave", token = "WAVE" },
@@ -5084,7 +5084,7 @@ local function RunVisibility()
         local preservedConsole = mod.db.hiddenConsole
         mod:ResetQuickChat()
         assert(type(mod.db.presets) == "table" and type(mod.db.emotes) == "table"
-            and #mod.db.presets == 28 and #mod.db.emotes == 15,
+            and #mod.db.presets == 29 and #mod.db.emotes == 15,
             "ResetQuickChat did not restore default grid sizes")
         assert(mod.db.presets[1] == "Hello :)"
             and mod.db.presets[11].text == "Out of mana!"
@@ -5145,7 +5145,7 @@ local function RunVisibility()
         resetButton.scripts.OnClick(resetButton)
         assert(mod.resetQuickChatPending == false
             and resetButton:GetText() == "Reset both grids"
-            and #mod.db.presets == 28 and #mod.db.emotes == 15
+            and #mod.db.presets == 29 and #mod.db.emotes == 15
             and mod.db.hiddenMessages == nil and mod.db.hiddenEmotes == nil
             and mod.db.hiddenConsole == preservedConsole
             and SparseCount(mod.db.hiddenConsole, "hiddenConsole") == 2,

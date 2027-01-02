@@ -18,7 +18,7 @@ local defaultPresets = {
     "Could I get an invite, please?", "Need help!", "One moment",
     "No problem", "Haha :D", "My kid is waking up",
     "Follow me", "Incoming!", "Alliance!",
-    "Horde!",
+    "Horde!", "Could I get a buff, please? :)",
 }
 local defaultEmotes = {
     { name = "Wave", token = "WAVE" },
