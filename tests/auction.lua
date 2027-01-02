@@ -3,7 +3,8 @@ local context = ...
 local mod, fire = context.mod, context.fire
 local names = { "AuctionHouseFrame", "AuctionHouseFrameDisplayMode", "SmartNavigation", "InputUtil", "C_Container", "C_Item",
     "C_AuctionHouse", "C_CurrencyInfo", "ItemLocation", "C_Timer", "InCombatLockdown", "Enum", "hooksecurefunc",
-    "ITEM_QUALITY_COLORS", "AuctionHouseFramePopups", "AuctionHouseSearchContext", "StaticPopup_Visible" }
+    "ITEM_QUALITY_COLORS", "AuctionHouseFramePopups", "AuctionHouseSearchContext", "StaticPopup_Visible", "GetMoney",
+    "GetCurrentKeyBoardFocus", "GetTime" }
 local saved = {}
 for _, name in ipairs(names) do saved[name] = _G[name] end
 
@@ -17,8 +18,13 @@ local function runTimers() -- everything but the long give-up timers
 end
 C_Timer = { After = function(delay, fn) timers[#timers + 1] = { delay = delay, fn = fn } end }
 InCombatLockdown = function() return combat end
-InputUtil = { IsGamepadUIEnabled = function() return true end }
+local padUI, typing, now, activeFrame = true, nil, 0, nil
+InputUtil = { IsGamepadUIEnabled = function() return padUI end }
+GetCurrentKeyBoardFocus = function() return typing end
+GetTime = function() return now end
 SmartNavigation = {
+    GetCurrentButton = function() return cursor end,
+    GetActiveFrame = function() return activeFrame or AuctionHouseFrame end,
     RefreshButtonGroups = function(self) self.refreshed = true end,
     SetTargetButtonForFrame = function(self, frame, button)
         assert(self.refreshed and frame == AuctionHouseFrame, "The cursor was sent to a button it does not know")
@@ -29,12 +35,13 @@ hooksecurefunc = function(object, name, hook)
     local original = object[name]
     object[name] = function(...) original(...) hook(...) end
 end
-AuctionHouseFramePopups, AuctionHouseSearchContext = { "BUYOUT_AUCTION" }, { AllFavorites = "favorites", AllBids = "bids" }
+AuctionHouseFramePopups, AuctionHouseSearchContext = { "BUYOUT_AUCTION" }, { AllFavorites = "favorites", AllBids = "bids",
+    BuyCommodities = "commodities", BuyItems = "items" }
 StaticPopup_Visible = function(which) return popup == which end
 C_CurrencyInfo = { GetCoinTextureString = function(copper) return copper .. "c" end }
 ITEM_QUALITY_COLORS = setmetatable({}, { __index = function() return { r = 1, g = 1, b = 1 } end })
 Enum = { ItemCommodityStatus = { Unknown = 0, Item = 1, Commodity = 2 }, AuctionHouseSortOrder = { Price = 0 } }
-AuctionHouseFrameDisplayMode = { Buy = {}, ItemBuy = {}, ItemSell = {}, CommoditiesSell = {}, Auctions = {} }
+AuctionHouseFrameDisplayMode = { Buy = {}, ItemBuy = {}, CommoditiesBuy = {}, ItemSell = {}, CommoditiesSell = {}, Auctions = {} }
 
 -- id, name, count, commodity, item level, vendor price
 local bags = {
@@ -71,6 +78,12 @@ for _, name in ipairs({ "PostItem", "PostCommodity", "PlaceBid", "StartCommoditi
 end
 
 local window = CreateFrame("Frame", "AuctionHouseFrame", UIParent)
+window.CategoriesList = CreateFrame("Frame", nil, window)
+function window:SelectBrowseResult(result) -- opens the page for it, which asks for its auctions
+    self:SetDisplayMode(AuctionHouseFrameDisplayMode[result.commodity and "CommoditiesBuy" or "ItemBuy"])
+    self.asked = (self.asked or 0) + 1
+end
+function window:RefreshSearchResults() self.asked = (self.asked or 0) + 1 end
 window:Hide()
 local function Form(default)
     local form = { PostButton = {}, PriceInput = { amount = 0 }, UpdatePostState = function() end }
@@ -84,6 +97,9 @@ end
 window.ItemSellFrame, window.CommoditiesSellFrame = Form(450), Form(20)
 window.BrowseResultsFrame = CreateFrame("Frame", nil, window)
 local list = window.BrowseResultsFrame
+list.rows = {} -- what Blizzard's list shows now
+list.ItemList = { ScrollBox = { ForEachFrame = function(_, fn) for _, row in ipairs(list.rows) do fn(row) end end } }
+window.SearchBar = { SearchBox = CreateFrame("EditBox", nil, window) }
 for _, event in ipairs({ "UPDATED", "ADDED" }) do list:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_" .. event) end
 list:RegisterEvent("AUCTION_HOUSE_BROWSE_FAILURE")
 list.scripts.OnEvent = function() list.heard = true end
@@ -269,6 +285,320 @@ assert(not mod.picker:IsShown())
 context.addon:EnableModule("m_auction")
 runTimers()
 assert(mod.picker:IsShown())
+window:Hide()
+
+-- Buying from the bar -------------------------------------------------------------------------------------------------
+local gold, quoteLeft, offers, calls = 100000, 30, {}, {}
+GetMoney = function() return gold end
+local function Call(name) return function(...) calls[#calls + 1] = { name, ... } end end
+for _, name in ipairs({ "StartCommoditiesPurchase", "ConfirmCommoditiesPurchase", "CancelCommoditiesPurchase", "PlaceBid",
+    "RequestMoreCommoditySearchResults", "RequestMoreItemSearchResults" }) do C_AuctionHouse[name] = Call(name) end
+C_AuctionHouse.GetItemKeyInfo = function(key)
+    return { isCommodity = key.itemID == 1, itemName = key.itemID == 1 and "Linen" or "Boots", quality = 1, iconFileID = 1 }
+end
+C_AuctionHouse.GetNumCommoditySearchResults = function() return #offers end
+C_AuctionHouse.GetCommoditySearchResultInfo = function(_, index) return offers[index] end
+C_AuctionHouse.GetNumItemSearchResults = function() return #offers end
+C_AuctionHouse.GetItemSearchResultInfo = function(_, index) return offers[index] end
+local full = true
+C_AuctionHouse.HasFullCommoditySearchResults = function() return full end
+C_AuctionHouse.HasFullItemSearchResults = function() return full end
+C_AuctionHouse.GetQuoteDurationRemaining = function() return quoteLeft end
+C_Item.GetItemInfo = function() return nil, nil, nil, nil, nil, nil, nil, 20, nil, nil, 13 end
+local function Last(name, a, b)
+    local call = calls[#calls]
+    return call and call[1] == name and (a == nil or call[2] == a) and (b == nil or call[3] == b)
+end
+local function Linen()
+    offers = { { unitPrice = 10, quantity = 15, numOwnerItems = 3 }, { unitPrice = 12, quantity = 100, numOwnerItems = 0 } }
+end
+local linen = { itemKey = { itemID = 1, itemLevel = 0, itemSuffix = 0 }, commodity = true, minPrice = 10 }
+local boots = { itemKey = { itemID = 2, itemLevel = 20, itemSuffix = 0 }, minPrice = 800 }
+
+window.mode = Mode.Buy
+window:Show()
+fire("AUCTION_HOUSE_SHOW")
+runTimers()
+local bar = mod.buyBar
+local function Press() bar.buy.scripts.OnClick() end
+assert(bar:IsShown() and bar.empty:IsShown() and not bar.buy:IsShown() and list.point[5] > 0, "The results lie under the bar")
+
+-- A search puts the cursor on its first result, unless you are typing again. Other answers leave it alone.
+list.rows = { { rowData = boots }, { rowData = linen } }
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED") -- the answer to the price request
+runTimers()
+assert(not mod.pending)
+local function Search()
+    cursor = nil
+    window:SendBrowseQueryInternal("all", "other")
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    runTimers()
+end
+Search()
+assert(cursor == list.rows[1], "The cursor did not go to the results")
+typing = {}
+Search()
+assert(cursor == nil)
+typing = nil
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+runTimers()
+assert(cursor == nil)
+
+-- A result goes into the bar. The list stays and so does the cursor, on the row that now holds the result.
+Linen()
+window:SelectBrowseResult(linen)
+list.rows = { { rowData = linen }, { rowData = boots } }
+runTimers()
+assert(window.mode == Mode.Buy and bar.buy.text == "Loading..." and cursor == list.rows[1], "The cursor left the results")
+Press()
+assert(#calls == 0, "Something was bought before its price was known")
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 99)
+assert(not mod.buying.offers, "Another item's auctions were used")
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1)
+assert(bar.buy.text == "Buy" and bar.total.text == "10c" and mod.buying.available == 112, "Your own auctions were counted")
+
+-- The amount goes in steps of five, by stacks or typed, up to what is for sale, and the total follows the price steps.
+bar.more.scripts.OnClick()
+assert(mod.buying.amount == 5)
+bar.less.scripts.OnClick()
+assert(mod.buying.amount == 1)
+bar.presets[3].scripts.OnClick()
+assert(mod.buying.amount == 100 and bar.total.text == (120 + 88 * 12) .. "c")
+bar.input.GetNumber = function() return 999 end
+bar.input.scripts.OnTextChanged(bar.input, true)
+assert(mod.buying.amount == 112)
+bar.presets[2].scripts.OnClick()
+assert(mod.buying.amount == 20 and bar.total.text == "216c")
+
+-- With asking turned off, one press buys at the price you saw. The confirmation waits for the game, and price requests wait for the purchase.
+assert(mod.db.askFirst == nil and mod:AsksFirst(), "Asking before buying is not the default")
+mod.db.askFirst = false
+Press()
+Press()
+assert(#calls == 1 and Last("StartCommoditiesPurchase", 1, 20) and bar.buy.text == "Buying...")
+ready = false
+fire("COMMODITY_PRICE_UPDATED", 11, 216)
+assert(#calls == 1, "The confirmation was sent while the game was busy")
+ready = true
+assert(not mod:MayRequest())
+fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+runTimers()
+assert(#calls == 2 and Last("ConfirmCommoditiesPurchase", 1, 20))
+fire("AUCTION_HOUSE_SHOW_ERROR", 1)
+assert(mod.purchase, "An error for something else ended a confirmed purchase")
+fire("COMMODITY_PURCHASE_SUCCEEDED")
+assert(not mod.purchase and bar.info.text == "Bought Linen x20 for 216c" and mod.buying.available == 92 and bar.total.text == "240c")
+assert(mod.db.amounts[1] == 20)
+
+-- A higher price is never paid without a second press, and changing the amount takes the offer back.
+Press()
+fire("COMMODITY_PRICE_UPDATED", 13, 260)
+assert(Last("StartCommoditiesPurchase") and bar.buy.text == "Confirm" and bar.total.text == "260c")
+bar.more.scripts.OnClick()
+assert(Last("CancelCommoditiesPurchase") and not mod.purchase and bar.buy.text == "Buy")
+Press()
+fire("COMMODITY_PRICE_UPDATED", 13, 999)
+Press()
+assert(Last("ConfirmCommoditiesPurchase", 1, 25))
+fire("COMMODITY_PURCHASE_FAILED")
+assert(not mod.purchase and not mod.buying.offers and bar.buy.text == "Loading...")
+fire("COMMODITY_PURCHASE_SUCCEEDED") -- late, or from Blizzard's own dialog
+assert(not mod.purchase)
+
+-- An offer that ran out is not confirmed.
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1)
+Press()
+fire("COMMODITY_PRICE_UPDATED", 13, 999)
+quoteLeft = 0
+Press()
+assert(Last("CancelCommoditiesPurchase") and not mod.purchase)
+quoteLeft = 30
+
+-- Leaving the results, or no answer, takes an unconfirmed purchase back.
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1)
+Press()
+window:SetDisplayMode(Mode.Auctions)
+assert(Last("CancelCommoditiesPurchase") and not mod.purchase and not bar:IsShown())
+window:SetDisplayMode(Mode.Buy)
+timers = {}
+Press()
+for _, timer in ipairs(timers) do timer.fn() end
+assert(Last("CancelCommoditiesPurchase") and not mod.purchase and bar.info.text == "No answer. Nothing was bought.")
+timers = {}
+
+-- Too little gold, or a busy game, starts nothing.
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1)
+local count = #calls
+gold = 5
+Press()
+gold, ready = 100000, false
+Press()
+ready = true
+assert(#calls == count)
+
+-- More of a long list is asked for when you want more than is loaded.
+full = false
+mod:ReadOffers()
+mod:SetAmount(500)
+assert(Last("RequestMoreCommoditySearchResults", 1))
+local asked = #calls
+mod:SetAmount(500)
+assert(#calls == asked, "A held button asks for the same part of the list again and again")
+full = true
+
+-- Gear: the cheapest auction that is not yours and has a buyout. The steps choose another one.
+window:SelectBrowseResult(boots)
+runTimers()
+offers = { { auctionID = 5, buyoutAmount = 900 }, { auctionID = 6, minBid = 1 }, { auctionID = 7, buyoutAmount = 700, containsOwnerItem = true },
+    { auctionID = 8, buyoutAmount = 800 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 2, itemLevel = 25, itemSuffix = 0 })
+assert(not mod.buying.offers, "Another version's auctions were used")
+fire("ITEM_SEARCH_RESULTS_UPDATED", boots.itemKey)
+assert(bar.total.text == "800c" and bar.which.text == "Auction 1 of 2" and not bar.input:IsShown())
+bar.more.scripts.OnClick()
+assert(bar.total.text == "900c")
+bar.less.scripts.OnClick()
+Press()
+Press()
+assert(#calls == count + 2 and Last("PlaceBid", 8, 800))
+fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 99)
+assert(mod.purchase)
+fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 8)
+assert(not mod.purchase and bar.which.text == "Auction 1 of 1" and bar.total.text == "900c")
+
+-- Ask before buying: the second press buys the auction you saw, also when a cheaper one has appeared.
+mod.db.askFirst = nil -- the default
+count = #calls
+Press()
+assert(#calls == count and bar.buy.text == "Confirm")
+offers = { { auctionID = 9, buyoutAmount = 100 }, { auctionID = 5, buyoutAmount = 900 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", boots.itemKey)
+Press()
+assert(Last("PlaceBid", 5, 900))
+fire("AUCTION_HOUSE_SHOW_ERROR", 1)
+assert(not mod.purchase and bar.info.text == "The purchase failed.")
+Linen()
+window:SelectBrowseResult(linen)
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1)
+assert(mod.buying.amount == 20, "The last amount was forgotten")
+Press()
+fire("COMMODITY_PRICE_UPDATED", 11, 216)
+assert(Last("StartCommoditiesPurchase") and bar.buy.text == "Confirm")
+
+-- With a controller every step works from the list. Each press says whether the game gets it too.
+local function Pad(button, release)
+    bar.scripts.OnGamePadButtonDown(bar, button)
+    local used = not bar.propagateKeyboard
+    if release ~= false then bar.scripts.OnGamePadButtonUp(bar, button) end
+    return used
+end
+cursor, count = nil, #calls
+assert(bar.hints.text:find("Confirm") and Pad("PAD2") and Last("CancelCommoditiesPurchase") and not mod.purchase, "B did not take the purchase back")
+assert(not Pad("PAD2") and not Pad("PAD1") and not Pad("PADLTRIGGER"), "The cursor's own buttons were taken")
+assert(Pad("PADRSHOULDER") and mod.buying.amount == 21 and Pad("PADLSHOULDER") and mod.buying.amount == 20)
+Pad("PADRSHOULDER", false)
+bar.scripts.OnUpdate(bar)
+assert(mod.buying.amount == 21, "It repeated at once")
+now = 1
+bar.scripts.OnUpdate(bar)
+bar.scripts.OnUpdate(bar)
+assert(mod.buying.amount == 25, "Holding does not go in fives")
+bar.scripts.OnGamePadButtonUp(bar, "PADRSHOULDER")
+now = 2
+bar.scripts.OnUpdate(bar)
+assert(mod.buying.amount == 25 and bar.propagateKeyboard, "It went on after the button was released")
+assert(Pad("PAD3") and Last("StartCommoditiesPurchase", 1, 25))
+fire("COMMODITY_PRICE_UPDATED", 12, 276)
+assert(Pad("PAD3") and Last("ConfirmCommoditiesPurchase", 1, 25))
+assert(not Pad("PAD2") and mod.purchase, "B took back a purchase that was already paid")
+fire("COMMODITY_PURCHASE_SUCCEEDED")
+assert(not mod.purchase and cursor == nil, "The cursor moved while buying")
+
+-- The D-pad steps through the results, also past the rows that are on screen, because the game's cursor cannot.
+local all, other, nearest = {}, CreateFrame("Button", nil, window), nil
+for index = 1, 6 do all[index] = { itemKey = { itemID = 100 + index } } end
+list.browseResults = all
+local function ShowFrom(first)
+    list.rows = {}
+    for index = first, first + 2 do
+        local row = CreateFrame("Button", nil, list)
+        row.rowData = all[index]
+        list.rows[#list.rows + 1] = row
+    end
+end
+function list.ItemList:ScrollToEntryIndex(index) ShowFrom(math.max(1, math.min(index - 1, 4))) end
+SmartNavigation.GetButtonInfoInDirection = function() return nearest end
+ShowFrom(1)
+cursor = list.rows[1]
+for index = 2, 6 do assert(Pad("PADDDOWN") and cursor.rowData == all[index], "The cursor cannot move through the results") end
+assert(Pad("PADDDOWN") and cursor.rowData == all[6], "It left the list at the end")
+assert(Pad("PADDUP") and cursor.rowData == all[5])
+-- Held, it repeats and stops on release. At the top the game takes over.
+Pad("PADDUP", false)
+now = 3
+bar.scripts.OnUpdate(bar)
+assert(cursor.rowData == all[3])
+bar.scripts.OnGamePadButtonUp(bar, "PADDUP")
+now = 4
+bar.scripts.OnUpdate(bar)
+assert(cursor.rowData == all[3])
+Pad("PADDUP"); Pad("PADDUP")
+assert(cursor.rowData == all[1] and not Pad("PADDUP"), "The column headers cannot be reached")
+-- A button inside a row counts as that row.
+cursor = CreateFrame("Button", nil, list.rows[1])
+assert(Pad("PADDDOWN") and cursor.rowData == all[2])
+-- From elsewhere it goes to a row only when that is where the press leads.
+cursor, nearest = other, { button = other }
+assert(not Pad("PADDRIGHT") and cursor == other)
+nearest = { button = list.rows[2], scrollFrame = list.ItemList.ScrollBox }
+assert(Pad("PADDRIGHT") and cursor == list.rows[2], "The results cannot be reached from the side")
+cursor = nil
+assert(Pad("PADDDOWN") and cursor == list.rows[1], "A lost cursor does not come back")
+list.browseResults = {}
+assert(not Pad("PADDDOWN"))
+cursor = nil
+
+-- Typing, another window, combat and the mouse interface leave the buttons to the game.
+count = #calls
+typing = {}
+assert(not Pad("PAD3"))
+typing, activeFrame = nil, {}
+assert(not Pad("PAD3"))
+activeFrame, padUI = nil, false
+assert(not Pad("PAD3"))
+padUI, combat = true, true
+assert(not Pad("PAD3"))
+combat = false
+assert(#calls == count and not mod.purchase, "Something was bought by a button meant for something else")
+
+-- Y goes to the search box, and the right stick button to Blizzard's page.
+local box, searched = window.SearchBar.SearchBox, 0
+function window.SearchBar:StartSearch() searched = searched + 1 end
+box:SetText("")
+assert(Pad("PAD4") and cursor == box and box:HasFocus())
+-- Y again searches once there is text, while typing or with just the cursor there. From elsewhere it only goes there.
+typing = box
+assert(not Pad("PAD3") and not Pad("PAD4") and searched == 0 and box:HasFocus(), "It searched for nothing")
+box:SetText("linen")
+assert(Pad("PAD4") and searched == 1 and not box:HasFocus())
+typing = nil
+assert(Pad("PAD4") and searched == 2)
+cursor = list.rows[1]
+assert(Pad("PAD4") and searched == 2 and cursor == box and box:HasFocus())
+box:ClearFocus()
+assert(Pad("PADRSTICK") and window.mode == Mode.CommoditiesBuy)
+window:SetDisplayMode(Mode.Buy)
+Pad("PAD3")
+fire("COMMODITY_PRICE_UPDATED", 11, 276)
+
+-- Closing takes it back. Details opens Blizzard's own page.
+window:Hide()
+assert(Last("CancelCommoditiesPurchase") and not mod.purchase and not mod.buying and list.point[5] == 0)
+window:Show()
+window:SetDisplayMode(Mode.Buy)
+window:SelectBrowseResult(linen)
+bar.details.scripts.OnClick()
+assert(window.mode == Mode.CommoditiesBuy and not bar:IsShown())
 window:Hide()
 
 for _, name in ipairs(names) do _G[name] = saved[name] end

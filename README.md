@@ -40,6 +40,8 @@ m_utils/
     QuickChatLog.lua       <- recent player chat, its links and coordinates
     QuickChatLogPane.lua   <- the Chat tab of Quick Chat
     m_auction.lua          <- items to sell with prices, beside the auction house
+    AuctionBuy.lua         <- the buy bar below the auction house results
+    AuctionPad.lua         <- controller buttons for the buy bar
     m_macro.lua            <- account/character macro creation
     MacroBuilder.lua       <- gameplay command/condition building blocks
     MacroConsumables.lua   <- managed food/drink/potion selection and updates
@@ -121,14 +123,14 @@ controller button, or bind **Open Quest Item Wheel**. A, R3 or Enter without cho
 are updated when the wheel opens and as combat starts, and stay as they are during combat. With Questie loaded, its
 data helps match items to quests.
 
-Quick Chat opens with `/quickchat`, its binding, or its draggable macro. Use
-Q/E to change tabs, Up/Down to select, Left/Right to page, Enter to
 The **Item Wheel** does the same for every other item in your bags that has a use, such as potions, food and the
 Hearthstone. Items are in bag order, so move them in your bags to change the order. Above 12 items it continues on
 Item Wheel 2 and 3, for up to 36 items. L1/R1 or Left/Right go between the Quest Item Wheel and the Item Wheels, in
 combat too; empty ones are skipped. Here you always choose an item first. Drag its icon from settings, put it on a
 controller button, or bind **Open Item Wheel**.
 
+Quick Chat opens with `/quickchat`, its binding, or its draggable macro. Use
+Q/E to change tabs, Up/Down to select, Left/Right to page, Enter to
 use, C to change channel, and Escape to close. Mouse buttons and gamepad
 controls also work. **Slots** in settings sets how many entries (4 to 12) are on the wheel
 at a time; the rest go on further pages. Quick Chat consumes keyboard input while open.
@@ -225,7 +227,28 @@ containers you got any other way are left alone. A container that does not open 
 
 ### m_auction
 
-Enabled by default. The auction house shows a list of everything in your bags that you can sell, beside Blizzard's window
+Enabled by default. It adds a buy bar and a sell list to Blizzard's auction house.
+
+**Buying.** Search as usual and choose a result. It opens in the bar below the results instead of on a new page. Set the amount with - and +, **1**, **Stack** or **5 stacks**, or type it; the total
+follows. The amount you last bought of an item is remembered per character. For gear, - and + step through the auctions, cheapest first.
+
+- **Ask before buying** is on by default: **Buy** gets the final price, and **Confirm** pays it.
+- **Price**: with that setting off, one press buys at the price you saw or lower. If the price went up, it still asks.
+- **Wait...**: the game allows only a few auction house requests at a time. The button is ready again after a moment.
+- **Details** opens Blizzard's own page, with every auction and bidding. Auctions without a buyout are only there.
+
+With a controller the cursor stays in the results, and the bar shows what each button does:
+
+| Button | Does |
+| --- | --- |
+| A | Puts the result in the bar |
+| X | Buys, and confirms |
+| B | Cancels before you confirm; otherwise closes the window as usual |
+| L1 / R1 | One less or more, in fives while held; for gear, the previous or next auction |
+| Y | Goes to the search box; press it again there to search for the text in it. After searching, the cursor goes to the first result |
+| Right stick button | Details |
+
+**Selling.** The auction house shows a list of everything in your bags that you can sell, beside Blizzard's window
 and on every tab. Each item shows its minimum buyout and vendor price, both for one.
 The items with the largest difference between the two come first, and items without a price last.
 
@@ -239,7 +262,7 @@ Choose an item to put it in Blizzard's sell form, which opens the **Sell** tab a
   They load on the Sell and Auctions tabs, or when you choose an item.
 - **Orange vendor price**: a vendor pays more than the auction house does after its 5% cut.
 
-Buying uses Blizzard's own window and dialogs. The module never posts or buys by itself.
+The module never posts or buys by itself: every purchase starts with your press.
 
 ### m_map_icon
 
@@ -861,6 +884,7 @@ these restrictions continue updating in combat.
 A tracked buff also shows shortly before it ends, for you and for party members, with a sweep that finishes when the
 buff does: the last tenth of its duration, but at most 60 seconds. **Warn before a buff ends** changes that limit
 (up to 5 minutes) or turns the warning off. In a group, the buff that lasts longest counts.
+A new reminder pops in with the same half-second animation as a proc alert.
 Drag any reminder icon with the left mouse button to move the entire group.
 Use **Lock position** in the **m_buffs** tab to prevent dragging, or **Unlock
 position** to move the group again. The lock state persists across reloads;
@@ -890,7 +914,6 @@ case-insensitive matches) and click results to add members. Search includes your
 spellbook, active buffs, presets, and saved groups, not every spell in the game.
 An exact name or ID may also resolve through the client's spell lookup.
 Each search result and group member represents **all ranks** of that spell.
-A new reminder pops in with the same half-second animation as a proc alert.
 Group members appear in a scrollable icon grid:
 hover for the spell tooltip and ID, or click an icon to remove it. Unknown spells
 use a question-mark icon. Additions and removals are drafts until you save the

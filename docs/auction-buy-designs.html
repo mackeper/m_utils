@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auction buying designs</title>
+<meta name="claude:search" content="Four playable mock-ups of a custom auction house buying window for a fantasy game addon: a list with a buy bar, a shopping list, shelves of item tiles, and a price ladder. Switch designs, buy items with keyboard or mouse, and compare how many presses each takes. Dark, stone and gold game window look.">
+<style>
+:root{color-scheme:dark;--gold:#ffd100;--ink:#f3e9d2;--dim:#b9ab8d;--line:#5b4a30;--panel:#14110d;--good:#7fd36b;--warn:#ff9a4a}
+*{box-sizing:border-box;min-width:0}
+html{scrollbar-gutter:stable}
+body{margin:0;background:#191612;color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}button{background:none;border:0;padding:0;text-align:inherit;cursor:pointer}
+a{color:var(--gold)}:focus-visible{outline:2px solid #fff;outline-offset:2px}
+header,#notes,#cmp{max-width:1216px;margin:auto;padding:20px 16px}
+h1{font:400 32px/1.1 Georgia,serif;margin:0 0 14px}h2{font:400 22px/1.2 Georgia,serif;margin:0 0 6px}
+.bar{display:flex;flex-wrap:wrap;gap:8px 24px}.pick{display:flex;flex-wrap:wrap;gap:6px}
+.pick button{min-height:44px;padding:0 16px;background:#2c261e;border-radius:4px}
+.pick button:hover{background:#3b3327}.pick [aria-pressed=true]{background:var(--ink);color:#191612}
+header p{margin:14px 0 0;max-width:80ch}
+kbd{font:600 12px/1 system-ui;color:#fff;background:#443a2a;border:1px solid #7b6846;border-radius:4px;padding:3px 6px;white-space:nowrap}
+#wrap{overflow-x:auto}#fit{position:relative;margin:auto;overflow:hidden}
+#stage{position:absolute;left:0;top:0;width:1184px;height:664px;transform-origin:0 0;overflow:hidden;font:15px/1.25 "Friz Quadrata TT",Georgia,serif;outline-offset:-3px;
+ background:linear-gradient(#5d7c96 0,#c9b184 43%,#8d7a3f 43.2%,#4e4a26 100%)}
+.win{position:absolute;top:26px;height:538px;background:#2b2723;border:3px solid #8b8478;border-radius:8px 8px 4px 4px;box-shadow:inset 0 0 0 1px #000,0 0 0 1px #000,0 12px 30px #0008}
+.title{height:24px;text-align:center;line-height:23px;color:var(--gold);background:linear-gradient(#5b554c,#37322b);border-bottom:1px solid #000}
+.top{position:absolute;left:10px;right:10px;top:32px;height:30px;display:flex;gap:6px;align-items:center}
+.body{position:absolute;inset:68px 8px 34px;display:flex;gap:6px}.col{flex-direction:column}
+.inset{background:var(--panel);border:1px solid #6d665b;box-shadow:inset 0 0 0 1px #000;overflow:hidden;display:flex;flex-direction:column}
+.top input{width:220px;height:28px;padding:0 10px;background:#000;border:1px solid #7a7265;border-radius:3px}
+.chip{height:28px;padding:0 11px;background:#3a342b;border:1px solid #17130e;border-radius:3px;color:var(--gold);white-space:nowrap;font-size:14px}
+.chip:hover{background:#51473a}.chip.on{background:#73210f;color:#ffe68c;border-color:#d97f33}
+.red{height:34px;padding:0 20px;text-align:center;color:var(--gold);background:linear-gradient(#a02318,#5f0f09);border:1px solid #1c0503;border-radius:3px;box-shadow:inset 0 0 0 1px #c4573d;white-space:nowrap}
+.red:hover{background:linear-gradient(#c93a2a,#7d1a10)}.red:disabled{color:#a39b8d;background:#3f3b36;box-shadow:inset 0 0 0 1px #5d5850;cursor:default}
+.scroll{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#7b6846 #1b1712;flex:1}
+.head,.row{display:grid;align-items:center;width:100%;padding:0 10px;gap:10px;flex:none}
+.head{height:25px;font-size:13px;background:#3a342b;border-bottom:1px solid #000}
+.row{height:38px}.row:nth-child(even){background:#201b15}.row:hover{background:#322a1e}
+.gA{grid-template-columns:1fr 110px 118px 80px 70px}.gB{grid-template-columns:1fr 92px 74px 184px}
+.at{background:#5b4716!important;box-shadow:inset 0 0 0 1px var(--gold)}
+.num{text-align:right}.dim{color:var(--dim)}.good{color:var(--good)}.warn{color:var(--warn)}.big{font-size:19px}
+.nm{display:flex;align-items:center;gap:9px;white-space:nowrap;overflow:hidden}.nm span:last-child{overflow:hidden;text-overflow:ellipsis}
+.ic{flex:none;width:28px;height:28px;border:1px solid #000;border-radius:4px;box-shadow:inset 0 0 0 1px #fff4;display:grid;place-items:center}.ic svg{width:80%;height:80%}
+.ic.l{width:46px;height:46px}.q1{color:#fff}.q2{color:#1eff00}.q3{color:#5aa5ff}
+.coin{white-space:nowrap;color:#fff}.coin i{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 4px 0 2px;vertical-align:-1px;box-shadow:inset 0 0 0 1px #0006}
+.coin i:last-child{margin-right:0}.g{background:#f2c52e}.s{background:#c3c7cc}.c{background:#c4713a}
+.buy{flex:none;display:flex;align-items:center;gap:14px;padding:10px 12px;min-height:74px;border-color:#a08c5c}
+.qty{display:flex;align-items:center;gap:4px}.qty button{min-width:30px;height:30px;padding:0 7px;text-align:center;background:#3a342b;border:1px solid #6d665b;border-radius:3px}
+.qty button:hover{background:#5a4f3f}.qty b{min-width:48px;text-align:center;font-weight:400;font-size:20px;color:#fff}
+.push{margin-left:auto}.stackd{display:grid;gap:2px}
+.meter{height:12px;background:#000;border:1px solid #6d665b;position:relative}.meter i{display:block;height:100%;background:#b98a2a}.meter.full i{background:#4f9440}
+.side{width:150px;flex:none;padding:10px;gap:6px}.side .chip{height:34px;text-align:left}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:4px 8px 8px}
+.tile{display:grid;grid-template-columns:34px 1fr;gap:2px 8px;align-content:center;height:70px;padding:6px 8px;background:#231e17;border:1px solid #4a4030;border-radius:4px;font-size:14px}
+.tile:hover{background:#322a1e}.tile .ic{grid-row:span 2;width:34px;height:34px;align-self:center}.tile b{font-weight:400;line-height:1.1;max-height:2.2em;overflow:hidden}
+.shelf{padding:7px 10px 0;color:var(--gold)}.shelf small{color:var(--dim);font-size:13px;margin-left:8px}
+.step{display:grid;grid-template-columns:96px 1fr 150px;gap:12px;align-items:center;height:42px;padding:0 14px;width:100%;flex:none}.step:hover{background:#322a1e}
+.step .t{height:24px;background:#4b4236;position:relative}.step .t i{display:block;height:100%;background:var(--gold)}
+.tabs{position:absolute;left:18px;bottom:-31px;display:flex;gap:3px}.tabs span{height:30px;line-height:26px;padding:0 20px;background:#2b2723;border:2px solid #8b8478;border-top:0;border-radius:0 0 7px 7px;color:var(--gold)}.tabs .on{color:#fff;background:#4a4339}
+.money{position:absolute;left:10px;bottom:6px;padding:1px 10px;border:1px solid #7b6846;background:#0b0907}
+.keys{position:absolute;right:10px;bottom:5px;display:flex;gap:14px;font-size:14px;color:var(--dim)}
+.pad{display:inline-block;min-width:21px;height:21px;border-radius:11px;padding:0 6px;text-align:center;font:700 12px/21px system-ui;background:#111;color:#fff;margin-right:5px}
+.sell{padding:6px 9px;display:grid;grid-template-columns:30px 1fr auto;gap:1px 9px;border-bottom:1px solid #000;font-size:14px}.sell .ic{grid-row:span 3;align-self:center}.sell .n{grid-column:2/4}.sell .coin{text-align:right}
+.shade{position:absolute;inset:0;background:#0009;z-index:5}
+.dlg{position:absolute;z-index:6;left:420px;top:150px;transform:translateX(-50%);width:400px;padding:18px;text-align:center;background:#0e0c0a;border:4px solid #8b8478;border-radius:8px;box-shadow:0 0 0 1px #000;display:grid;gap:12px;justify-items:center}
+.btns{display:flex;gap:10px}
+.chat{position:absolute;left:20px;bottom:12px;color:#ffff66;text-shadow:1px 1px 1px #000}
+.none{padding:30px;text-align:center;color:var(--dim)}
+#notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px 40px}#notes p,#cmp p{margin:0 0 8px;max-width:75ch}
+#cmp{border-top:1px solid var(--line)}.tw{overflow-x:auto;margin:10px 0 20px}table{border-collapse:collapse;width:100%;min-width:720px}th,td{text-align:left;vertical-align:top;padding:9px 14px 9px 0;border-bottom:1px solid var(--line)}thead th{color:var(--dim);font-weight:400}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+</head>
+<body>
+<header>
+<h1>Four ways to buy at the auction house</h1>
+<div class="bar">
+<div class="pick" id="designs" role="group" aria-label="Design"></div>
+<div class="pick" role="group" aria-label="Situation"><button data-do="ask">Ask before buying</button><button data-do="rise">Price rises on next buy</button><button data-do="reset">Start over</button></div>
+</div>
+<p>Click the game view. Arrow keys are the D-pad, <kbd>Enter</kbd> is A, <kbd>Esc</kbd> is B, <kbd>Q</kbd> <kbd>E</kbd> are the bumpers and <kbd>F</kbd> searches (not in B). The mouse works too. Prices, stock and recipes are made up.</p>
+</header>
+<div id="wrap"><div id="fit"><div id="stage" tabindex="0" role="application" aria-label="Game view"></div></div></div>
+<div id="live" class="sr" aria-live="polite"></div>
+<section id="notes"></section>
+<section id="cmp">
+<h2>Side by side</h2>
+<div class="tw"><table><thead><tr><th>Design</th><th>Best for</th><th>Presses once the item is in view</th><th>Weak spot</th><th>Work to build</th></tr></thead><tbody>
+<tr><th>A: Buy bar</th><td>Everyday buying of anything, gear included</td><td>1 for the suggested amount</td><td>You still have to find the item</td><td>Medium</td></tr>
+<tr><th>B: Shopping list</th><td>Crafting and restocking the same things</td><td>1 per item, then it moves on</td><td>Needs a list first, poor for browsing</td><td>Medium to large</td></tr>
+<tr><th>C: Shelves</th><td>Controller, no typing</td><td>2: open, buy</td><td>Shows few items, and suggestions must be good</td><td>Large</td></tr>
+<tr><th>D: Price ladder</th><td>Large amounts of materials</td><td>1, plus one per price step</td><td>Overkill for one potion or a piece of gear</td><td>Medium</td></tr>
+</tbody></table></div>
+<h2>Recommendation: A, with B as a second page</h2>
+<p>A covers every purchase with the fewest presses. B removes searching for things you buy again and again, and can use the same buying code. D's ladder could later open from A's buy bar.</p>
+<h2>What the game decides</h2>
+<p>Every purchase needs a real button press, so no design can buy a whole list by itself. Materials are bought by quantity and the game picks the cheapest. Gear is bought one auction at a time.</p>
+<p>The game gives a final price after you press Buy. In every design, a higher price than the one you saw stops the purchase and asks again. Whether one press can safely cover both steps must be tested in game; if not, each purchase takes two.</p>
+<p>"Usual price" would come from TradeSkillMaster, which you have installed. Without its data that column stays empty.</p>
+</section>
+<script>
+{
+const $=s=>document.querySelector(s),stage=$('#stage');
+const G={cloth:'<path d="M4 7l8-4 8 4v10l-8 4-8-4z" fill="#fff8"/><path d="M4 7l8 4 8-4M12 11v10" stroke="#0007" fill="none"/>',
+ore:'<path d="M3 17l4-9 6-3 7 6 1 7-8 3z" fill="#fff7"/><path d="M7 8l5 5 8-2M12 13l1 8" stroke="#0007" fill="none"/>',
+herb:'<path d="M12 22V10" stroke="#234d1d" stroke-width="2"/><path d="M12 12C5 12 4 6 4 4c6 0 8 3 8 8zM12 15c0-6 4-8 8-8 0 5-3 8-8 8z" fill="#fff9"/>',
+hide:'<path d="M5 3l4 3h6l4-3 1 6-3 3 3 8-6-1-2 2-2-2-6 1 3-8-3-3z" fill="#fff7"/>',
+pot:'<path d="M10 2h4v6l5 8q1 6-7 6t-7-6l5-8z" fill="#fff8"/><path d="M7 14h10l2 3q0 4-7 4t-7-4z" fill="#0004"/>',
+glove:'<path d="M7 21V12L4 8l2-1 3 3V3h2v6h1V2h2v7h1V4h2v10l-1 7z" fill="#fff8"/>',
+boot:'<path d="M7 2h7v11l6 4v4H6z" fill="#fff8"/><path d="M6 18h14" stroke="#0007"/>',
+staff:'<path d="M4 21L17 8" stroke="#fffb" stroke-width="2.5"/><circle cx="18" cy="6" r="4" fill="#fffb"/>',
+cape:'<path d="M8 3h8l4 17-8 2-8-2z" fill="#fff8"/><path d="M9 3l-1 17M15 3l1 17" stroke="#0005"/>',
+thread:'<path d="M6 3h12v3H6zM6 18h12v3H6z" fill="#fffa"/><path d="M8 6h8v12H8z" fill="#fff6"/><path d="M8 9h8M8 12h8M8 15h8" stroke="#0006"/>'};
+const CATS=['All','Materials','Consumables','Gear'];
+const make=()=>[
+ {id:'silk',n:'Silk Cloth',q:1,g:'cloth',c:'#8a6aa8',t:1,off:[[310,12],[320,48],[335,60],[390,200],[410,340]],u:400,have:14},
+ {id:'wool',n:'Wool Cloth',q:1,g:'cloth',c:'#8f8a80',t:1,off:[[205,30],[210,80],[240,160]],u:200,have:60},
+ {id:'linen',n:'Linen Cloth',q:1,g:'cloth',c:'#b9a070',t:1,off:[[60,200],[65,400],[80,900]],u:75,have:0},
+ {id:'mage',n:'Mageweave Cloth',q:1,g:'cloth',c:'#4a6a9a',t:1,off:[[840,20],[870,40],[990,120]],u:860,have:3},
+ {id:'iron',n:'Iron Ore',q:1,g:'ore',c:'#8a5a3c',t:1,off:[[720,24],[760,60],[900,45]],u:880,have:0},
+ {id:'leather',n:'Medium Leather',q:1,g:'hide',c:'#a9763f',t:1,off:[[150,60],[165,90],[190,210]],u:160,have:22},
+ {id:'bloom',n:'Peacebloom',q:1,g:'herb',c:'#5f8a3c',t:1,off:[[45,70],[50,150],[62,220]],u:60,have:8},
+ {id:'thread',n:'Fine Thread',q:1,g:'thread',c:'#9a8a5a',t:1,off:[[260,15],[300,20]],u:110,have:2,vend:100},
+ {id:'heal',n:'Healing Potion',q:1,g:'pot',c:'#b02f2f',t:2,off:[[380,6],[400,14],[450,30]],u:420,have:3},
+ {id:'mana',n:'Mana Potion',q:1,g:'pot',c:'#2f5fb0',t:2,off:[[690,5],[750,12],[820,18]],u:650,have:1},
+ {id:'swift',n:'Swiftness Potion',q:1,g:'pot',c:'#3f9a9a',t:2,off:[[1400,4],[1750,10]],u:2100,have:0},
+ {id:'gloves',n:'Pathfinder Gloves',q:2,g:'glove',c:'#5d7f45',t:3,gear:1,off:[[8400,1],[11000,1]],u:9800,have:0},
+ {id:'boots',n:'Glimmering Mail Boots',q:2,g:'boot',c:'#6c7c92',t:3,gear:1,off:[[14500,1]],u:13000,have:0},
+ {id:'cape',n:'Bristlebark Cape',q:2,g:'cape',c:'#6f6a3a',t:3,gear:1,off:[[6200,1],[6900,1]],u:8800,have:0},
+ {id:'staff',n:'Staff of Westfall',q:3,g:'staff',c:'#6a4a86',t:3,gear:1,off:[[62000,1]],u:60000,have:0}];
+const mkLists=()=>[{n:'Tailoring',r:[['silk',60,400],['mage',20,900],['thread',10,150],['wool',60,220]]},
+ {n:'Dungeon night',r:[['heal',10,450],['mana',10,700],['swift',5,1800]]},{n:'First Aid',r:[['linen',40,80],['wool',80,220]]}];
+const fresh=d=>({d,q:'',cat:0,cur:0,qty:{},list:0,card:null,dlg:null,msg:'',n:0,gold:273481,items:make(),lists:mkLists()});
+const names={A:['Buy bar','buy-bar'],B:['Shopping list','shopping-list'],C:['Shelves','shelves'],D:['Price ladder','price-ladder']};
+const fromHash=()=>Object.keys(names).find(k=>'#'+names[k][1]===location.hash)||'A';
+let S=fresh(fromHash()),ask=false,rise=false;
+
+const esc=s=>s.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const coin=x=>{x=Math.round(x);const p=[[Math.floor(x/1e4),'g','gold'],[Math.floor(x/100)%100,'s','silver'],[x%100,'c','copper']].filter(a=>a[0]);if(!p.length)p.push([0,'c','copper']);
+ return `<span class="coin">${p.map(a=>`${a[0]}<i class="${a[1]}" title="${a[2]}"></i>`).join('')}</span>`};
+const icon=(o,b='')=>`<span class="ic ${b}" style="background:linear-gradient(135deg,${o.c},#1d1812)"><svg viewBox="0 0 24 24" aria-hidden="true">${G[o.g]}</svg></span>`;
+const nm=(o,b)=>`<span class="nm">${icon(o,b)}<span class="q${o.q}">${o.n}</span></span>`;
+const get=id=>S.items.find(o=>o.id===id),avail=o=>o.off.reduce((a,x)=>a+x[1],0),low=o=>o.off.length?o.off[0][0]:null;
+const cost=(o,n)=>{let t=0;for(const [p,k] of o.off){const m=Math.min(n,k);t+=m*p;n-=m;if(!n)break}return t};
+const qty=o=>Math.max(1,Math.min(avail(o),o.gear?1:S.qty[o.id]??(o.t===2?5:20)));
+const setQty=(o,n)=>{S.qty[o.id]=o.gear?1:Math.max(1,Math.min(avail(o),n))};
+const nudge=(o,d)=>{const n=qty(o);setQty(o,d>0?(Math.floor(n/5)+1)*5:(Math.ceil(n/5)-1)*5)};
+const vs=(o,p=low(o))=>{if(p==null)return'<span class="dim">Sold out</span>';const d=Math.round((p/o.u-1)*100);return d<0?`<span class="good">${-d}% below</span>`:d>5?`<span class="warn">${d}% above</span>`:'<span class="dim">Usual</span>'};
+const found=()=>S.items.filter(o=>(S.q||!S.cat||S.d==='C'||o.t===S.cat)&&o.n.toLowerCase().includes(S.q.toLowerCase().trim()));
+const rowsB=()=>S.lists[S.list].r.map(r=>{const o=get(r[0]),miss=Math.max(0,r[1]-o.have),under=o.off.reduce((a,[p,k])=>a+(p<=r[2]?k:0),0);return{r,o,miss,can:o.vend?0:Math.min(miss,under)}});
+const shelves=()=>{if(S.q){const f=found(),out=[];for(let i=0;i<f.length;i+=5)out.push([i?'':'Results','',f.slice(i,i+5)]);return out}
+ const ids=a=>a.map(get);return[['Buy again','what you bought most',ids(['silk','heal','bloom','mana','leather'])],['Missing for Tailoring','from your recipes',S.lists[0].r.map(r=>get(r[0])).filter(o=>!o.vend&&o.have<S.lists[0].r.find(r=>r[0]===o.id)[1])],
+ ['Gear you can wear','your armor type and level',ids(['gloves','cape','boots','staff'])],['Below usual price','at least 15% cheaper',S.items.filter(o=>low(o)!=null&&low(o)<=o.u*.85).slice(0,5)]].filter(s=>s[2].length)};
+const flat=()=>shelves().flatMap((s,y)=>s[2].map((o,x)=>({o,x,y})));
+const current=()=>S.d==='B'?rowsB()[S.cur]?.o:S.d==='C'?flat()[S.cur]?.o:found()[S.cur];
+
+const btn=(a,html,cls='',x='')=>`<button tabindex="-1" data-a="${a}" class="${cls}" ${x}>${html}</button>`;
+const search=()=>`<input id="find" aria-label="Search" placeholder="Search" autocomplete="off" value="${esc(S.q)}">`;
+const cats=()=>CATS.map((c,i)=>btn('cat:'+i,c,'chip'+(!S.q&&S.cat===i?' on':''))).join('');
+const qbox=o=>o.gear?'<span class="dim">One auction</span>':`<div class="qty">${btn('less','−','','aria-label="Fewer"')}<b>${qty(o)}</b>${btn('more','+','','aria-label="More"')}${[1,20,100].map(n=>btn('q:'+n,n)).join('')}</div>`;
+const buyBtn=(o,label='Buy')=>btn('buy',low(o)==null?'Sold out':label,'red',low(o)==null?'disabled':'');
+const total=o=>{const n=qty(o);return low(o)==null?'':`<div class="stackd num"><span class="big">${coin(cost(o,n))}</span>${o.gear?vs(o):`<small class="dim">average ${coin(cost(o,n)/n)}</small>`}</div>`};
+
+const V={
+A(){const f=found(),o=f[S.cur];return[search()+cats(),`<div class="body col"><div class="inset" style="flex:1"><div class="head gA"><span>Item</span><span class="num">Lowest, each</span><span class="num">Usual price</span><span class="num">For sale</span><span class="num">In bags</span></div><div class="scroll">
+ ${f.map((o,i)=>btn('row:'+i,`${nm(o)}<span class="num">${low(o)==null?'-':coin(low(o))}</span><span class="num">${vs(o)}</span><span class="num">${avail(o)}</span><span class="num dim">${o.have||''}</span>`,'row gA'+(i===S.cur?' at':''))).join('')||'<div class="none">Nothing found</div>'}</div></div>
+ ${o?`<div class="inset buy" style="flex-direction:row">${nm(o,'l')}<span class="push"></span>${qbox(o)}${total(o)}${buyBtn(o)}</div>`:''}</div>`,[['A','Buy'],['◄ ►','Amount'],['LB RB','Category'],['Y','Search']]]},
+B(){const R=rowsB(),c=R[S.cur],sum=R.reduce((a,x)=>a+cost(x.o,x.can),0),left=R.filter(x=>x.can).length;
+ const state=x=>!x.miss?'<span class="good">Done</span>':x.o.vend?`<span class="warn">Vendor sells it: ${coin(x.o.vend)}</span>`:!x.can?'<span class="warn">Above your max</span>':`Buy ${x.can} for ${coin(cost(x.o,x.can))}`;
+ return['<span class="dim">What you still need. Prices above your max are skipped.</span>',`<div class="body"><div class="inset side">${S.lists.map((l,i)=>btn('list:'+i,l.n,'chip'+(i===S.list?' on':''))).join('')}</div>
+ <div class="body col" style="position:static;flex:1"><div class="inset" style="flex:1"><div class="head gB"><span>Item</span><span>Have / want</span><span class="num">Max, each</span><span class="num">Next step</span></div><div class="scroll">
+ ${R.map((x,i)=>btn('row:'+i,`${nm(x.o)}<span class="stackd"><span>${x.o.have} / ${x.r[1]}</span><span class="meter${x.miss?'':' full'}"><i style="width:${Math.min(100,x.o.have/x.r[1]*100)}%"></i></span></span><span class="num">${coin(x.r[2])}</span><span class="num">${state(x)}</span>`,'row gB'+(i===S.cur?' at':''),'style="height:54px"')).join('')}</div></div>
+ <div class="inset buy" style="flex-direction:row"><div class="stackd"><span>${left?`${left} item${left>1?'s':''} left to buy`:'Nothing left to buy here'}</span><span class="dim">About ${coin(sum)} in all</span></div><span class="push"></span>${c?`<div class="qty"><span class="dim">Want</span>${btn('less','−','','aria-label="Want fewer"')}<b>${c.r[1]}</b>${btn('more','+','','aria-label="Want more"')}</div>${btn('buy',c.can?`Buy ${c.can} ${c.o.n}`:c.miss?'Skip':'Next','red',left?'':'disabled')}`:''}</div></div></div>`,[['A','Buy, go to next'],['◄ ►','Amount wanted'],['LB RB','List']]]},
+C(){let i=0;const sh=shelves();return[search()+'<span class="dim">Search is optional: the shelves fill themselves.</span>',`<div class="body"><div class="inset" style="flex:1"><div class="scroll">${sh.map(s=>`${s[0]?`<div class="shelf">${s[0]}<small>${s[1]}</small></div>`:''}<div class="tiles">${s[2].map(o=>{const k=i++;return btn('tile:'+k,`${icon(o)}<b class="q${o.q}">${o.n}</b><span>${low(o)==null?'<span class="dim">Sold out</span>':coin(low(o))}</span>`,'tile'+(k===S.cur?' at':''))}).join('')}</div>`).join('')||'<div class="none">Nothing found</div>'}</div></div></div>`,S.card?[['A','Buy'],['◄ ►','Amount'],['B','Back']]:[['A','Choose'],['✚','Move'],['Y','Search']]]},
+D(){const f=found(),o=f[S.cur];let n=o?qty(o):0,cum=0;const mx=o?Math.max(...o.off.map(x=>x[1]),1):1;
+ return[search()+cats(),`<div class="body"><div class="inset" style="width:226px;flex:none"><div class="scroll">${f.map((o,i)=>btn('row:'+i,nm(o),'row'+(i===S.cur?' at':''),'style="grid-template-columns:1fr"')).join('')||'<div class="none">Nothing found</div>'}</div></div>
+ ${o?`<div class="body col" style="position:static;flex:1"><div class="inset" style="flex:1"><div class="buy" style="border-bottom:1px solid var(--line)">${nm(o,'l')}<div class="stackd num push"><span class="dim">Usual price ${coin(o.u)}</span><span class="dim">${o.have} in bags</span></div></div>
+ <div class="head" style="grid-template-columns:96px 1fr 150px;padding:0 14px;gap:12px"><span>Price, each</span><span>For sale, gold is yours</span><span class="num">Against usual</span></div><div class="scroll">${o.off.map(([p,k],i)=>{const take=Math.min(n,k);n-=take;cum+=k;return btn('upto:'+cum,`<span>${coin(p)}</span><span style="display:flex;gap:8px;align-items:center"><span class="t" style="width:${Math.max(6,k/mx*78)}%"><i style="width:${take/k*100}%"></i></span><span class="${take?'':'dim'}">${take&&take<k?take+' of '+k:k}</span></span><span class="num">${vs(o,p)}</span>`,'step')}).join('')||'<div class="none">No auctions</div>'}</div></div>
+ <div class="inset buy" style="flex-direction:row">${qbox(o)}<span class="push"></span>${total(o)}${buyBtn(o)}</div></div>`:''}</div>`,[['A','Buy'],['▲ ▼','Price step'],['◄ ►','Amount'],['LB RB','Item']]]}};
+const SELL=[['linen','Linen Cloth x40',60,13],['leather','Medium Leather x22',150,50],['gloves','Pathfinder Gloves',8400,1260],['swift','Swiftness Potion x5',1400,50],['bloom','Peacebloom x8',45,10],['iron','Iron Ore x12',720,150]].sort((a,b)=>(b[2]-b[3])-(a[2]-a[3]));
+const sellPane=()=>{const m=make();return`<div class="win" style="left:832px;width:330px"><div class="title">Items to sell</div><div class="inset" style="position:absolute;inset:32px 8px 8px">${SELL.map(s=>{const o=m.find(x=>x.id===s[0]);return`<div class="sell">${icon(o)}<span class="n q${o.q}">${s[1]}</span><span class="dim">Min buyout, each</span>${coin(s[2])}<span class="dim">Vendor, each</span>${coin(s[3])}</div>`}).join('')}</div></div>`};
+const legend=l=>l.map(k=>`<span><span class="pad">${k[0]}</span>${k[1]}</span>`).join('');
+
+function render(){
+ const el=document.activeElement,typing=el&&el.id==='find',pos=typing?el.selectionStart:0,had=stage.contains(el)||el===stage;
+ const old=stage.querySelector('.scroll'),top=old?old.scrollTop:0;
+ const [bar,body,keys]=V[S.d]();let over='';
+ if(S.dlg){const {o,n,was}=S.dlg;over=`<div class="shade"></div><div class="dlg" role="dialog" aria-label="Confirm">${nm(o,'l')}<span>${was?'The price went up. Nothing was bought yet.':`Buy ${n}?`}</span>${was?`<span class="dim">You saw ${coin(was)} for ${n}</span>`:''}<span class="big">${was?'Now ':''}${coin(cost(o,n))}</span><div class="btns">${btn('yes',was?'Buy anyway':'Buy','red')}${btn('no','Cancel','red')}</div></div>`}
+ else if(S.card){const o=get(S.card);over=`<div class="shade"></div><div class="dlg" role="dialog" aria-label="Order">${nm(o,'l')}<span class="dim">${avail(o)} for sale, ${o.have} in bags, ${vs(o)}</span>${qbox(o)}${total(o)}<div class="btns">${buyBtn(o)}${btn('no','Back','red')}</div></div>`}
+ stage.innerHTML=`<div class="win" style="left:20px;width:806px"><div class="title">Auction House</div><div class="top">${bar}</div>${body}<div class="money">${coin(S.gold)}</div><div class="keys">${legend(S.dlg?[['A','Confirm'],['B','Cancel']]:keys)}</div><div class="tabs"><span class="on">Buy</span><span>Sell</span><span>Auctions</span></div></div>${sellPane()}${over}<div class="chat">${S.msg}</div>`;
+ const sc=stage.querySelector('.scroll');if(sc){sc.scrollTop=top;const at=sc.querySelector('.at');if(at){const a=at.offsetTop-sc.offsetTop,b=a+at.offsetHeight;if(a<sc.scrollTop)sc.scrollTop=S.cur?a:0;else if(b>sc.scrollTop+sc.clientHeight)sc.scrollTop=b-sc.clientHeight}}
+ if(typing){const i=$('#find');if(i){i.focus({preventScroll:true});i.setSelectionRange(pos,pos)}else stage.focus({preventScroll:true})}else if(had)stage.focus({preventScroll:true});
+ document.querySelectorAll('[data-d]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===S.d));
+ $('[data-do=ask]').setAttribute('aria-pressed',ask);$('[data-do=rise]').setAttribute('aria-pressed',rise);
+}
+function say(t){S.msg=t;$('#live').textContent=t}
+function finish(o,n){const t=cost(o,n);if(t>S.gold)return say('You do not have enough gold.');
+ S.gold-=t;o.have+=n;let m=n;while(m){const k=Math.min(m,o.off[0][1]);o.off[0][1]-=k;m-=k;if(!o.off[0][1])o.off.shift()}
+ S.card=null;const T=[[Math.floor(t/1e4),'g'],[Math.floor(t/100)%100,'s'],[t%100,'c']].filter(a=>a[0]).map(a=>a.join('')).join(' ');
+ say(`Bought ${n} ${o.n} for ${T}.`);if(S.d==='B')next()}
+function next(){const R=rowsB();for(let i=1;i<=R.length;i++){const k=(S.cur+i)%R.length;if(R[k].can){S.cur=k;return}}}
+function buy(){let o=S.card?get(S.card):current(),n;if(!o)return;
+ if(S.d==='B'){n=rowsB()[S.cur].can;if(!n)return next()}else n=qty(o);
+ if(low(o)==null)return;
+ if(cost(o,n)>S.gold)return say('You do not have enough gold.');
+ if(rise){const was=cost(o,n);o.off.forEach(x=>x[0]=Math.ceil(x[0]*1.12));rise=false;S.dlg={o,n,was}}
+ else if(ask)S.dlg={o,n};else finish(o,n)}
+function amount(d){if(S.d==='B'){const r=S.lists[S.list].r[S.cur];r[1]=Math.max(5,r[1]+5*d)}else{const o=S.card?get(S.card):current();if(o)nudge(o,d)}}
+function move(d){const len=S.d==='B'?rowsB().length:S.d==='C'?flat().length:found().length;S.cur=Math.max(0,Math.min(len-1,S.cur+d))}
+function moveTile(dx,dy){const f=flat(),c=f[S.cur];if(!c)return;if(dx){if(f[S.cur+dx]?.y===c.y)S.cur+=dx;return}
+ const r=f.filter(t=>t.y===c.y+dy);if(r.length)S.cur=f.indexOf(r[Math.min(c.x,r.length-1)])}
+function ladder(d){const o=current();if(!o||o.gear)return;const n=qty(o);let c=0;const st=o.off.map(x=>c+=x[1]);const t=d>0?st.find(x=>x>n):[...st].reverse().find(x=>x<n);if(t)setQty(o,t)}
+function bumper(d){if(S.d==='B'){S.list=(S.list+d+S.lists.length)%S.lists.length;S.cur=0}else if(S.d==='D')move(d);else if(S.d==='A'){S.q='';S.cat=(S.cat+d+CATS.length)%CATS.length;S.cur=0}}
+function act(a){const [k,v]=a.split(':'),i=+v;
+ if(k==='row')S.cur=i;else if(k==='tile'){S.cur=i;S.card=current().id}else if(k==='cat'){S.cat=i;S.q='';S.cur=0}else if(k==='list'){S.list=i;S.cur=0}
+ else if(k==='less')amount(-1);else if(k==='more')amount(1);else if(k==='q'||k==='upto'){const o=S.card?get(S.card):current();setQty(o,i)}
+ else if(k==='buy')buy();else if(k==='yes'){const {o,n}=S.dlg;S.dlg=null;finish(o,n)}else if(k==='no'){if(S.dlg)S.dlg=null;else S.card=null}}
+stage.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(e.target.id==='find')return;stage.focus({preventScroll:true});if(b&&!b.disabled){act(b.dataset.a);render()}});
+stage.addEventListener('input',e=>{if(e.target.id==='find'){S.q=e.target.value;S.cur=0;render()}});
+stage.addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key;
+ if(e.target.id==='find'){if(k==='Enter'||k==='Escape'||k==='ArrowDown'){e.preventDefault();if(k==='Escape')S.q='';stage.focus({preventScroll:true});render()}return}
+ const y={ArrowUp:-1,ArrowDown:1}[k],x={ArrowLeft:-1,ArrowRight:1}[k],l=k.toLowerCase();
+ if(k==='Enter'){if(e.repeat)return e.preventDefault();act(S.dlg?'yes':S.card||S.d!=='C'?'buy':flat().length?'tile:'+S.cur:'none')}
+ else if(k==='Escape'){if(S.dlg||S.card)act('no');else if(S.q){S.q='';S.cur=0}else return}
+ else if(y||x){if(S.dlg){e.preventDefault();return}if(S.card){if(x)amount(x)}else if(S.d==='C')moveTile(x||0,y||0);else if(x)amount(x);else S.d==='D'?ladder(y):move(y)}
+ else if((l==='q'||l==='e')&&!S.dlg&&!S.card)bumper(l==='q'?-1:1);
+ else if(l==='f'&&!S.dlg&&!S.card){e.preventDefault();$('#find')?.focus();return}
+ else return;
+ e.preventDefault();render()});
+
+const SRC={aux:'<a href="https://www.curseforge.com/wow/addons/auxforever">auxForever</a>',auc:'<a href="https://www.curseforge.com/wow/addons/auctionator">Auctionator</a>',tsm:'<a href="https://tradeskillmaster.helpjuice.com/tsm-addon-documentation/tsm-addon-shopping-operations">TradeSkillMaster</a>',gw:'<a href="https://guildwars2.com/en/news/introducing-the-new-trading-post">Guild Wars 2\'s Trading Post</a>'};
+const NOTES={A:[['How it works','One list and one bar. The bar follows the selected row, so you choose an amount and buy without opening the item. You stay in the list afterwards.'],['Try this','Press Down to an item, Right to raise the amount, then Enter. Gear has no amount and buys the cheapest auction.'],['Inspiration',`${SRC.aux} puts a buy bar under its results, shows prices against the usual price and never spends more than the price you saw.`]],
+B:[['How it works','You say how many you want to own and the most you will pay. The window subtracts your bags, skips expensive auctions and moves to the next missing item after each purchase.'],['Try this','Press Enter repeatedly on Tailoring. Fine Thread is skipped because a vendor sells it cheaper. Q and E change list.'],['Inspiration',`${SRC.auc} searches whole shopping lists at once. ${SRC.tsm} adds a highest price and a restock amount. ${SRC.aux} shows have and need per recipe.`]],
+C:[['How it works','The window opens on things you probably want: bought before, missing for your profession, gear you can wear, and good prices. Choosing a tile opens a small order card.'],['Try this','Move with the arrow keys, press Enter to open a card, set the amount and press Enter again.'],['Inspiration',`The order card comes from ${SRC.gw}, which uses one order dialog everywhere. The shelves are my own idea, made to avoid typing with a controller.`]],
+D:[['How it works','One item at a time, with every price drawn as a bar. Gold shows what your order takes, so you see where the next unit gets expensive.'],['Try this','With Silk Cloth selected, press Down twice to take the three cheapest price steps. The next step costs 16% more. Q and E change item.'],['Inspiration',`${SRC.aux} gives each price its own row, and ${SRC.gw} shows your order beside the existing listings. This design combines the two.`]]};
+function pick(d){S=fresh(d);render();$('#notes').innerHTML=NOTES[d].map(n=>`<div><h2>${n[0]}</h2><p>${n[1]}</p></div>`).join('')}
+$('#designs').innerHTML=Object.keys(names).map(k=>`<button data-d="${k}">${k}: ${names[k][0]}</button>`).join('');
+document.querySelector('header').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.d){pick(b.dataset.d);try{history.replaceState(null,'','#'+names[b.dataset.d][1])}catch{}}
+ else{const k=b.dataset.do;if(k==='ask')ask=!ask;else if(k==='rise')rise=!rise;else{ask=rise=false;pick(S.d);return}render()}});
+addEventListener('hashchange',()=>{const d=fromHash();if(d!==S.d)pick(d)});
+function fit(){const w=$('#wrap').clientWidth,k=Math.max(.62,Math.min(1.1,w/1184));stage.style.transform=`scale(${k})`;$('#fit').style.width=1184*k+'px';$('#fit').style.height=664*k+'px'}
+new ResizeObserver(fit).observe($('#wrap'));fit();pick(S.d);
+}
+</script>
+</body>
+</html>

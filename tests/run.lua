@@ -178,7 +178,7 @@ for _, name in ipairs({ "RegisterForDrag", "SetBackdropColor",
     "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetFrameStrata", "SetWordWrap",
     "RegisterForClicks", "SetHighlightTexture", "SetHitRectInsets", "SetMaxBytes",
     "HighlightText", "SetBackdrop", "SetPushedTextOffset", "SetShadowColor", "EnableMouseWheel", "Clear",
-    "SetDrawBling", "SetDrawEdge", "SetSwipeColor", "SetHideCountdownNumbers", "SetCooldown" }) do
+    "SetNumeric", "SetMaxLetters", "SetDrawBling", "SetDrawEdge", "SetSwipeColor", "SetHideCountdownNumbers", "SetCooldown" }) do
     Frame[name] = noop
 end
 

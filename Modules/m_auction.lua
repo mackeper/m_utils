@@ -3,11 +3,14 @@ if not addon then return end
 
 local mod = addon:RegisterModule({
     name = "m_auction",
-    description = "Lists what you can sell beside the auction house, with the minimum buyout and vendor price of each.",
+    description = "Buys from a bar below the auction house results, and lists what you can sell with its prices.",
     defaultEnabled = true,
 })
 
-mod.configHelp = "Choose an item from the list, on any tab. It goes into Blizzard's sell form with all you have of it "
+mod.configHelp = "To buy, choose a search result, set the amount in the bar below and press Buy. Details opens Blizzard's own page, "
+    .. "with every auction and bidding. With a controller the cursor stays in the results, "
+    .. "and the bar shows the button for each action.\n\n"
+    .. "To sell, choose an item from the list, on any tab. It goes into Blizzard's sell form with all you have of it "
     .. "(gear one at a time) at the current minimum buyout, and Create Auction posts it. Items that sell for the most above "
     .. "their vendor price come first. An orange vendor price means that a "
     .. "vendor pays more than the auction house would after its 5% cut."
@@ -24,6 +27,8 @@ local function Money(copper) return C_CurrencyInfo.GetCoinTextureString(copper) 
 local function KeyText(key)
     return table.concat({ key.itemID, key.itemLevel or 0, key.itemSuffix or 0, key.battlePetSpeciesID or 0 }, ":")
 end
+
+mod.KeyText = KeyText
 
 local function Selling(window)
     return window and window:IsShown() and window:IsListingAuctions()
@@ -107,7 +112,7 @@ end
 -- A price request replaces the search the game remembers. On the buying pages it waits for a running search, and leaves
 -- a long one that loads as you scroll alone.
 function mod:MayRequest()
-    if self.searching then return false end
+    if self.searching or self.purchase then return false end
     local window = self.window
     if Selling(window) or window:GetDisplayMode() == AuctionHouseFrameDisplayMode.Auctions then return true end
     return #(window.BrowseResultsFrame.browseResults or {}) == 0 or C_AuctionHouse.HasFullBrowseResults()
@@ -185,7 +190,10 @@ function mod:OnBrowseResults()
     if not self.pending then
         self.searching = nil
         -- Later, because Blizzard's list may not have read these results yet.
-        C_Timer.After(0, function() self:RequestPrices() end)
+        C_Timer.After(0, function()
+            self:GoToResults()
+            self:RequestPrices()
+        end)
         return
     end
     local wanted, exact, byID = {}, {}, {}
@@ -236,7 +244,7 @@ end
 -- Blizzard allows these calls outside combat only.
 function mod:FindButtons()
     if not SmartNavigation or InCombatLockdown() then return false end
-    if not (InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled()) then return false end
+    if not self:UsesPad() then return false end
     SmartNavigation:RefreshButtonGroups(self.window)
     return true
 end
@@ -398,7 +406,10 @@ function mod:CreatePicker()
     self.gains = {} -- by item key: the last known minimum buyout minus the vendor price
     hooksecurefunc(window, "SetDisplayMode", function() self:UpdateShown() end)
     hooksecurefunc(window, "SetPostItem", function() self.waiting = nil end)
-    hooksecurefunc(window, "SendBrowseQueryInternal", function() self:OnSearch() end)
+    hooksecurefunc(window, "SendBrowseQueryInternal", function()
+        self.toResults = true
+        self:OnSearch()
+    end)
     hooksecurefunc(window, "QueryAll", function(_, context)
         if context == AuctionHouseSearchContext.AllFavorites then self:OnSearch() end
     end)
@@ -406,6 +417,7 @@ function mod:CreatePicker()
     local list = window.BrowseResultsFrame
     if list.searchStarted and #(list.browseResults or {}) == 0 then self:OnSearch() end
     window:HookScript("OnHide", function() self:Close() end)
+    self:CreateBuyBar()
 end
 
 function mod:Draw()
@@ -444,6 +456,7 @@ end
 
 function mod:UpdateShown()
     if not self.enabled or not self.picker or not self.window:IsShown() then return end
+    self:UpdateBuyBar()
     local selling = Selling(self.window)
     local opened, entered = not self.picker:IsShown(), selling and not self.selling
     self.selling = selling
@@ -472,8 +485,9 @@ end
 function mod:Close()
     if not self.picker then return end
     self.picker:Hide()
+    self:CloseBuyBar()
     self.pending, self.chosen, self.filled, self.repeatSearch = nil, nil, nil, nil
-    self.waiting, self.searching, self.selling, self.knownRows = nil, nil, nil, nil
+    self.waiting, self.searching, self.selling, self.knownRows, self.toResults = nil, nil, nil, nil, nil
     self:MuteBrowseList(false)
 end
 
@@ -499,6 +513,7 @@ function mod:OnEnable()
         if self.picker and self.picker:IsShown() then self:OnCommodityResults(id) end
     end)
     self:RegisterEvent("AUCTION_HOUSE_AUCTION_CREATED", self.OnPosted)
+    self:RegisterBuyEvents()
     if AuctionHouseFrame and AuctionHouseFrame:IsShown() then Open() end
 end
 
